@@ -16,7 +16,7 @@ const CFG_DEFAULT = {
   reactionTime: 0.5,   // 지각 반응시간 s
   noise: 1.0,          // 가속도 잡음 배율
   phantomSeed: false,
-  jamMemory: 0.25,     // 정체 기억 세기 — 정체를 겪은 뒤 차두시간 증가율 (용량 저하)
+  jamMemory: 0.1,     // 정체 기억 세기 — 정체를 겪은 뒤 차두시간 증가율 (용량 저하)
   initJam: 0,          // 시작할 때 전방에 깔아 두는 유령정체 길이 m (0 = 없음)   // 유령정체 프리셋에서 구조물 접근부 초기 교란을 강제
   laneRule: true,      // 지정차로제
   detail: 'auto',      // 그림 품질 — auto | 2 높음 | 1 보통 | 0 가벼움
@@ -216,10 +216,10 @@ const App = {
     const set = (o) => { Object.assign(c, o); for (const inp of $$('[data-cfg]')) { const k = inp.dataset.cfg; if (inp.type === 'checkbox') inp.checked = !!c[k]; else inp.value = c[k]; const out = inp.parentElement.querySelector('.val'); if (out) out.textContent = UI.fmtCfg(k, c[k]); } };
     switch (name) {
       case 'free':
-        set({ demand: 900, rampPct: 8, incidentRate: 0, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.25, initJam: 0 });
+        set({ demand: 900, rampPct: 8, incidentRate: 0, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
         this.rebuild(); UI.toast('자유류 — 수요 900대/시/차로', 3); return;
       case 'near':
-        set({ demand: 1700, rampPct: 12, incidentRate: 0, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.25, initJam: 0 });
+        set({ demand: 1700, rampPct: 12, incidentRate: 0, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
         this.rebuild(); UI.toast('임계 상태 — 수요와 램프 합류로 작은 파동을 관찰', 4); return;
       case 'phantom':
         set({ demand: 1950, rampPct: 0, incidentRate: 0, peak: false, noise: 1.6, reactionTime: 0.8, phantomSeed: true, jamMemory: 0.3, initJam: 800 });
@@ -228,10 +228,10 @@ const App = {
         set({ demand: 2100, rampPct: 10, incidentRate: 0, peak: false, noise: 1.3, reactionTime: 0.7, phantomSeed: true, jamMemory: 0.55, initJam: 1500 });
         this.rebuild(); UI.toast('긴 유령정체 — 빠져나가는 양이 들어오는 양보다 적어 정체가 길어진다', 4.5); return;
       case 'jam':
-        set({ demand: 2100, rampPct: 20, incidentRate: 0.4, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.25, initJam: 0 });
+        set({ demand: 2100, rampPct: 20, incidentRate: 0.4, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
         this.rebuild(); UI.toast('혼잡 — 과포화 유입과 합류 병목', 4); return;
       case 'peak':
-        set({ demand: 1400, rampPct: 16, incidentRate: 0.3, peak: true, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.25, initJam: 0 });
+        set({ demand: 1650, rampPct: 16, incidentRate: 0.3, peak: true, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
         this.rebuild(); UI.toast('첨두 — 수요가 용량을 넘었다가 되돌아온다', 4); return;
       case 'rain': set({ weather: 'rain', timeOfDay: 'dusk', demand: 1600, phantomSeed: false }); UI.toast('우천 — 희망속도·차두시간이 나빠진다', 4); break;
       case 'night': set({ timeOfDay: 'night', demand: 800, phantomSeed: false }); UI.toast('야간 — 통행량이 적다', 3); break;
@@ -271,7 +271,7 @@ const App = {
         const s = this.spec ? this.spec.s + 250 : this.player.s + 900;
         if (s < this.corrA.L - 500) {
           const inc = this.corrA.addIncident({ laneBlock: true, s, lane: this.corrA.rng.int(0, this.corrA.nLane - 1) });
-          UI.toast((this.spec ? '관전 지점 앞 250m ' : '전방 900m ') + (inc.lane + 1) + '차로 차단 사고 발생', 4);
+          UI.toast((this.spec ? '관전 지점 앞 ' : '전방 ') + fmt0(inc.s - (this.spec ? this.spec.s : this.player.s)) + 'm ' + (inc.lane + 1) + '차로 차단 사고 발생', 4);
         }
         break;
       }

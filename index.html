@@ -156,9 +156,10 @@
             <div class="hint">기본 5%.</div></div>
           <div class="fld"><label>램프 진입 수요 <span class="val"></span></label>
             <input type="range" min="0" max="35" step="1" data-cfg="rampPct" data-num="1" data-live="1">
-            <div class="hint">본선 수요 대비 비율. 합류부는 고속도로에서 가장 흔한 병목이다.</div></div>
+            <div class="hint">나들목 한 곳마다 본선 수요의 몇 %가 들어오는지. 나들목마다 크기가 달라, 들어오는 차가 더 많은 곳이 병목이 된다.</div></div>
           <div class="fld"><label>인터체인지 유출 비율 <span class="val"></span></label>
-            <input type="range" min="0" max="40" step="1" data-cfg="exitPct" data-num="1" data-live="1"></div>
+            <input type="range" min="0" max="40" step="1" data-cfg="exitPct" data-num="1" data-live="1">
+            <div class="hint">나들목 한 곳마다 본선 차의 몇 %가 나가는지. 진입과 같으면 본선 교통량이 대체로 유지된다.</div></div>
           <div class="fld"><label>제한속도 <span class="val"></span></label>
             <input type="range" min="60" max="120" step="10" data-cfg="limit" data-num="1" data-live="1">
             <div class="hint">화물차는 별도로 90 km/h 로 제한된다.</div></div>
@@ -203,7 +204,7 @@
             <div class="hint">0 이면 결정론적 IDM. 실측만큼의 정체파를 보려면 잡음이 필요하다.</div></div>
           <div class="fld"><label>정체 기억 (용량 저하) <span class="val"></span></label>
             <input type="range" min="0" max="0.6" step="0.05" data-cfg="jamMemory" data-num="1" data-live="1">
-            <div class="hint">정체를 겪은 운전자가 한동안 차두를 늘리는 정도. 클수록 정체에서 빠져나가는 양이 줄어 유령정체가 오래가고 길어진다 (실측 용량 저하 10~20% ≈ 0.2~0.3).</div></div>
+            <div class="hint">정체를 겪은 운전자가 한동안 차두를 늘리는 정도. 클수록 정체에서 빠져나가는 양이 줄어 유령정체가 오래가고 길어진다 (합류 병목에서 실측 용량 저하 8~15 % 에 맞춘 값이 +10 %).</div></div>
           <div class="fld"><label>시작 시 유령정체 <span class="val"></span></label>
             <input type="range" min="0" max="3000" step="100" data-cfg="initJam" data-num="1">
             <div class="hint">재생성할 때 전방 2.6 km 에 이 길이의 정지 정체를 깔아 둔다. 주행 중에는 J 키로 언제든 만든다.</div></div>
@@ -332,7 +333,7 @@
           가볍게 감속한다(Sugiyama et al. 2008). 키우는 것은 교통류다: 반응 지연과 우측 차로로의
           끼어들기가 감속을 뒤로 증폭하고(Laval &amp; Leclercq 2010), 정체를 겪은 운전자가 차두시간을
           한동안 늘려 유출량이 줄어들므로 정지파가 상류로 이동하며 유지된다(Treiber &amp; Helbing 2003,
-          용량 저하). 옆 차로가 막히면 빈 차로도 그보다 40 km/h 넘게 빠르게 달리지 않아 정체가 번진다
+          용량 저하). 옆 차로가 막히면 빈 차로도 그보다 크게 빠르게 달리지 않아(차이는 잘 달릴 때 40, 거의 섰을 때 9 km/h) 정체가 전 차로로 번진다
           (Daganzo 2002; Jang &amp; Cassidy 2012). 지정차로제의 우측 우선은 80 km/h 이상에서만 지키고
           그 아래에서는 풀린다(도로교통법 시행규칙 별표 9의 혼잡 예외). 상류 가상 대기열의 시공간도
           표시는 정지 간격으로 환산한 길이이며, 그 경계 밖 차량의 미시 이동을 계산하지 않는다.</p>

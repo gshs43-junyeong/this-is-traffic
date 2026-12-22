@@ -81,10 +81,16 @@ const ACCEL_LEN = 450;           // 진입 가속차로 길이 (m)
    정체를 겪은 운전자는 한동안 차두시간을 늘린다. 정체 출구의 유출량이 유입보다
    작아지는 용량 저하(capacity drop)가 여기서 나오고, 정체파가 사라지지 않고
    상류로 이동한다. 빨리 늘고(8 s) 천천히 돌아온다(80 s). */
-const MEM = { vRef: 70 * KMH, gain: 0.25, tauUp: 8, tauDown: 80 };   // 용량 저하 실측 10~20 % 에 맞춘 세기
-/* 차로 간 마찰 (Daganzo 2002; Jang & Cassidy 2012): 옆 차로가 막혀 있으면
-   빈 차로도 그 속도보다 크게 빠르게 달리지 않는다. */
-const FRICTION = { dv: 40 * KMH, look: 70 };
+const MEM = { vRef: 70 * KMH, gain: 0.1, tauUp: 8, tauDown: 80 };   // 용량 저하 실측 10~20 % 에 맞춘 세기
+/* 차로 간 마찰 (Daganzo 2002; Jang & Cassidy 2012): 옆 차로가 막혀 있으면 빈 차로도 그보다 크게 빠르게 달리지 않는다.
+   ★ 허용 차이는 옆 차로가 느릴수록 좁다 — 잘 달릴 때 dvFree, 거의 섰을 때 dvJam. 늘 40 km/h 로 두면 끝차로가
+   15 km/h 로 기는 옆에서 1차로가 60 으로 지나가, 세 차로가 다 막히는 일이 없었다(혼잡 구간의 0~7 %). */
+const FRICTION = { dvFree: 40 * KMH, dvJam: 9 * KMH, v0: 15 * KMH, v1: 80 * KMH, look: 70, block: 30 * KMH };
+const frictionCap = (m) => m + lerp(FRICTION.dvJam, FRICTION.dvFree, clamp((m - FRICTION.v0) / (FRICTION.v1 - FRICTION.v0), 0, 1));
+/* 합류 뒤 완화 — 끼어든 차와 그 뒤차는 좁은 간격을 받아들였다가 천천히 벌린다 (Laval & Leclercq 2008). 초 */
+const RELAX = { lane: 4, merge: 12 };
+/* 램프 한 곳의 유입 상한 (한 차로, 대/시) */
+const RAMP_QMAX = 1500;
 const ON_GORE = RAMP_LEN * 2;
 /* 분기점 램프는 다른 고속도로의 연결로까지 이어진다 — 진출 차는 고리로 돌아 건너는 고속도로의 늘어난 차로를 따라
    멀리까지 달리고, 진입 차는 건너는 고속도로 먼 곳의 진출 전용 차로에서 나타나 연결로를 돌아 들어온다.
@@ -115,7 +121,7 @@ class Vehicle {
     this.color = rng.weighted(cls === 'car' ? CAR_COLORS : cls === 'truck' ? TRUCK_COLORS : BUS_COLORS);
     this.s = 0; this.v = 0; this.a = 0; this.u = 0; this.uT = 0;
     this.lane = 0; this.laneT = 0; this.yawRel = 0;
-    this.eta = 0; this.relax = 0; this.blink = 0; this.blinkPhase = rng.next() * 1.25;
+    this.eta = 0; this.relax = 0; this.relaxTau = RELAX.lane; this.blink = 0; this.blinkPhase = rng.next() * 1.25;
     this.pendingLane = -1; this.signalT = 0; this.lcCool = 0; this.decide = rng.next() * 0.4;
     this.exitS = Infinity; this.t0 = 0; this.s0enter = 0;
     this.obstacle = false; this.isPlayer = false; this.brake = 0; this.alive = true;
@@ -310,9 +316,28 @@ class Corridor {
       const jct = /분기점$/.test(ic.name), cut = ic.rest ? REST_T0 : IC_T0;      // 기본 램프 노면은 여기까지
       this.onRamps.push({
         s: ic.s + ON_GORE, name: ic.name, queue: [], len: jct ? Math.max(RAMP_LEN, Math.min(JCT_ON_LEN, ic.s + ON_GORE - 20)) : RAMP_LEN, wait: 0, jct, paveT: jct ? null : cut, served: 0, rejected: 0,
-        auxEnd: acc ? acc.s1 : ic.s + ON_GORE + ACCEL_LEN, qDelay: 0,
+        auxEnd: acc ? acc.s1 : ic.s + ON_GORE + ACCEL_LEN, qDelay: 0, size: 1, hold: 0,
       });
-      this.offRamps.push({ s: ic.s, name: ic.name, taken: 0, out: [], len: jct ? JCT_OFF_LEN : RAMP_LEN, jct, paveT: jct ? JCT_LOOP_T : cut });
+      this.offRamps.push({ s: ic.s, name: ic.name, taken: 0, size: 1, out: [], len: jct ? JCT_OFF_LEN : RAMP_LEN, jct, paveT: jct ? JCT_LOOP_T : cut });
+    }
+    this.sizeRamps();
+  }
+
+  /* 나들목마다 드나드는 양이 다르다 — 들어오는 쪽과 나가는 쪽의 평균은 1 이라 노선 전체로는 균형이 맞고,
+     들어오는 차가 더 많은 나들목이 병목이 된다. 휴게소는 나간 차가 그대로 돌아온다.
+     교통 난수(this.rng)를 쓰지 않는다 — 자리와 이름이 같으면 크기도 같다. */
+  sizeRamps() {
+    const N = this.onRamps.length; if (!N) return;
+    const rng = new RNG(this.road.seed * 7919 + (this.dir > 0 ? 3 : 5));
+    for (let i = 0; i < N; i++) {
+      const on = this.onRamps[i], off = this.offRamps[i];
+      if (this.icLocal[i].rest) { on.size = off.size = 0.5; continue; }
+      const w = on.jct ? 1.3 : rng.range(0.7, 1.3), tilt = rng.range(0.75, 1.3);
+      on.size = w * tilt; off.size = w / tilt;
+    }
+    for (const list of [this.onRamps, this.offRamps]) {
+      const g = list.filter((r, i) => !this.icLocal[i].rest), m = g.reduce((a, r) => a + r.size, 0) / (g.length || 1);
+      for (const r of g) r.size /= m;
     }
   }
 
@@ -400,7 +425,15 @@ class Corridor {
       /* 오르막차로는 저속 중차량용이다. 예전처럼 '79 km/h 미만이면 누구나'로 두면
          정체가 오는 순간 우측 우선에 끌려 승용차까지 모두 내려왔다가 종점에서 다시
          지퍼 합류해, 스스로 3 km 넘는 고정 정체를 만들었다. */
-      if (a.type === 'climb') return veh.p.heavy;
+      if (a.type === 'climb') {
+        if (!veh.p.heavy) return false;
+        if (veh.lane === i) return true;
+        /* ★ 본선이 이미 기고 있으면 내려가지 않는다 — 비켜 줄 까닭이 없는데 내려갔다가, 끝에서 거의 선 채
+           오르막에서 다시 끼어들어 본선 통과량이 차로당 1,100 대로 떨어졌다. 끝이 가까워도 마찬가지 */
+        if (a.s1 - s < 350) return false;
+        const arr = this.lanes[this.nLane - 1], l = arr[this.seek(arr, s)];
+        return !l || l.s - s > 120 || l.v > 55 * KMH;
+      }
       if (a.type === 'accel') return false;
       return isFinite(veh.exitS) && veh.exitS <= a.s1 + 60;
     }
@@ -485,7 +518,6 @@ class Corridor {
     const p = v.p;
     const s = v.s;
     let v0 = this.limitAt(s, v);
-    if (v.vAdj + FRICTION.dv < v0) v0 = Math.max(v.vAdj + FRICTION.dv, 8);
     const hf = this.headwayFactor(s);
     /* 끼어든 직후의 차두 완화. 너무 너그러우면 밀집한 우측 차로로 복귀하는 차가
        뒤차를 전혀 흔들지 않아, 실측 정체의 가장 흔한 시작점이 사라진다. */
@@ -523,6 +555,12 @@ class Corridor {
         const a2 = idmAccel(v.v, v0, g2, v.v - lead2.v, aMax, T, s0, v.sqrtAB);
         if (a2 < acc) acc = a2;
       }
+    }
+    /* 차로 간 마찰 — 상한에 닿을 때만 더 못 빨라지게 한다. 희망속도를 낮추는 식이면 상한 근처에서 가속이 미리 죽어
+       정체 머리에서 빠져나가는 양까지 줄었다 */
+    if (v.vAdj < 200) {
+      const aF = clamp((v.vAdj - v.v) * 0.5, -1.5, 3);
+      if (aF < acc) acc = aF;
     }
     // 옆 차로에서 넘어오며 이 차로를 물고 있는 차 — 실제 앞차처럼 대한다
     if (v.ghostStamp === this.stepId && v.ghostLead) {
@@ -601,15 +639,21 @@ class Corridor {
     }
   }
 
-  /** 옆 주행차로 바로 앞 차의 속도 — 차로 간 마찰의 기준 (부가차로는 보지 않는다) */
+  /** 이 차로 앞 400 m 안이 사고로 막혔는가 — 선 줄 옆을 지나는 차는 더 빨리 지나간다 (한 차로가 막힌 3차로의 남는 용량은 약 절반, HCM) */
+  blockedAhead(lane, s) { for (const c of this.incidents) if (c.lane === lane && c.s > s - 20 && c.s - s < 400) return true; return false; }
+
+  /** 옆 주행차로 바로 앞 차에 맞춘 속도 상한 — 차로 간 마찰 (부가차로는 보지 않는다) */
   updateFriction(v) {
     let m = Infinity;
     if (v.lane < this.nLane) {
       for (const tl of [v.lane - 1, v.lane + 1]) {
         if (tl < 0 || tl >= this.nLane) continue;
-        const arr = this.lanes[tl];
-        const lead = arr[this.seek(arr, v.s)];
-        if (lead && !lead.obstacle && lead.s - v.s < FRICTION.look && lead.v < m) m = lead.v;
+        // 앞쪽 두 대의 평균 — 한 대만 보면 정체 머리에서 막 출발한 화물차 하나가 옆 차로까지 붙잡는다
+        const arr = this.lanes[tl], k = this.seek(arr, v.s), l1 = arr[k], l2 = arr[k + 1];
+        if (!l1 || l1.obstacle || l1.s - v.s >= FRICTION.look) continue;
+        const w = l2 && !l2.obstacle && l2.s - v.s < FRICTION.look * 1.6 ? (l1.v + l2.v) / 2 : l1.v;
+        const cap = frictionCap(w) + (this.blockedAhead(tl, v.s) ? FRICTION.block : 0);
+        if (cap < m) m = cap;
       }
     }
     v.vAdj = m;
@@ -643,7 +687,7 @@ class Corridor {
         const v = arr[i]; if (v.obstacle) continue;
         const urg = clamp(1 - (inc.s - v.s) / 500, 0, 1);
         if (urg < 0.25) continue;
-        this.requestYield(v, inc.lane > 0 ? inc.lane - 1 : 1, urg);
+        this.requestYield(v, this.awayLane(v), urg);
       }
     }
   }
@@ -683,7 +727,7 @@ class Corridor {
     else { v.s += (v.v + 0.5 * v.a * dt) * dt; v.v = vNew; }
     v.brake = v.a < -0.6 ? 1 : 0;
     if (v.v < 1.5 && v.lane === this.nLane) v.stuck += dt; else v.stuck = 0;
-    v.relax = Math.max(0, v.relax - dt / 4.0);
+    v.relax = Math.max(0, v.relax - dt / v.relaxTau);
     {
       const x = 1 - v.v / MEM.vRef;
       const gain = this.cfg.jamMemory != null ? this.cfg.jamMemory : MEM.gain;
@@ -827,6 +871,12 @@ class Corridor {
     return idmAccel(vel, v0, gap, vel - lead.v, p.a * v.aggr, T, p.s0, v.sqrtAB);
   }
 
+  /* 막힌 차로에서 비켜 갈 차로. ★ 그 차가 실제로 갈 수 있는 쪽이어야 한다 — 늘 왼쪽으로 정하면 1차로에 못 들어가는
+     화물차가 사고차 뒤에 서고, 1차로 차들은 그 화물차에 양보하느라 서서 아무도 못 움직였다. 양쪽이 다 되면 나눠 간다. */
+  awayLane(v) {
+    const min = v.p.heavy && !v.ruleBreaker ? this.heavyMinLane() : 0, l = v.lane - 1 >= min, r = v.lane + 1 < this.nLane;
+    return l && (!r || v.id & 1) ? v.lane - 1 : r ? v.lane + 1 : Math.max(0, v.lane - 1);
+  }
   /** 강제 차로변경 필요성 — 방향과 절박도 */
   mandatory(v) {
     let dir = 0, urg = 0;
@@ -854,8 +904,7 @@ class Corridor {
       if (inc.lane !== v.lane) continue;
       const d = inc.s - v.s;
       if (d > 0 && d < 700) {
-        const away = v.lane > 0 ? -1 : 1;
-        return { dir: away, urg: clamp(1 - d / 500, 0, 1) };
+        return { dir: this.awayLane(v) - v.lane, urg: clamp(1 - d / 500, 0, 1) };
       }
     }
     // (d) 지정차로제 위반 상태의 중차량
@@ -882,7 +931,9 @@ class Corridor {
     const arr = this.lanes[tl];
     arr.splice(this.seek(arr, v.s), 0, v);
     v.uT = this.laneU(tl);
-    v.relax = 1;
+    const merge = fromLane === this.nLane;
+    v.relax = 1; v.relaxTau = merge ? RELAX.merge : RELAX.lane;
+    if (merge) { const f = arr[arr.indexOf(v) - 1]; if (f && !f.obstacle) { f.relax = 1; f.relaxTau = RELAX.merge; } }
     v.lcCool = Math.max(1.6, (v.lcDur || 0) + 0.8);   // 옮겨 가는 도중에 또 바꾸지 않는다
     v.pendingLane = -1; v.signalT = 0;
     v.blink = tl > fromLane ? 1 : -1;
@@ -923,14 +974,14 @@ class Corridor {
 
   considerExit(v) {
     if (v.isPlayer || isFinite(v.exitS)) return;
-    const p = this.cfg.exitPct / 100;
-    if (p <= 0) return;
+    const p0 = this.cfg.exitPct / 100;
+    if (p0 <= 0) return;
     for (let i = 0; i < this.offRamps.length; i++) {
       const d = this.offRamps[i].s - v.s;
       if (d < 480 || d > 1900) continue;
       if (v.exitSeen === this.offRamps[i].s) return;   // 이 램프는 이미 판단했다
       v.exitSeen = this.offRamps[i].s;
-      if (this.rng.chance(p)) v.exitS = this.offRamps[i].s;
+      if (this.rng.chance(Math.min(0.6, p0 * this.offRamps[i].size))) v.exitS = this.offRamps[i].s;
       return;
     }
   }
@@ -1219,15 +1270,20 @@ class Corridor {
   }
 
   /* ---------- 램프 ---------- */
+  /** 램프 한 곳의 유입 수요 (대/시).
+      ★ 비율은 램프마다의 값이다. 노선 전체 유입으로 보고 램프 수로 나누던 때는 한 곳에 시간당 135 대뿐이라
+      나가는 차(나들목마다 12 %)가 늘 더 많았고, 하류로 갈수록 비어 합류부가 한 번도 병목이 되지 못했다. */
+  rampDemand(r) { return Math.min(RAMP_QMAX, this.demandNow() * (this.cfg.rampPct / 100) * r.size); }
   handleRamps(dt) {
-    const qRamp = this.demandNow() * (this.cfg.rampPct / 100);
     for (const r of this.onRamps) {
-      // 램프 도착
-      r.wait -= dt;
-      if (r.wait <= 0) {
-        r.wait += this.rng.exp(3600 / Math.max(qRamp / Math.max(this.onRamps.length, 1), 1e-6));
+      // 램프 도착 — 램프가 꽉 차면 어귀에서 기다린다 (같은 자리에 겹쳐 놓지 않는다)
+      const qr = this.rampDemand(r);
+      if (qr > 0) { r.wait -= dt; if (r.wait <= 0) { r.wait = Math.max(0, r.wait + this.rng.exp(3600 / qr)); r.hold++; } }
+      const tail = r.queue[r.queue.length - 1];
+      if (r.hold > 0 && (!tail || tail.s - tail.len - (r.s - r.len) > 12)) {
+        r.hold--;
         const v = this.newVehicle(this.pickClass());
-        v.rs = 0; v.v = Math.min(52 * KMH, r.vmax ? r.vmax(r.len) : 99); v.t0 = this.time; v.onRamp = r;
+        v.rs = 0; v.v = Math.min(52 * KMH, r.vmax ? r.vmax(r.len) : 99, tail ? tail.v + 4 : 99); v.t0 = this.time; v.onRamp = r;
         v.s = r.s - r.len; v.lane = this.nLane; v.laneT = this.nLane;
         v.rampT = r.len;
         v.u = v.uT = this.rampLat(r.len); v.dz = this.rampDz(r.len);
@@ -1240,15 +1296,16 @@ class Corridor {
          서로를 못 보고 겹쳐 지나갔고, 노즈에서의 합류 판단도 엉뚱한 차가 했다. */
       for (let i = 0; i < r.queue.length; i++) {
         const v = r.queue[i];
-        const lead = r.queue[i - 1] || null;
+        /* ★ 램프 맨 앞차의 앞차는 가속차로에 이미 선 줄의 꼬리다. 안 보면 노즈까지 달려와 줄을 들이받았다. */
+        const auxL = this.lanes[this.nLane], ahead = i ? r.queue[i - 1] : auxL[this.seek(auxL, r.s - 1)] || null;
+        const lead = ahead && ahead.s - v.s < 400 ? ahead : null;
         const v0 = Math.min(v.v0own, 80 * KMH, r.vmax ? r.vmax(v.rampT) : 99);
         let acc;
         if (lead) acc = idmAccel(v.v, v0, lead.s - v.s - lead.len, v.v - lead.v, v.p.a * v.aggr, v.Tbase, v.p.s0, v.sqrtAB);
         else { const x = clamp(v.v / v0, 0, 3); acc = v.p.a * v.aggr * (1 - x * x * x * x); }
         // 합류 가능 여부 — 불가하면 노즈에서 정지
-        if (!lead) {
-          const aux = this.lanes[this.nLane];
-          const k = this.seek(aux, r.s);
+        if (!i) {
+          const aux = auxL, k = this.seek(aux, r.s);
           const nose = aux[k] || null, back = aux[k - 1] || null;
           const room = (!nose || nose.s - r.s - nose.len > 6) && (!back || r.s - back.s - v.len > 4);
           if (!room) acc = Math.min(acc, idmAccel(v.v, v0, Math.max(r.s - v.s, 0.2), v.v, v.p.a, v.Tbase, v.p.s0, v.sqrtAB));
@@ -1413,8 +1470,19 @@ class Corridor {
 
   addIncident(opt) {
     const laneBlock = opt ? opt.laneBlock : this.rng.chance(0.32);
-    const s = opt ? opt.s : this.rng.range(this.L * 0.15, this.L * 0.85);
+    let s = opt ? opt.s : this.rng.range(this.L * 0.15, this.L * 0.85);
     const lane = laneBlock ? (opt && opt.lane != null ? opt.lane : this.rng.int(0, this.nLane - 1)) : -1;
+    // 달리던 차 코앞에 불쑥 놓지 않는다 — 하류 400 m 안에서 뒤차가 멈출 거리가 넉넉한 첫 자리, 없으면 가장 넉넉한 자리
+    if (laneBlock) {
+      const arr = this.lanes[lane]; let best = s, slack = -1e9;
+      for (let q = s; q < s + 400 && slack < 0; q += 6) {
+        const j = this.seek(arr, q), f = arr[j - 1], l = arr[j];
+        if (l && l.s - l.len < q + 1) continue;
+        const d = f ? q - 17 - f.s - (6 + f.v * 0.9 + f.v * f.v / 11) : 0;
+        if (d > slack) { slack = d; best = q; }
+      }
+      s = best;
+    }
     const inc = {
       s, lane, t: laneBlock ? this.rng.range(500, 1500) : this.rng.range(360, 1100),
       total: 0, veh: null, cls: this.rng.weighted([['car', 6], ['truck', 3], ['bus', 1]]),
@@ -1527,6 +1595,49 @@ class Corridor {
       if (this.stRows.length > this.maxRows) this.stRows.shift();
       if (this.stQueueRows.length > this.maxRows) this.stQueueRows.shift();
     }
+  }
+
+  /* ---------- 정체 가려내기 ----------
+     실측 정체의 머리(하류 끝)는 병목에 붙어 있거나 15~20 km/h 로 상류로 물러난다 (Treiber, Kesting & Helbing 2010).
+     시공간 속도장에서 90 초 평균 속도가 45 km/h 아래인 구간을 묶고, 4 분 전 머리와 견주어 둘을 가른다.
+     정체 안의 가다 서다(짧게 풀린 틈 600 m 이하)는 한 정체로 본다. */
+  slowZones(end) {
+    const N = this.nCell, L = this.nLane, i0 = Math.max(0, end - 30), sum = new Float32Array(N), cnt = new Float32Array(N), slow = new Float32Array(N * L), sn = new Float32Array(N * L);
+    for (let t = i0; t < end; t++) { const row = this.stRows[t]; for (let l = 0; l < L; l++) for (let i = 0; i < N; i++) { const v = row[l * N + i]; if (v >= 0) { sum[i] += v; cnt[i]++; slow[l * N + i] += v; sn[l * N + i]++; } } }
+    const out = []; let z = null;
+    for (let i = 0; i < N; i++) {
+      if (!cnt[i] || sum[i] / cnt[i] >= 45 * KMH) continue;
+      if (z && (i - z.i1) * this.cellLen <= 600) { z.i1 = i; z.n++; } else out.push(z = { i0: i, i1: i, n: 1 });
+    }
+    return out.filter((q) => (q.i1 - q.i0 + 1) * this.cellLen >= 300).map((q) => {
+      const v = []; for (let l = 0; l < L; l++) { let a = 0, b = 0; for (let i = q.i0; i <= q.i1; i++) { a += slow[l * N + i]; b += sn[l * N + i]; } v.push(b ? a / b * 3.6 : NaN); }
+      return { tail: q.i0 * this.cellLen, head: (q.i1 + 1) * this.cellLen, v };
+    });
+  }
+  /** 지금 있는 정체들 — { tail, head, v[차로별 km/h], kind: 'fixed' | 'moving' | 'new', w(머리 속도 km/h), at(병목 이름) } */
+  jamList() {
+    const n = this.stRows.length, lag = Math.round(240 / this.stPeriod);
+    if (n < 30) return [];
+    const was = n - lag >= 30 ? this.slowZones(n - lag) : [];
+    return this.slowZones(n).map((z) => {
+      let best = null;
+      for (const p of was) { const d = z.head - p.head; if (d > -2200 && d < 800 && (best === null || Math.abs(d) < Math.abs(best))) best = d; }
+      z.w = best === null ? NaN : best / 1000 / (240 / 3600);
+      z.kind = best === null || best > 400 ? 'new' : best < -400 ? 'moving' : 'fixed';
+      z.at = this.bottleneckAt(z.head);
+      return z;
+    });
+  }
+  /** 정체 머리 가까이(상류 900 m ~ 하류 400 m)의 병목 이름 (없으면 '') */
+  bottleneckAt(s) {
+    let best = '', bd = 1e9;
+    const see = (q, name) => { const d = s - q; if (d > -400 && d < 900 && Math.abs(d) < bd) { bd = Math.abs(d); best = name; } };
+    for (const c of this.incidents) see(c.s, c.kind);
+    for (const r of this.onRamps) see(r.auxEnd, r.name + ' 합류부');
+    for (const r of this.offRamps) see(r.s, r.name + ' 진출부');
+    for (const a of this.aux) if (a.type === 'climb') see(a.s1, '오르막차로 끝');
+    for (const st of this.road.structs) if (st.type === 'tunnel') see(this.dir > 0 ? st.s0 : this.L - st.s1, '터널 입구');
+    return best;
   }
 
   /* ---------- 조회 ---------- */

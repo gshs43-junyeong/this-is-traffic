@@ -389,6 +389,14 @@ const UI = {
       add(VCLASS[k].name + ' 평균 통행시간', mmss(cls[k].tt / cls[k].n) +
         '  (지체 ' + mmss((cls[k].tt - cls[k].ff) / cls[k].n) + ')');
     }
+    // 지금 있는 정체 — 머리가 병목에 붙은 것과 상류로 물러나는 것을 가른다
+    const jams = c.jamList(), KIND = { fixed: '고정 정체', moving: '이동 정체', new: '방금 생긴 정체' };
+    add('지금 정체', jams.length ? jams.length + ' 곳' : '없음');
+    for (const z of jams.slice(-6)) {
+      add(KIND[z.kind], `${fmt1(z.tail / 1000)}~${fmt1(z.head / 1000)} km` + (z.at && z.kind !== 'moving' ? ' · ' + z.at : '') +
+        (z.kind === 'moving' ? ` · ${fmt0(-z.w)} km/h 로 물러남` : '') +
+        ' · 1차로부터 ' + z.v.map((x) => isFinite(x) ? fmt0(x) : '-').join('/') + ' km/h');
+    }
     // 검지기 요약
     let q = 0, v = 0, n = 0;
     for (const d of c.dets) {
