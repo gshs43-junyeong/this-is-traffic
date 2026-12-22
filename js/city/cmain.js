@@ -43,7 +43,7 @@ const CApp = {
     this.last = performance.now();
     try {
       if (!localStorage.getItem('cityHint2')) {
-        setTimeout(() => this.toast('차 · 교차로 · 건물을 누르면 자세히 볼 수 있습니다', 5), 3500);
+        setTimeout(() => !this.editing && this.toast('차 · 교차로 · 건물을 누르면 자세히 볼 수 있습니다', 5), 3500);
         localStorage.setItem('cityHint2', '1');
       }
     } catch (e) { /* 안내만 빠진다 */ }
@@ -88,6 +88,7 @@ const CApp = {
     if (on === this.editing) return;
     this.editing = on;
     document.body.classList.toggle('editing', on);
+    if (on) $('#toast').classList.remove('on');
     if (on) {
       this.mode = 'orbit';
       this.cam.pitch = Math.min(this.cam.pitch, -1.05);
@@ -316,7 +317,7 @@ const CApp = {
     this.mode = m;
     this.updMode();
   },
-  updMode() { for (const b of $$('[data-mode]')) b.classList.toggle('on', b.dataset.mode === this.mode); $('#bEdit').classList.toggle('on', this.editing); },
+  updMode() { for (const b of $$('[data-mode]')) b.classList.toggle('on', b.dataset.mode === this.mode); $('#bEdit').classList.toggle('on', this.editing); $('#bEdit .t').innerHTML = this.editing ? '편집 끝내기' : '<span class="lo">도로 </span>편집'; },
   setSpeed(s) { this.speed = s; for (const b of $$('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === s); },
   togglePause() { this.paused = !this.paused; Shell.swap($('#bPause'), this.paused ? 'play' : 'pause'); $('#bPause').classList.toggle('on', this.paused); },
   toggleFlow() { this.flow = !this.flow; this.updBtns(); },

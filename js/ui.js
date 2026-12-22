@@ -16,7 +16,7 @@ const UI = {
     this.app = app;
     const ids = ['hud', 'spd', 'speedo', 'gaugeArc', 'ticks', 'spdUnit', 'limitSign', 'lanes', 'stn', 'stnL', 'nextIC', 'nextKm', 'nextCap', 'nextSign', 'losW', 'gradeV', 'curveV',
       'structV', 'laneV', 'losV', 'kV', 'qV', 'vV', 'delayV', 'ttiV', 'nvehV', 'clockV',
-      'panel', 'stats', 'fdCv', 'stCv', 'stLane', 'mapCv', 'btnMenu', 'btnClose', 'toast', 'incList', 'incbox', 'trafTitle'];
+      'panel', 'stats', 'fdCv', 'stCv', 'stLane', 'mapCv', 'btnMenu', 'btnClose', 'toast', 'incList', 'mapTip', 'incbox', 'trafTitle'];
     for (const id of ids) this.el[id] = document.getElementById(id);
     this.bindControls();
     this.toastT = 0;
@@ -51,6 +51,12 @@ const UI = {
       this.drawST(this.el.stCv);
     });
     $('#btnRegen').addEventListener('click', () => { app.rebuild(); if (Shell.phone()) this.togglePanel(false); });
+    // 목록은 자주 다시 짜이므로 누름은 목록에 한 번만 건다
+    this.el.incList.addEventListener('pointerdown', (e) => { const li = e.target.closest('li[data-s]'); if (li) app.spectate(+li.dataset.s - 60, false); });
+    // 노선 띠 위에 올리면 그 자리의 거리 · 이름 · 속도
+    this.el.mapCv.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch') this.ribbonTip(e.offsetX); });
+    this.el.mapCv.addEventListener('pointerleave', () => { this.el.mapTip.hidden = true; });
+    { const c = $('#cbSnd'); c.addEventListener('change', () => { Sound.arm(); if (Sound.on !== c.checked) Sound.toggle(); }); }
     Shell.redraw(['fdCv', 'stCv'], () => this.drawCharts());
     Shell.onTab = (k) => { if (k === 'ana') this.drawCharts(); };
     for (const b of $$('[data-preset]')) b.addEventListener('click', () => app.preset(b.dataset.preset));
@@ -123,7 +129,7 @@ const UI = {
     this.el.stn.textContent = fmt1(fs / 1000); this.el.stnL.textContent = '/ ' + fmt1(c.L / 1000) + ' km';
     this.el.gradeV.textContent = (grade >= 0 ? '+' : '') + fmt1(grade) + '%';
     this.el.gradeV.style.color = Math.abs(grade) > 2.5 ? 'var(--slow)' : '';
-    this.el.curveV.textContent = isFinite(R) ? 'R' + fmt0(R) + 'm' : '직선';
+    this.el.curveV.textContent = R < 10000 ? 'R' + fmt0(R) + 'm' : '직선';
     const si = app.road.structInfo(c.roadS(fs));
     const br = si && si.type === 'bridge' && typeof HwyBridge !== 'undefined' ? HwyBridge.structAt(this.app.road, c.roadS(fs)) : null;
     this.el.structV.textContent = si ? si.name + (br && br.main ? ' · ' + HwyBridge.NAME[br.kind] : '') : (c.auxAt(fs) ? '부가차로 구간' : '');
@@ -166,18 +172,25 @@ const UI = {
     this.el.clockV.textContent = mmss(app.simTime);
 
     // 사고 목록
-    if (app.frame % 20 === 0) {
+    this._incT = (this._incT || 0) + dt;      // 장 수가 아니라 시간으로 — 느린 기기에서 목록이 2 초 넘게 늦었다
+    if (this._incT > 0.3) {
+      this._incT = 0;
       const rows = [];
       for (const inc of c.incidents) {
         const d = inc.s - fs;
-        rows.push('<li class="' + (inc.lane < 0 ? 'sh' : 'bk') + '">' + inc.kind +
-          ' · ' + (inc.lane < 0 ? '갓길' : (inc.lane + 1) + '차로') +
-          ' · ' + (d > 0 ? '전방 ' + distStr(d) : '후방 ' + distStr(-d)) +
-          ' · 해제까지 ' + mmss(inc.t) + '</li>');
+        rows.push(`<li data-s="${inc.s}" title="그 자리를 관전합니다"><b class="num">${distStr(Math.abs(d))}</b><span>${d > 0 ? '앞' : '뒤'} · ${inc.lane < 0 ? '갓길 고장차' : (inc.lane + 1) + '차로 사고'}</span><em class="num" title="치우기까지 남은 시간">${mmss(inc.t)}</em></li>`);
       }
       this.el.incList.innerHTML = rows.length ? rows.join('') : '';
-      this.el.incbox.style.display = rows.length ? '' : 'none';
+      this.el.incbox.style.display = rows.length ? '' : 'none'; document.body.classList.toggle('incd', rows.length > 0);
     }
+  },
+
+  ribbonTip(x) {
+    const app = this.app, c = app.corrA, W = this.el.mapCv.clientWidth, s = clamp((x - 4) / (W - 8), 0, 1) * c.L, t = this.el.mapTip;
+    const si = app.road.structInfo(c.roadS(s)), ic = c.icLocal.reduce((a, b) => (!a || Math.abs(b.s - s) < Math.abs(a.s - s) ? b : a), null), st = c.localState(s, 300);
+    const name = si ? si.name : ic && Math.abs(ic.s - s) < 700 ? ic.name : '';
+    t.innerHTML = `<b class="num">${fmt1(s / 1000)} km</b>${name ? ` ${name}` : ''} · ${isFinite(st.v) ? fmt0(st.v) + ' km/h' : '차 없음'}`;
+    t.hidden = false; const w = t.offsetWidth; t.style.left = clamp(x - w / 2, 0, W - w) + 'px';
   },
 
   /* ---------- 노선 띠 (전 구간 정체 상황) ----------

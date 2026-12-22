@@ -29,6 +29,7 @@
     </div>
 
     <!-- 교통 상태 -->
+    <div class="rcol">
     <div id="trafbox" class="plate">
       <div class="flowhead">
         <span class="los" id="losV" title="서비스수준 (LOS)">-</span>
@@ -48,6 +49,7 @@
     </div>
 
     <div id="incbox" class="plate" style="display:none"><h3>돌발상황</h3><ul id="incList"></ul></div>
+    </div>
 
     <div id="keys" class="plate">
       <b><kbd>W</kbd><kbd>S</kbd></b><span>가속 · 제동</span>
@@ -97,6 +99,7 @@
         <div id="limitSign">100</div>
       </div>
       <div id="ribbon">
+        <div id="mapTip" hidden></div>
         <canvas id="mapCv" title="누르면 그 지점을 관전합니다"></canvas>
         <div id="mapLegend">
           <span><i style="background:#2e9e5b"></i>원활</span>
@@ -126,15 +129,15 @@
     <div class="pbody">
       <div class="tabpage on" data-page="set" data-folds>
         <div class="sect">빠른 설정</div>
-        <div class="presets">
-          <button data-preset="free">자유류</button>
-          <button data-preset="near">임계 상태</button>
-          <button data-preset="phantom">유령정체 · 무병목</button>
-          <button data-preset="longjam">긴 유령정체</button>
-          <button data-preset="jam">혼잡·합류 병목</button>
-          <button data-preset="peak">첨두 (수요 변동)</button>
-          <button data-preset="rain">우천 · 황혼</button>
-          <button data-preset="night">야간</button>
+        <div class="presets long duo">
+          <button data-preset="free"><b>자유류</b><span>한산한 도로. 서로 방해하지 않는다</span></button>
+          <button data-preset="near"><b>임계 상태</b><span>조금만 흔들려도 막히기 시작한다</span></button>
+          <button data-preset="phantom"><b>유령정체</b><span>아무 일 없이 저절로 생기는 정체</span></button>
+          <button data-preset="longjam"><b>긴 유령정체</b><span>풀리는 것보다 빨리 쌓인다</span></button>
+          <button data-preset="jam"><b>합류 병목</b><span>나들목에서 들어온 차로 막힌다</span></button>
+          <button data-preset="peak"><b>출퇴근 시간</b><span>서서히 몰렸다가 풀린다</span></button>
+          <button data-preset="rain"><b>비 오는 저녁</b><span>느려지고 간격이 벌어진다</span></button>
+          <button data-preset="night"><b>한밤</b><span>차가 적다</span></button>
         </div>
 
         <div class="sect">교통 조건 <small>바로 반영</small></div>
@@ -165,14 +168,6 @@
           <div class="fld"><label>기상</label>
             <select data-cfg="weather" data-live="1"><option value="dry">맑음</option><option value="rain">우천</option></select>
             <div class="hint">우천 시 희망속도 −10%, 희망 차두시간 +15%, 마찰계수 저하.</div></div>
-          <div class="fld"><label>시간대</label>
-            <select data-cfg="timeOfDay" data-live="1"><option value="day">주간</option><option value="dusk">황혼</option><option value="night">야간</option></select></div>
-          <div class="fld"><label>그림 품질</label>
-            <select data-cfg="detail" data-live="1"><option value="auto">자동 (느리면 낮춤)</option><option value="2">높음</option><option value="1">보통</option><option value="0">가벼움</option></select></div>
-          <div class="fld chk">
-            <input type="checkbox" id="cbGfx" data-cfg="gfx" data-live="1">
-            <div><label for="cbGfx">그래픽 향상 (셰이더)</label>
-              <div class="hint">노면·풀밭 질감, 등화·햇빛 번짐(블룸), 가장자리 계단 제거(FXAA), 색 보정과 비네트. 느린 기기에서는 프레임이 떨어질 수 있다. 주소에 ?fx=1 을 붙여 켠 채로 시작할 수도 있다.</div></div></div>
           <div class="fld chk">
             <input type="checkbox" id="cbPeak" data-cfg="peak" data-live="1">
             <div><label for="cbPeak">첨두 수요 프로파일</label>
@@ -181,6 +176,21 @@
             <input type="checkbox" id="cbRule" data-cfg="laneRule" data-live="1">
             <div><label for="cbRule">지정차로제</label>
               <div class="hint">1차로는 추월차로, 대형차는 오른쪽 차로. 끄면 차로 이용이 균등해진다.</div></div></div>
+        </div>
+
+        <div class="sect">화면과 소리</div>
+        <div class="grid">
+          <div class="fld"><label>시간대</label>
+            <select data-cfg="timeOfDay" data-live="1"><option value="day">주간</option><option value="dusk">황혼</option><option value="night">야간</option></select></div>
+          <div class="fld"><label>그림 품질</label>
+            <select data-cfg="detail" data-live="1"><option value="auto">자동 (느리면 낮춤)</option><option value="2">높음</option><option value="1">보통</option><option value="0">가벼움</option></select></div>
+          <div class="fld chk">
+            <input type="checkbox" id="cbGfx" data-cfg="gfx" data-live="1">
+            <div><label for="cbGfx">그래픽 향상 (셰이더)</label>
+              <div class="hint">노면·풀밭 질감, 등화·햇빛 번짐(블룸), 가장자리 계단 제거(FXAA), 색 보정과 비네트. 느린 기기에서는 프레임이 떨어질 수 있다.</div></div></div>
+          <div class="fld chk">
+            <input type="checkbox" id="cbSnd" checked>
+            <div><label for="cbSnd">엔진 · 바람 소리</label></div></div>
         </div>
 
         <div class="sect">운전자 모형 <small>바로 반영</small></div>

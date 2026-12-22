@@ -46,7 +46,7 @@ const CEdit = {
     $('#eRoadOpt').style.display = t === 'road' ? 'flex' : 'none';
     $('#eBldOpt').style.display = t === 'bld' ? 'flex' : 'none';
     this.app.cv.style.cursor = t === 'select' ? 'default' : 'crosshair';
-    const tip = { select: '노드 · 조절점 · 건물을 끌어 옮기고, 누르면 속성을 고칩니다', road: '누를 때마다 도로를 잇습니다 — 도로 위를 누르면 교차로, Esc · 우클릭으로 끝', bld: '끌어서 건물을 놓습니다 — 출입구는 가까운 길에 붙습니다', erase: '누른 도로 · 노드 · 건물을 지웁니다' }[t];
+    const tip = { select: '누르면 고치고, 끌면 옮깁니다. 도로는 파란 점을 끌면 휩니다', road: '누를 때마다 도로를 잇습니다 — 도로 위를 누르면 교차로, Esc · 우클릭으로 끝', bld: '끌어서 건물을 놓습니다 — 출입구는 가까운 길에 붙습니다', erase: '누른 도로 · 교차로 · 건물을 지웁니다' }[t];
     $('#eTip').textContent = tip;
   },
   syncBar() {
@@ -276,6 +276,17 @@ const CEdit = {
         for (const p of [p1, p2]) { g.fillStyle = '#5fd0ff'; g.strokeStyle = '#0b0d12'; g.lineWidth = 2 * k; g.beginPath(); g.rect(p.x - 6 * k, p.y - 6 * k, 12 * k, 12 * k); g.fill(); g.stroke(); }
       }
     }
+    // 고른 도로 양 끝의 번호 — 속성 창의 '#1 → #4' 가 어느 쪽인지 지도에서 보인다
+    if (this.sel && this.sel.t === 'road') {
+      const r = mapRoad(map, this.sel.id);
+      g.font = `600 ${15 * k}px 'SignLatin',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      if (r) for (const N of [mapNode(map, r.a), mapNode(map, r.b)]) {
+        const q = N && Render.point(N.x, N.y, 0); if (!q) continue;
+        const t = this.nodeName(N), w = g.measureText(t).width + 12 * k, y = q.y - 21 * k;
+        g.fillStyle = '#14171af2'; g.fillRect(q.x - w / 2, y - 11 * k, w, 22 * k); g.fillStyle = '#fff'; g.fillText(t, q.x, y + k);
+      }
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    }
     // 그리는 중인 도로
     if (this.tool === 'road' && this.chain && this.cursor) {
       const a = this.chain, n = a.node ? mapNode(map, a.node) : null;
@@ -323,22 +334,22 @@ const CEdit = {
       const R = net.roadById.get(r.id), A = mapNode(map, r.a), B = mapNode(map, r.b);
       h += `<h3>도로 #${r.id} · ${R ? Math.round(R.L) + ' m' : ''}</h3>`;
       h += this.sel1('종류', 'pCls', Object.entries(RCLS).map(([k, c]) => [k, c.name]), r.cls);
-      h += `<div class="pr"><label>차로 (방향마다)</label><span><input type="number" id="pNa" min="0" max="6" value="${r.lanes[0]}"> <i>${this.nodeName(A)}→${this.nodeName(B)}</i></span><span><input type="number" id="pNb" min="0" max="6" value="${r.lanes[1]}"> <i>${this.nodeName(B)}→${this.nodeName(A)}</i></span></div>`;
+      h += `<div class="pr two"><span><i>${this.nodeName(A)} → ${this.nodeName(B)} 차로</i><input type="number" id="pNa" min="0" max="6" value="${r.lanes[0]}"></span><span><i>${this.nodeName(B)} → ${this.nodeName(A)} 차로</i><input type="number" id="pNb" min="0" max="6" value="${r.lanes[1]}"></span></div>`;
       h += this.sel1('높이', 'pLevel', [['ground', '지상 — 두 끝을 잇는다'], ['bridge', '고가 — 가운데를 7.5 m 로 (고가차도)'], ['tunnel', '지하 — 가운데를 -8 m 로 (지하차도)']], r.level || 'ground');
-      h += `<div class="pbtns"><button id="pStraight">${r.c1 ? '직선으로' : '파란 점을 끌면 휩니다'}</button><button id="pFlip">방향 바꾸기</button><button id="pDel" class="bad">지우기</button></div>`;
+      h += `<div class="pbtns">${r.c1 ? '<button id="pStraight">직선으로 펴기</button>' : ''}<button id="pFlip">방향 바꾸기</button><button id="pDel" class="bad">지우기</button></div>`;
       // 끝마다 회전 차로 · 차로별 방향
       for (const end of ['b', 'a']) {
         const N = end === 'b' ? B : A, L = R && R.links[end === 'b' ? 0 : 1];
         if (!L || !net.nodeById.get(N.id) || net.nodeById.get(N.id).legs.length < 3) continue;
         const E = (r.ends && r.ends[end]) || {};
         h += `<div class="pend"><b>${this.nodeName(end === 'b' ? A : B)} → ${this.nodeName(N)} 교차로 앞</b>`;
-        h += `<div class="pr"><label>좌회전 전용</label><select data-end="${end}" data-k="bl">${[0, 1, 2].map((v) => `<option ${(E.bl | 0) === v ? 'selected' : ''}>${v}</option>`).join('')}</select><label>우회전 전용</label><select data-end="${end}" data-k="br">${[0, 1].map((v) => `<option ${(E.br | 0) === v ? 'selected' : ''}>${v}</option>`).join('')}</select><label>길이</label><input type="number" data-end="${end}" data-k="len" min="15" max="150" step="5" value="${E.len || CN.bayLen}"></div>`;
+        h += `<div class="pr tri"><span><i>좌회전 전용</i><select data-end="${end}" data-k="bl">${[0, 1, 2].map((v) => `<option ${(E.bl | 0) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></span><span><i>우회전 전용</i><select data-end="${end}" data-k="br">${[0, 1].map((v) => `<option ${(E.br | 0) === v ? 'selected' : ''}>${v}</option>`).join('')}</select></span><span><i>길이 (m)</i><input type="number" data-end="${end}" data-k="len" min="15" max="150" step="5" value="${E.len || CN.bayLen}"></span></div>`;
         h += `<div class="lanes">${L.endLanes.map((ln, i) => `<span class="ln"><em>${ln.type === 'bayL' ? '좌' : ln.type === 'bayR' ? '우' : i + 1}</em>${['L', 'S', 'R'].map((m) => `<button data-end="${end}" data-ln="${i}" data-mv="${m}" class="${ln.mv.includes(m) ? 'on' : ''}">${{ L: '↰', S: '↑', R: '↱' }[m]}</button>`).join('')}</span>`).join('')}${Array.isArray(E.mv) ? `<button data-end="${end}" data-auto="1" class="auto">자동</button>` : ''}</div></div>`;
       }
     } else if (s.t === 'node') {
       const n = mapNode(map, s.id); if (!n) { this.sel = null; return this.panel(); }
       const N = net.nodeById.get(n.id);
-      h += `<h3>노드 ${this.nodeName(n)} · 갈래 ${N ? N.legs.length : 0}</h3>`;
+      h += `<h3>${N && N.legs.length > 1 ? '교차로' : '도로 끝'} ${this.nodeName(n)}${N && N.legs.length > 1 ? ' · ' + N.legs.length + '갈래' : ''}</h3>`;
       if (N && N.legs.length === 1) h += this.sel1('끝', 'pGate', [['auto', '자동 (' + (N.gate ? '도시 밖 출입구' : '막다른 길') + ')'], ['1', '도시 밖 출입구 — 차가 들어오고 나간다'], ['0', '막다른 길 — 돌림 원에서 돌아 나온다']], n.gate === true ? '1' : n.gate === false ? '0' : 'auto');
       if (N && N.gate) h += `<div class="pr"><label>드나드는 양 (배)</label><input type="number" id="pW" min="0.2" max="10" step="0.2" value="${n.w || 1}"></div>`;
       else if (N && N.ctl === 'end') h += '';
@@ -351,14 +362,14 @@ const CEdit = {
         }
       }
       h += this.sel1('높이', 'pNLevel', [['ground', '지상 0 m'], ['bridge', '고가 7.5 m'], ['tunnel', '지하 -8 m']], n.level || 'ground');
-      h += `<div class="pbtns"><button id="pDel" class="bad">노드와 붙은 도로 지우기</button></div>`;
+      h += `<div class="pbtns"><button id="pDel" class="bad">붙은 도로까지 지우기</button></div>`;
     } else if (s.t === 'bld') {
       const b = map.blds.find((q) => q.id === s.id); if (!b) { this.sel = null; return this.panel(); }
       const B = net.blds.find((q) => q.id === b.id);
       h += `<h3>건물 #${b.id} · ${BLD_KIND[b.kind] || ''}</h3>`;
       h += this.sel1('용도', 'pKind', Object.entries(BLD_KIND), b.kind);
-      h += `<div class="pr"><label>높이 (m)</label><input type="number" id="pH" min="4" max="200" step="1" value="${Math.round(b.h)}"><label>주차 (대)</label><input type="number" id="pCap" min="0" max="2000" step="5" value="${b.cap || ''}" placeholder="${B ? B.cap : bldCap(b)}"></div>`;
-      h += `<div class="pr"><label>가로 · 세로 (m)</label><input type="number" id="pBw" min="6" max="200" value="${Math.round(b.w)}"><input type="number" id="pBd" min="6" max="200" value="${Math.round(b.d)}"><label>돌림 (°)</label><input type="number" id="pRot" step="5" value="${Math.round((b.rot || 0) * 180 / Math.PI)}"></div>`;
+      h += `<div class="pr two"><span><i>높이 (m)</i><input type="number" id="pH" min="4" max="200" step="1" value="${Math.round(b.h)}"></span><span><i>주차 (대)</i><input type="number" id="pCap" min="0" max="2000" step="5" value="${b.cap || ''}" placeholder="${B ? B.cap : bldCap(b)}"></span></div>`;
+      h += `<div class="pr tri"><span><i>가로 (m)</i><input type="number" id="pBw" min="6" max="200" value="${Math.round(b.w)}"></span><span><i>세로 (m)</i><input type="number" id="pBd" min="6" max="200" value="${Math.round(b.d)}"></span><span><i>돌림 (°)</i><input type="number" id="pRot" step="5" value="${Math.round((b.rot || 0) * 180 / Math.PI)}"></span></div>`;
       h += `<div class="pnote">${B && B.din ? `출입구 — 도로 #${B.acc.road} ${B.acc.side > 0 ? '오른쪽' : '왼쪽'} 길가 차로에서 드나든다.` : '<b style="color:var(--stop)">붙을 길이 없다</b> — 지상 일반도로 가까이(160 m 안) 옮기세요. 도시 밖 출입로 · 고속도로에는 붙지 않는다.'}</div>`;
       h += `<div class="pbtns"><button id="pFace">가까운 길과 나란히</button><button id="pDel" class="bad">지우기</button></div>`;
     }

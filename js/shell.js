@@ -54,7 +54,11 @@ const Shell = {
   onX(box, fn) { box.addEventListener('pointerdown', (e) => { if (e.target.closest('.xs')) { e.preventDefault(); fn(); } }); },
   /** 캔버스 크기가 바뀌면 다시 그린다 (서랍이 열리며 넓어지는 동안 그린 그림이 늘어나 보였다) */
   redraw(ids, fn) { if (!window.ResizeObserver) return; const o = new ResizeObserver(() => fn()); for (const i of ids) o.observe(document.getElementById(i)); },
-  drawer(on) { document.getElementById('panel').classList.toggle('on', on); document.body.classList.toggle('drawer', on); },
+  /** ★ 닫을 때 초점을 거둔다 — 숨은 막대에 초점이 남으면 글쇠를 그 막대가 먹어 운전이 안 된다 */
+  drawer(on) {
+    const P = document.getElementById('panel'); if (!on && P.contains(document.activeElement)) document.activeElement.blur();
+    P.classList.toggle('on', on); document.body.classList.toggle('drawer', on);
+  },
 
   init() {
     const page = document.body.classList.contains('city') ? 'city' : document.body.classList.contains('park') ? 'park' : 'hwy';
@@ -72,6 +76,13 @@ const Shell = {
     }
     // 넉넉한 화면에서는 자세한 수치까지 펴 둔다
     if (innerWidth > 1100 && innerHeight > 700) for (const d of document.querySelectorAll('.more')) d.open = true;
+    // 설명은 물음표를 눌렀을 때만 — 다 펴 두면 막대 몇 개를 찾으려고 한참 내려가야 했다
+    for (const h of document.querySelectorAll('.fld .hint')) {
+      const f = h.closest('.fld'), l = f.querySelector('label'), q = document.createElement('button');
+      q.type = 'button'; q.className = 'q'; q.textContent = '?'; q.setAttribute('aria-label', '설명'); q.setAttribute('aria-expanded', 'false');
+      l.insertBefore(q, l.querySelector('.val')); h.hidden = true;
+      q.addEventListener('click', (e) => { e.preventDefault(); h.hidden = !h.hidden; q.setAttribute('aria-expanded', String(!h.hidden)); });
+    }
     this.icons(); if (/[?&]perf/.test(location.search)) document.body.classList.add('perf');
     const fill = (e) => { const lo = +e.min || 0, hi = +e.max || 100; e.style.setProperty('--p', (e.value - lo) / (hi - lo) * 100 + '%'); };
     // 값을 코드로 넣어도 막대가 따라오게 value 를 감싼다

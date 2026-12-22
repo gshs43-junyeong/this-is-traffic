@@ -797,6 +797,7 @@ const Sound = {
   },
   toggle() {
     this.on = !this.on;
+    { const c = document.getElementById('cbSnd'); if (c) c.checked = this.on; }
     if (this.master) this.master.gain.value = this.on ? 0.5 : 0;
     UI.toast(this.on ? '소리 켬' : '소리 끔', 1.4);
   },
