@@ -55,7 +55,7 @@ const PApp = {
     // 처음 온 사람에게 한 번 — 규모 · 차량 수는 설정에서
     try {
       if (!localStorage.getItem('parkHint')) {
-        setTimeout(() => this.toast('설정(P)에서 형식 · 가로 · 세로 · 층수와 들어오고 나가는 차량 수를 정합니다 · 자동 관람(A)은 볼 만한 장면을 따라갑니다', 7), 4500);
+        setTimeout(() => this.toast('층수와 차량 수는 설정에서 바꿉니다', 5), 4500);
         localStorage.setItem('parkHint', '1');
       }
     } catch (e) { /* 저장소가 막혀도 안내만 빠진다 */ }
@@ -86,7 +86,7 @@ const PApp = {
     for (const id of ['#bHeat', '#bInc']) { const b = $(id); if (b) { b.disabled = !!this.G.mech; b.style.opacity = this.G.mech ? 0.35 : 1; } }
     if (this.G.mech && this.heat) this.toggleHeat();
     const S = this.sim.summary();
-    this.toast(G.mech ? `기계식 주차타워 ${G.towers.length}기 · 탑마다 ${G.NL}단 · 주차면 ${S.total}면 — 입고실에 세우면 승강기가 칸에 넣습니다`
+    this.toast(G.mech ? `기계식 주차타워 ${G.towers.length}기 · 탑마다 ${G.NL}단 · 주차면 ${S.total}면`
       : `${G.levels[0].name}~${G.levels[G.NL - 1].name} · 주차면 ${S.total}면 · ${G.hx ? '꼬불이(나선) 경사 ' : '경사로 최대 '}${fmt1(G.grade * 100)}%`, 4);
     this.updMode();
   },
@@ -234,9 +234,11 @@ const PApp = {
       this.cam.dist = clamp(this.cam.dist * Math.exp(e.deltaY * 0.0012), 12, 420);
     }, { passive: false });
     addEventListener('keydown', (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+      if (e.target && (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.key !== 'Escape' || e.target.tagName === 'SELECT')) return;
       const k = e.key;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === ' ') { e.preventDefault(); this.togglePause(); }
+      else if (k === '?') { this.panel(true); Shell.tab('key'); }
       else if (k === 'PageUp' || k === ']' || k === 'e' || k === 'E') this.setCut(this.cut + 1);
       else if (k === 'PageDown' || k === '[' || k === 'q' || k === 'Q') this.setCut(this.cut - 1);
       else if (k >= '1' && k <= '5') this.setSpeed([1, 2, 5, 10, 30][+k - 1]);
@@ -279,11 +281,11 @@ const PApp = {
     this.sel = best;
     this.hud();
   },
-  /** 자동 관람 — 볼 만한 장면(주차 조작 · 빈 자리 찾기 · 출차 · 승강기)을 골라 15 초 남짓씩 옮겨 다닌다 */
+  /** 자동 관람 — 볼 만한 장면(주차 조작 · 빈자리 찾기 · 출차 · 승강기)을 골라 15 초 남짓씩 옮겨 다닌다 */
   toggleTour() {
     this.tour = !this.tour; this.tourT = 0; this.tourLast = null;
     $('#bTour').classList.toggle('on', this.tour);
-    if (this.tour) this.toast('자동 관람 — 볼 만한 장면을 골라 옮겨 다닙니다 (화면을 끌거나 A 로 멈춤)', 3.5);
+    if (this.tour) this.toast('자동 관람 — 볼 만한 장면을 골라 옮겨 다닙니다', 3.5);
     else this.toast('자동 관람을 멈췄습니다', 1.5);
   },
   tourStep(dt) {
@@ -344,7 +346,6 @@ const PApp = {
     PScene.init(this.G, this.sim, this.night);
     if (Render.gl) PScene.uploaded = false;
     $('#bNight').classList.toggle('on', this.night);
-    $('#bNight').textContent = this.night ? '야간' : '주간';
   },
   /** 통로 고장 차 — 그 차를 비추고 알린다 */
   incident() {
@@ -356,10 +357,10 @@ const PApp = {
   },
   toggleHeat() {
     this.heat = !this.heat; $('#bHeat').classList.toggle('on', this.heat);
-    if (this.heat) this.toast('탐색 열지도 — 빈 자리를 찾는 차가 오래 머문 통로일수록 붉다 (보이는 층)', 3.5);
+    if (this.heat) this.toast('빈자리를 찾는 차가 오래 머문 통로일수록 붉습니다', 3.5);
   },
   setSpeed(s) { this.speed = s; for (const b of $$('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === s); },
-  togglePause() { this.paused = !this.paused; $('#bPause').textContent = this.paused ? '▶ 재생' : '⏸ 일시정지'; },
+  togglePause() { this.paused = !this.paused; Shell.swap($('#bPause'), this.paused ? 'play' : 'pause'); $('#bPause').classList.toggle('on', this.paused); },
 
   /* ---------- UI ---------- */
   bindUI() {
@@ -376,13 +377,13 @@ const PApp = {
     $('#bCsv').onclick = () => this.download();
     $('#bPv').onclick = () => this.preview();
     $('#bIn').onclick = () => { const n = +$('#nBatch').value; this.sim.addArrivals(n); this.toast(`${n}대가 앞 도로로 옵니다`, 2); };
-    $('#bOut').onclick = () => { const n = +$('#nBatch').value; const k = this.sim.addDepartures(n); this.toast(k ? `${k}대가 출차를 시작합니다 (통로가 비면 빠져나옵니다)` : '세워 둔 차가 없습니다', 2.5); };
+    $('#bOut').onclick = () => { const n = +$('#nBatch').value; const k = this.sim.addDepartures(n); this.toast(k ? `${k}대가 출차를 시작합니다` : '세워 둔 차가 없습니다', 2.5); };
     $('#bClose').onclick = () => this.panel(false);
-    $('#bApply').onclick = () => { this.readPanel(true); this.panel(false); this.rebuild(); };
+    $('#bApply').onclick = () => { this.readPanel(true); if (Shell.phone()) this.panel(false); this.rebuild(); };
     for (const b of $$('[data-preset]')) b.onclick = () => {
       const p = PPRESETS[b.dataset.preset];
       Object.assign(this.cfg, { kind: 'ramp', pattern: 'flat', ramp: 'straight' }, p); delete this.cfg.label;
-      this.fillPanel(); this.readPanel(true); this.panel(false); this.rebuild();
+      this.fillPanel(); this.readPanel(true); if (Shell.phone()) this.panel(false); this.rebuild();
     };
     // 수요 · 운영 값은 다시 짓지 않고 바로 반영
     for (const id of ['inRate', 'outRate', 'thruRate', 'revShare', 'balk']) {
@@ -395,6 +396,9 @@ const PApp = {
     for (const id of ['#c_gate', '#c_lanes']) $(id).addEventListener('change', () => this.demWarn());
     $('#c_fullGate').addEventListener('change', () => { this.readPanel(false); this.live(); });
     for (const el of $$('#panel input[type=range]')) el.addEventListener('input', () => this.readPanel(false));
+    Shell.onTab = (k) => { if (k === 'ana') this.analysis(); };
+    Shell.redraw(['hSearch'], () => { if (this.sim) this.analysis(); });
+    Shell.onX($('#selBox'), () => { this.sel = null; if (this.mode === 'follow' || this.mode === 'driver') this.setMode('orbit'); this.hud(); });
     this.setSpeed(1);
   },
   live() {
@@ -405,7 +409,7 @@ const PApp = {
     this.save();
   },
   save() { try { localStorage.setItem('parkcfg', JSON.stringify(this.cfg)); } catch (e) { /* 무시 */ } },
-  panel(on) { $('#panel').classList.toggle('on', on); if (on) { this.fillPanel(); this.analysis(); } },
+  panel(on) { Shell.drawer(on); if (on) { this.fillPanel(); this.analysis(); } },
   /** 미리 돌려 보기 — 설정 몇 벌을 화면 밖에서 1 시간씩 돌려 표로 견준다 (화면이 멈추지 않게 조금씩) */
   preview() {
     if (this.pv) { this.pv = false; $('#bPv').textContent = '비교 실행'; $('#pvMsg').textContent = '멈췄습니다'; return; }   // 돌리는 중에 다시 누르면 멈춘다
@@ -434,12 +438,12 @@ const PApp = {
     };
     const q = (a, f) => { if (!a.length) return '—'; const b = a.slice().sort((x, y) => x - y); return mmss(b[Math.min(b.length - 1, Math.floor(b.length * f))]); };
     const draw = () => {
-      let h = '<tr style="color:#8d96a8"><th style="text-align:left">설정</th><th>입차</th><th>출차</th><th>주차 소요 중앙 · 90%</th><th>출차 소요 중앙 · 90%</th><th>입구 대기 최대</th><th>지나감 · 포기</th></tr>';
+      let h = '<tr><th>설정</th><th>입차</th><th>출차</th><th>주차 소요 중앙 · 90%</th><th>출차 소요 중앙 · 90%</th><th>입구 대기 최대</th><th>지나감 · 포기</th></tr>';
       // 열마다 가장 나은 값은 굵게 (두 줄 넘게 끝났을 때)
       const best = {};
       if (rows.length > 1) for (const c of ['inN', 'outN', 'park', 'exit', 'qMax', 'lost']) best[c] = Math.min(...rows.map((r) => r.k[c]));
-      const td = (r, c, txt) => `<td style="text-align:right${rows.length > 1 && r.k[c] === best[c] ? ';font-weight:700;color:#fff' : ''}">${txt}</td>`;
-      for (const r of rows) h += `<tr${r.base ? ' style="color:#7fe0a8"' : ''}><td>${r.name}</td>${td(r, 'inN', r.inN)}${td(r, 'outN', r.outN)}${td(r, 'park', r.park)}${td(r, 'exit', r.exit)}${td(r, 'qMax', r.qMax + ' 대')}${td(r, 'lost', r.lost + ' · ' + r.gaveUp)}</tr>`;
+      const td = (r, c, txt) => `<td${rows.length > 1 && r.k[c] === best[c] ? ' class="best"' : ''}>${txt}</td>`;
+      for (const r of rows) h += `<tr${r.base ? ' class="base"' : ''}><td>${r.name}</td>${td(r, 'inN', r.inN)}${td(r, 'outN', r.outN)}${td(r, 'park', r.park)}${td(r, 'exit', r.exit)}${td(r, 'qMax', r.qMax + ' 대')}${td(r, 'lost', r.lost + ' · ' + r.gaveUp)}</tr>`;
       $('#pvTable').innerHTML = h;
     };
     const work = () => {
@@ -480,24 +484,23 @@ const PApp = {
   /** 분석 칸 — 소요 시간 분포(분 단위 막대)와 층별 표 */
   analysis() {
     const hist = (id, lab, arr) => {
-      const cv = $(id), ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-      ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#0d1118'; ctx.fillRect(0, 0, W, H);
-      const a = arr.slice().sort((x, y) => x - y);
-      if (!a.length) { $(lab).textContent = '기록 없음'; ctx.fillStyle = '#69728a'; ctx.font = '22px system-ui'; ctx.fillText('아직 기록이 없습니다', 20, H / 2); return; }
+      const cv = $(id); if (!cv.clientWidth) return;
+      const { ctx, W, H } = Shell.fit(cv), a = arr.slice().sort((x, y) => x - y), base = H - 22;
+      ctx.font = "13px 'UI', sans-serif"; ctx.fillStyle = Shell.col('mute');
+      if (!a.length) { $(lab).textContent = ''; ctx.fillText('아직 기록이 없습니다', 0, H / 2); return; }
       const q = (f) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
-      $(lab).textContent = `${a.length}대 · 중앙 ${mmss(q(0.5))} · 90% ${mmss(q(0.9))}`;
+      $(lab).textContent = `${a.length}대 · 절반 ${mmss(q(0.5))} · 90% ${mmss(q(0.9))}`;
       const bw = 30, nb = Math.max(4, Math.min(20, Math.ceil(q(0.98) / bw) + 1));      // 30 초 칸
       const c = new Array(nb).fill(0);
       for (const x of a) c[Math.min(nb - 1, Math.floor(x / bw))]++;
-      const mx = Math.max(...c), pw = (W - 40) / nb;
-      ctx.font = '18px system-ui'; ctx.textAlign = 'center';
+      const mx = Math.max(...c), pw = W / nb, st = Math.max(1, Math.ceil(42 / pw));
       c.forEach((n, i) => {
-        const h = (H - 40) * n / mx;
-        ctx.fillStyle = '#5fc48f'; ctx.fillRect(30 + i * pw + 2, H - 28 - h, pw - 4, h);
-        if (i % 2 === 0) { ctx.fillStyle = '#8d96a8'; ctx.fillText(mmss(i * bw), 30 + i * pw + 2, H - 6); }
+        const h = (base - 6) * n / mx;
+        ctx.fillStyle = Shell.col('go'); ctx.fillRect(i * pw, base - h, pw - 2, h);
+        if (i % st === 0) { ctx.fillStyle = Shell.col('mute'); ctx.fillText(mmss(i * bw), i * pw, H - 5); }
       });
-      const xm = 30 + q(0.5) / bw * pw;
-      ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(xm, 6); ctx.lineTo(xm, H - 28); ctx.stroke();
+      ctx.fillStyle = Shell.col('hair'); ctx.fillRect(0, base, W, 1);
+      ctx.fillStyle = Shell.col('ink'); ctx.fillRect(q(0.5) / bw * pw - 1, 0, 2, base);
     };
     const st = this.sim.st;
     hist('#hSearch', '#aSearch', st.search);
@@ -507,12 +510,12 @@ const PApp = {
     }
     hist('#hExit', '#aExit', st.exitT);
     const S = this.sim.summary(), G = this.G;
-    let h = '<tr style="color:#8d96a8"><th style="text-align:left">층</th><th>면</th><th>점유</th><th>점유율</th><th>지금 찾는 차</th></tr>';
+    let h = '<tr><th>층</th><th>면</th><th>점유</th><th>점유율</th><th>지금 찾는 차</th></tr>';
     const hunt = G.levels.map(() => 0);
     for (const v of this.sim.cars) if (v.inside && v.searching && v.edge && v.edge.level >= 0) hunt[v.edge.level]++;
     for (let i = G.NL - 1; i >= 0; i--) {
       const p = S.per[i];
-      h += `<tr><td>${G.levels[i].name}</td><td style="text-align:right">${p.n}</td><td style="text-align:right">${p.occ}</td><td style="text-align:right">${p.n ? Math.round(p.occ / p.n * 100) + '%' : '—'}</td><td style="text-align:right">${hunt[i]}</td></tr>`;
+      h += `<tr><td>${G.levels[i].name}</td><td>${p.n}</td><td>${p.occ}</td><td>${p.n ? Math.round(p.occ / p.n * 100) + '%' : '—'}</td><td>${hunt[i]}</td></tr>`;
     }
     $('#lvTable').innerHTML = h;
   },
@@ -591,7 +594,7 @@ const PApp = {
       if (inR > 300) W.push(`들어오는 차 ${inR}대/시 — 입구 바로 뒤 통로에서 주차하는 차가 길을 막아, 이 모형에서는 시간당 210~320대쯤에서 진입로에 줄이 섭니다. 병목이 차단기가 아니라 입구 뒤 통로라 차단기를 두 차로로 늘려도 거의 그대로이고, 진입 완충을 25 m 두면 늘어납니다(64×52 에서 329 → 411 대/시, 면은 9 % 줄어든다).`);
     }
     const el = $('#demWarn');
-    el.innerHTML = W.map((w) => '⚠ ' + w).join('<br>');
+    el.innerHTML = W.join('<br>');
     el.classList.toggle('on', W.length > 0);
   },
   /** 설정 창의 규모 미리 셈 — 짓기 전에 면 수를 알려 준다 */
@@ -619,8 +622,8 @@ const PApp = {
     for (let i = G.NL - 1; i >= 0; i--) {
       const L = G.levels[i], p = S.per[i];
       const f = p.n ? p.occ / p.n : 0;
-      const col = f > 0.95 ? '#e2574c' : f > 0.8 ? '#e0a63a' : '#5fc48f';
-      h += `<div class="lv${i === this.cut ? ' cur' : ''}" data-lv="${i}"><b>${L.name}</b><span class="bar"><i style="width:${(f * 100).toFixed(1)}%;background:${col}"></i></span><em>${p.n ? p.n - p.occ + ' 빈' : '광장'}</em></div>`;
+      const col = f > 0.95 ? 'var(--stop)' : f > 0.8 ? 'var(--slow)' : 'var(--go)', und = L.z < -0.5, g0 = !und && (i === 0 || G.levels[i - 1].z < -0.5);
+      h += `<div class="lv${i === this.cut ? ' cur' : ''}${und ? ' und' : ''}${g0 ? ' g0' : ''}" data-lv="${i}"><b>${L.name}</b><span class="bar"><i style="width:${(f * 100).toFixed(1)}%;background:${col}"></i></span><em>${p.n ? p.n - p.occ : '광장'}</em></div>`;
     }
     $('#lvList').innerHTML = h;
     for (const el of $$('#lvList .lv')) el.onclick = () => this.setCut(+el.dataset.lv);
@@ -628,15 +631,15 @@ const PApp = {
     $('#occPct').textContent = Math.round(S.occ / Math.max(1, S.total) * 100) + '%';
     const full = S.free <= S.hunting;
     $('#fullSign').className = full ? 'full on' : 'full';
-    $('#fullSign').textContent = full ? '만 차' : '빈 자리 ' + Math.max(0, S.free - S.hunting);
+    $('#fullSign').innerHTML = full ? '만차' : `빈자리<b>${Math.max(0, S.free - S.hunting)}</b>`;
     const st = (id, v) => { $(id).textContent = v; };
     if (this.G.mech) {
-      st('#kHunt', '가동 중인 승강기'); st('#kMan', '승강기 · 입고실의 차'); st('#kQin', '입고 대기 (진입로 · 도로)');
-      st('#kQout', '출고 호출 대기'); st('#kSearch', '평균 입고 소요 (문 앞→칸)');
+      st('#kHunt', '도는 승강기'); st('#kMan', '넣고 빼는 중'); st('#kQin', '입고 대기');
+      st('#kQout', '출고 호출 대기'); st('#kSearch', '입고까지');
       st('#sHunt', this.G.towers.filter((T) => T.state !== 'idle').length + ' / ' + this.G.towers.length + ' 기');
     } else {
-      st('#kHunt', '빈 자리 찾는 차'); st('#kMan', '주차 · 출차 조작 중'); st('#kQin', '입구 대기');
-      st('#kQout', '출차 대기'); st('#kSearch', '평균 주차 소요 (차단기→주차)');
+      st('#kHunt', '빈자리 찾는 차'); st('#kMan', '넣고 빼는 중'); st('#kQin', '입구 대기');
+      st('#kQout', '출차 대기'); st('#kSearch', '주차까지');
     }
     if (!this.G.mech) st('#sHunt', S.hunting + ' 대');
     st('#sMan', S.man + ' 대');
@@ -653,20 +656,18 @@ const PApp = {
       this.logN = L.length; this.logSim = this.sim;
       const pat = this.cfg.pattern && this.cfg.pattern !== 'flat';
       const when = (t) => { if (!pat) return mmss(t); const h = this.sim.hour() - (this.sim.time - t) / 3600; return pad2(Math.floor(h)) + ':' + pad2(Math.floor((h % 1) * 60)); };
-      const col = { 주차: '#7fe0a8', 입고: '#7fe0a8', 출차: '#ffd59f', 출고: '#ffd59f', 포기: '#ff8a7a' };
+      const col = { 주차: 'var(--go)', 입고: 'var(--go)', 출차: 'var(--slow)', 출고: 'var(--slow)', 포기: 'var(--stop)' };
       $('#evLog').innerHTML = L.slice(-4).reverse().map((e) =>
         `<div data-id="${e.id}"><span class="t">${when(e.t)}</span><span style="color:${col[e.kind]}">${e.kind}</span><span>${e.cls} #${e.id}${e.level ? ' · ' + e.level : ''}</span><span class="d">${mmss(e.dur)}</span></div>`).join('') ||
-        '<div style="color:#69728a;cursor:default">주차 · 출차가 끝나면 여기 쌓입니다</div>';
+        '<div class="none">주차 · 출차가 끝나면 여기 쌓입니다</div>';
       for (const el of $$('#evLog [data-id]')) el.onclick = () => {
         const v = this.sim.cars.find((c) => c.id === +el.dataset.id);
         if (v && v.mode !== 'done') { this.sel = v; if (this.mode === 'orbit' || this.mode === 'top') this.retarget(); } else this.toast('그 차는 이미 나갔습니다', 2);
       };
     }
-    const fb = $('#flowBox');
-    $('#selBox').style.top = fb.offsetHeight ? (fb.offsetTop + fb.offsetHeight + 10) + 'px' : '';
     const pat = this.cfg.pattern && this.cfg.pattern !== 'flat';
-    if (pat) { const h = this.sim.hour(); st('#clock', `${pad2(Math.floor(h))}:${pad2(Math.floor((h % 1) * 60))}` + (this.speed > 1 ? ` · ×${this.speed}` : '')); }
-    else st('#clock', mmss(this.sim.time) + (this.speed > 1 ? ` · ×${this.speed}` : ''));
+    if (pat) { const h = this.sim.hour(); st('#clock', `${pad2(Math.floor(h))}:${pad2(Math.floor((h % 1) * 60))}`); }
+    else st('#clock', mmss(this.sim.time));
     // 하루 패턴이면 해 질 무렵 · 새벽에 저절로 주야를 바꾼다
     if (pat) { const h = this.sim.hour(), dark = h >= 19.3 || h < 6.2; if (dark !== !!this.night) this.toggleNight(); }
     st('#perf', `${(this.drawMs || 0).toFixed(1)} ms · 계산 ${(this.simMs || 0).toFixed(1)} ms · ${this.sim.cars.length} 대`);
@@ -676,7 +677,7 @@ const PApp = {
       box.style.display = 'block';
       const mech = !!G.towers, at = v.k >= v.pts.length - 1;
       const pst = v.delay > 0 ? '차에서 내리는 중' : v.hold ? (at ? '로비에서 차를 기다리는 중' : '로비로 걸어가는 중') : v.toCar ? '차로 걸어가는 중' : mech ? '밖으로 걸어 나가는 중' : '계단실로 걸어가는 중';
-      box.innerHTML = `<h3>운전자${v.car ? ' (' + v.car.cls.name + ' #' + v.car.id + ')' : ''}</h3><div class="row"><span class="k">상태</span><span class="v">${pst}</span></div>` +
+      box.innerHTML = `${Shell.head(`운전자${v.car ? ' (' + v.car.cls.name + ' #' + v.car.id + ')' : ''}`)}<div class="row"><span class="k">상태</span><span class="v">${pst}</span></div>` +
         `<div class="row"><span class="k">층</span><span class="v">${this.lvName(v.z)}</span></div>` +
         `<div class="row"><span class="k">걷는 속도</span><span class="v">${fmt1(v.sp * 3.6)} km/h</span></div><div class="hint">${v.toCar ? '차에 타면 그 차를 따라갑니다' : mech ? '차가 내려와 돌면 걸어가 탑니다' : '계단실에 닿으면 차 위로 돌아갑니다'}</div>`;
     } else if (v && v.mode !== 'done') {
@@ -687,40 +688,28 @@ const PApp = {
         v.mode === 'man' ? ({ revIn: '후면주차 중 (후진)', fwdIn: '전면주차 중', outFwd: '출차 — 앞으로 빠짐', outRev: '출차 — 후진으로 빠짐' }[v.man.kind]) :
           v.role === 'thru' ? '통과 차량' : v.done ? '나가는 중' : !v.inside ? (v.balk ? '대기열이 길어 지나감' : '입구로') :
             v.broken ? '고장 — 비상등 켜고 서 있음' : v.leaving ? '출구로' : v.giveUp ? '못 찾고 나감' : v.plan ? (v.plan.how === 'rev' ? '후면주차 준비' : '전면주차 준비') :
-              v.waitFor ? '나가는 차를 기다림' : v.stall ? (v.guided ? '배정된 면으로' : '고른 면으로') : '빈 자리 찾는 중';
+              v.waitFor ? '나가는 차를 기다림' : v.stall ? (v.guided ? '배정된 면으로' : '고른 면으로') : '빈자리 찾는 중';
       const lv = this.lvName(v.z);
       const tIn = v.tGate ? this.sim.time - v.tGate : 0;
-      box.innerHTML = `<h3>${v.cls.name} #${v.id}</h3><div class="row"><span class="k">상태</span><span class="v">${what}</span></div>` +
+      box.innerHTML = `${Shell.head(`${v.cls.name} #${v.id}`)}<div class="row"><span class="k">상태</span><span class="v">${what}</span></div>` +
         `<div class="row"><span class="k">층</span><span class="v">${lv}</span></div>` +
         `<div class="row"><span class="k">속도</span><span class="v">${fmt1(v.v * 3.6)} km/h</span></div>` +
         (v.mode !== 'parked' && v.inside && v.tGate ? `<div class="row"><span class="k">입차 후</span><span class="v">${mmss(tIn)}</span></div>` : '') +
         (v.mode === 'parked' ? `<div class="row"><span class="k">주차 시간</span><span class="v">${mmss(Math.max(0, this.sim.time - v.tPark))}</span></div>` : '') +
-        `<div class="hint">F: 다른 차 따라가기 · Esc: 선택 해제</div>`;
+        `<div class="hint">따라가기를 다시 누르면 다른 차로 넘어갑니다</div>`;
     } else box.style.display = 'none';
+    document.body.classList.toggle('picked', box.style.display !== 'none');      // 고른 차 상자가 흐름 상자 자리를 쓴다
     this.chart();
   },
   chart() {
-    const cv = $('#chart'), ctx = cv.getContext('2d'), h = this.sim.st.hist;
-    const W = cv.width, H = cv.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0d1118'; ctx.fillRect(0, 0, W, H);
-    if (h.length < 2) return;
-    const tot = this.sim.G.stalls.length || 1;
-    const n = h.length, x = (i) => (i / (n - 1)) * (W - 4) + 2;
-    const line = (f, col, max) => {
-      ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.beginPath();
-      h.forEach((p, i) => { const y = H - 3 - clamp(f(p) / max, 0, 1) * (H - 8); if (i) ctx.lineTo(x(i), y); else ctx.moveTo(x(i), y); });
-      ctx.stroke();
-    };
+    const h = this.sim.st.hist, tot = this.sim.G.stalls.length || 1;
     let mx = 4; for (const p of h) mx = Math.max(mx, p.hunt, p.qIn);
-    line((p) => p.occ / tot, '#5fc48f', 1);
-    line((p) => p.hunt, '#e0a63a', mx);
-    line((p) => p.qIn, '#e2574c', mx);
+    Shell.lines($('#chart'), h, [[(p) => p.occ / tot, 'go', 1], [(p) => p.hunt, 'slow', mx], [(p) => p.qIn, 'stop', mx]]);
   },
   overlay() {
     const ctx = this.ctx, G = this.G;
     // 층 이름표 — 경사로 칸 바깥 벽에
-    ctx.font = `600 ${Math.round(12 * this.H / 900 + 6)}px system-ui,sans-serif`;
+    ctx.font = `600 ${Math.round(12 * this.H / 900 + 6)}px 'UI',sans-serif`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (this.mode !== 'follow' && this.mode !== 'driver' && G.mech) {
       for (const T of G.towers) {
@@ -738,11 +727,11 @@ const PApp = {
         const L = G.levels[this.cut];
         const q = Render.point((G.RW || PK.RW) / 2, G.D - 1.2, L.z + 2.0);
         if (q) {
-          ctx.font = `700 ${Math.round(16 * this.H / 900 + 8)}px system-ui,sans-serif`;
+          ctx.font = `700 ${Math.round(16 * this.H / 900 + 8)}px 'UI',sans-serif`;
           const w = ctx.measureText(L.name).width + 16;
           ctx.fillStyle = '#10141bcc'; ctx.fillRect(q.x - w / 2, q.y - 14, w, 28);
           ctx.fillStyle = '#ffffff'; ctx.fillText(L.name, q.x, q.y);
-          ctx.font = `600 ${Math.round(12 * this.H / 900 + 6)}px system-ui,sans-serif`;
+          ctx.font = `600 ${Math.round(12 * this.H / 900 + 6)}px 'UI',sans-serif`;
         }
       }
       // 경사로 방향 — 이 층에서 오르는 곳 · 내려가는 곳
@@ -771,10 +760,10 @@ const PApp = {
         }
       }
       // 입구 · 출구
-      // 입구 안내판 — 빈 자리 수 (찾는 차 몫은 뺀다) · 만차
+      // 입구 안내판 — 빈자리 수 (찾는 차 몫은 뺀다) · 만차
       const S = this.lastS || this.sim.summary(), freeN = Math.max(0, S.free - S.hunting);
       const openG = this.cfg.fullGate === 'open';
-      for (const [ed, t] of [[G.gated.find((e) => e.kind === 'entry'), freeN ? `입구 · 빈 자리 ${freeN}` : openG ? '입구 · 만차 (들여보냄)' : '입구 · 만차'], [G.gated.find((e) => e.kind === 'exit'), '출구']]) {
+      for (const [ed, t] of [[G.gated.find((e) => e.kind === 'entry'), freeN ? `입구 · 빈자리 ${freeN}` : openG ? '입구 · 만차 (들여보냄)' : '입구 · 만차'], [G.gated.find((e) => e.kind === 'exit'), '출구']]) {
         const q0 = ed.at(ed.gate.s - 6), q = Render.point(q0.x, q0.y, 2.6);
         if (!q) continue;
         ctx.fillStyle = '#10141bcc'; const w = ctx.measureText(t).width + 12;

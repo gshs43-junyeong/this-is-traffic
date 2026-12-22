@@ -14,8 +14,8 @@ const UI = {
   el: {},
   init(app) {
     this.app = app;
-    const ids = ['hud', 'spd', 'spdUnit', 'gaugeArc', 'limitSign', 'stn', 'nextIC', 'gradeV', 'curveV',
-      'structV', 'laneV', 'losV', 'kV', 'qV', 'vV', 'delayV', 'ttiV', 'nvehV', 'clockV', 'msg',
+    const ids = ['hud', 'spd', 'speedo', 'gaugeArc', 'ticks', 'spdUnit', 'limitSign', 'lanes', 'stn', 'stnL', 'nextIC', 'nextKm', 'nextCap', 'nextSign', 'losW', 'gradeV', 'curveV',
+      'structV', 'laneV', 'losV', 'kV', 'qV', 'vV', 'delayV', 'ttiV', 'nvehV', 'clockV',
       'panel', 'stats', 'fdCv', 'stCv', 'stLane', 'mapCv', 'btnMenu', 'btnClose', 'toast', 'incList', 'incbox', 'trafTitle'];
     for (const id of ids) this.el[id] = document.getElementById(id);
     this.bindControls();
@@ -50,13 +50,11 @@ const UI = {
     this.el.stLane.addEventListener('change', () => {
       this.drawST(this.el.stCv);
     });
-    $('#btnRegen').addEventListener('click', () => { app.rebuild(); this.togglePanel(false); });
+    $('#btnRegen').addEventListener('click', () => { app.rebuild(); if (Shell.phone()) this.togglePanel(false); });
+    Shell.redraw(['fdCv', 'stCv'], () => this.drawCharts());
+    Shell.onTab = (k) => { if (k === 'ana') this.drawCharts(); };
     for (const b of $$('[data-preset]')) b.addEventListener('click', () => app.preset(b.dataset.preset));
     for (const b of $$('[data-act]')) b.addEventListener('click', () => app.action(b.dataset.act));
-    for (const t of $$('.tab')) t.addEventListener('click', () => {
-      for (const x of $$('.tab')) x.classList.toggle('on', x === t);
-      for (const x of $$('.tabpage')) x.classList.toggle('on', x.dataset.page === t.dataset.tab);
-    });
   },
   fmtCfg(key, v) {
     switch (key) {
@@ -78,9 +76,16 @@ const UI = {
       default: return '' + v;
     }
   },
-  togglePanel(on) {
-    this.el.panel.classList.toggle('on', on);
-    this.app.paused = on;
+  /** 설정 서랍. 모의는 멈추지 않는다 — 값을 바꾸며 바로 본다.
+      손으로 몰던 중이면 여는 동안 자율주행이 차를 맡고, 닫으면 돌려준다 (놓아두면 차로 한가운데 선다). */
+  togglePanel(on, tab) {
+    const app = this.app;
+    if (tab) Shell.tab(tab);
+    if (on === !!this.open) { if (on) this.drawCharts(); return; }
+    this.open = on; Shell.drawer(on);
+    if (on && !app.auto && !app.spec) { app.auto = app.player.auto = true; this.lent = true; }
+    else if (!on && this.lent) { this.lent = false; if (!app.spec) app.auto = app.player.auto = false; }
+    app.key = {}; app.syncButtons();
     if (on) this.drawCharts();
   },
   toast(text, sec) {
@@ -98,32 +103,44 @@ const UI = {
     const st = c.localState(fs, sp ? 300 : 600);
 
     const v = sp ? (isFinite(st.v) ? st.v : 0) : p.v * MS2K;
-    const unit = sp ? 'km/h · 지점 평균' : 'km/h';
+    const unit = sp ? '지점 평균' : 'km/h';
     if (this.el.spdUnit.textContent !== unit) this.el.spdUnit.textContent = unit;
     this.el.spd.textContent = Math.round(v);
-    // 속도계 원호
-    const frac = clamp(v / 200, 0, 1);
-    this.el.gaugeArc.style.strokeDashoffset = (1 - frac) * 314;
-    this.el.gaugeArc.style.stroke = v > app.cfg.limit + 22 ? '#e2574c' : v > app.cfg.limit + 2 ? '#e0a63a' : '#5fc48f';
+    const cls = v > app.cfg.limit + 22 ? 'way' : v > app.cfg.limit + 2 ? 'over' : '';
+    const box = this.el.speedo; if (box.className !== cls) box.className = cls;
+    this.el.gaugeArc.style.strokeDashoffset = 100 - clamp(v / 160, 0, 1) * 100;
+    if (this._lim !== app.cfg.limit) {      // 눈금 20 km/h 마다 · 제한속도는 빨간 눈금
+      this._lim = app.cfg.limit; let h = '';
+      const tk = (k, r0, r1, at) => { const a = (135 + k / 160 * 270) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a); return `<line ${at} x1="${60 + c * r0}" y1="${60 + n * r0}" x2="${60 + c * r1}" y2="${60 + n * r1}"/>`; };
+      for (let k = 0; k <= 160; k += 20) h += tk(k, 46, 50.5, 'class="tk"');
+      this.el.ticks.innerHTML = h + tk(this._lim, 45, 59, 'id="limTick"');
+    }
     this.el.limitSign.textContent = app.cfg.limit;
 
     const g = c.geo(fs);
     const grade = c.gradeAt(fs) * 100;
     const R = Math.abs(g.kap) > 1e-6 ? 1 / Math.abs(g.kap) : Infinity;
-    this.el.stn.textContent = (sp ? '관전 ' : '') + fmt1(fs / 1000) + ' km';
+    this.el.stn.textContent = fmt1(fs / 1000); this.el.stnL.textContent = '/ ' + fmt1(c.L / 1000) + ' km';
     this.el.gradeV.textContent = (grade >= 0 ? '+' : '') + fmt1(grade) + '%';
-    this.el.gradeV.style.color = Math.abs(grade) > 2.5 ? '#e0a63a' : '';
-    this.el.curveV.textContent = isFinite(R) ? 'R ' + fmt0(R) + 'm' : '직선';
+    this.el.gradeV.style.color = Math.abs(grade) > 2.5 ? 'var(--slow)' : '';
+    this.el.curveV.textContent = isFinite(R) ? 'R' + fmt0(R) + 'm' : '직선';
     const si = app.road.structInfo(c.roadS(fs));
     const br = si && si.type === 'bridge' && typeof HwyBridge !== 'undefined' ? HwyBridge.structAt(this.app.road, c.roadS(fs)) : null;
-    this.el.structV.textContent = si ? si.name + (br && br.main ? ' · ' + HwyBridge.NAME[br.kind] : '') : (c.auxAt(fs) ? '부가차로' : '토공');
+    this.el.structV.textContent = si ? si.name + (br && br.main ? ' · ' + HwyBridge.NAME[br.kind] : '') : (c.auxAt(fs) ? '부가차로 구간' : '');
     this.el.structV.className = 'v ' + (si ? (si.type === 'tunnel' ? 'tun' : 'brg') : '');
     const ic = c.nextIC(fs);
-    this.el.nextIC.textContent = ic ? ic.name + '  ' + distStr(ic.s - fs) : '—';
-    this.el.laneV.textContent = sp ? '내 차 ' + fmt1(p.s / 1000) + ' km (자율)' :
-      (p.lane === c.nLane ? '부가' : (p.lane + 1) + '차로') + (p.offRoad ? ' · 갓길!' : '');
-    this.el.laneV.style.color = !sp && p.offRoad ? '#e2574c' : '';
-    const tt = sp ? '교통류 (관전 지점 반경 300m)' : '교통류 (반경 600m)';
+    if (this._ic !== ic) {
+      this._ic = ic; const n = ic ? ic.name : '구간 끝', jct = /JC|분기점/.test(n);
+      this.el.nextIC.textContent = n; this.el.nextCap.textContent = !ic ? '남은 거리' : ic.rest ? '다음 휴게소' : jct ? '다음 분기점' : '다음 나들목';
+      this.el.nextSign.classList.toggle('blue', !!(ic && ic.rest));
+    }
+    this.el.nextKm.textContent = distStr((ic ? ic.s : c.L) - fs);
+    this.el.laneV.textContent = sp ? '내 차는 ' + fmt1(p.s / 1000) + ' km' :
+      p.offRoad ? '갓길' : p.lane === c.nLane ? '부가차로' : (p.lane + 1) + '차로';
+    this.el.laneV.style.color = !sp && p.offRoad ? 'var(--stop)' : '';
+    const nl = c.nLaneAt(p.s), lk = nl + ':' + p.lane;
+    if (this._lk !== lk) { this._lk = lk; this.el.lanes.innerHTML = Array.from({ length: nl }, (_, i) => `<i${i === p.lane ? ' class="me"' : ''}></i>`).join(''); }
+    const tt = sp ? '관전 지점 앞뒤 300m' : '앞뒤 600m';
     if (this.el.trafTitle && this.el.trafTitle.textContent !== tt) this.el.trafTitle.textContent = tt;
 
     // 주변 교통 상태
@@ -132,6 +149,7 @@ const UI = {
     const los = losOf(st.kp);
     this.el.losV.textContent = los;
     this.el.losV.className = 'los los' + los;
+    this.el.losW.textContent = { A: '원활', B: '원활', C: '보통', D: '많음', E: '지체', F: '정체' }[los] || '차 없음';
     // 가장 가까운 검지기 유량
     let near = null, bd = 1e9;
     for (const d of c.dets) { const dd = Math.abs(d.s - fs); if (dd < bd) { bd = dd; near = d; } }
@@ -162,51 +180,48 @@ const UI = {
     }
   },
 
-  /* ---------- 소형 지도 (전 구간 정체 상황) ---------- */
+  /* ---------- 노선 띠 (전 구간 정체 상황) ----------
+     위: 나들목 이름 · 가운데: 차로마다 차 한 대 한 대 · 아래: 터널과 다리 */
   drawMap(cv, app) {
-    const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-    const c = app.corrA, L = c.L;
+    const { ctx, W, H } = Shell.fit(cv);
+    const c = app.corrA, L = c.L, nl = c.nLane + 1, ink = Shell.col('ink'), mute = Shell.col('mute');
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#12151c'; ctx.fillRect(0, 0, W, H);
-    const laneH = Math.max(2, Math.floor((H - 16) / (c.nLane + 1)));
     const x = (s) => s / L * (W - 8) + 4;
-    // 구조물 띠
+    const top = 20, bot = H - 9, laneH = (bot - top - 4) / nl;
+    ctx.fillStyle = '#2a2e30'; ctx.fillRect(4, top, W - 8, bot - top);
     for (const st of app.road.structs) {
       const a = c.dir > 0 ? st.s0 : L - st.s1, b = c.dir > 0 ? st.s1 : L - st.s0;
-      ctx.fillStyle = st.type === 'tunnel' ? '#3a3550' : '#2f4550';
-      ctx.fillRect(x(a), 2, Math.max(1, x(b) - x(a)), H - 4);
+      ctx.fillStyle = st.type === 'tunnel' ? '#7a6a9c' : '#3f8fc4';
+      ctx.fillRect(x(a), bot + 2, Math.max(1.5, x(b) - x(a)), 5);
     }
-    // 차량
+    // 나들목 — 이름이 겹치면 건너뛴다
+    ctx.font = "12px 'UI', sans-serif"; ctx.textBaseline = 'alphabetic';
+    let last = -1e9;
+    for (const ic of c.icLocal) {
+      const xi = x(ic.s), w = ctx.measureText(ic.name).width, tx = clamp(xi - w / 2, 2, W - w - 2);
+      ctx.fillStyle = ic.rest ? '#3f8fc4' : '#1f9a5f'; ctx.fillRect(xi - 1, top - 3, 2, bot - top + 3);
+      if (tx > last + 8) { ctx.fillStyle = mute; ctx.fillText(ic.name, tx, 10); last = tx + w; }
+    }
     const vfree = app.cfg.limit * KMH;
     for (let li = 0; li < c.lanes.length; li++) {
-      const y = 10 + li * laneH;
+      const y = top + 2 + li * laneH, h = Math.max(1.5, laneH - 1.5);
       for (const v of c.lanes[li]) {
-        if (v.obstacle) { ctx.fillStyle = '#ff5a3c'; ctx.fillRect(x(v.s) - 1, y - 1, 3, laneH); continue; }
-        ctx.fillStyle = v.isPlayer ? '#ffffff' : speedColor(v.v, vfree);
-        ctx.fillRect(x(v.s), y, v.isPlayer ? 3 : 2, laneH - 1);
+        if (v.isPlayer) continue;
+        if (v.obstacle) { ctx.fillStyle = '#ff5a3c'; ctx.fillRect(x(v.s) - 1.5, y - 1, 4, h + 2); continue; }
+        ctx.fillStyle = speedColor(v.v, vfree); ctx.fillRect(x(v.s), y, 1.8, h);
       }
     }
-    // 인터체인지
-    ctx.fillStyle = '#8fa6c8'; ctx.font = '9px system-ui';
-    for (const ic of c.icLocal) {
-      ctx.fillRect(x(ic.s), 0, 1, H);
-      ctx.fillText(ic.name, Math.min(x(ic.s) + 2, W - 46), 9);
-    }
-    // 플레이어 위치 표시
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(x(app.player.s), 0); ctx.lineTo(x(app.player.s), H); ctx.stroke();
-    // 관전 지점 — 하늘색 세로선과 위아래 삼각형
-    if (app.spec) {
-      const xs = x(app.spec.s);
-      ctx.strokeStyle = '#4fd1ff'; ctx.fillStyle = '#4fd1ff'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(xs, 0); ctx.lineTo(xs, H); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(xs - 5, 0); ctx.lineTo(xs + 5, 0); ctx.lineTo(xs, 6); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(xs - 5, H); ctx.lineTo(xs + 5, H); ctx.lineTo(xs, H - 6); ctx.closePath(); ctx.fill();
-    }
+    // 내 차 · 관전 지점
+    const mark = (s, col) => { const xs = x(s); ctx.fillStyle = col; ctx.fillRect(xs - 1, top - 2, 2, bot - top + 4); ctx.beginPath(); ctx.moveTo(xs - 6, top - 8); ctx.lineTo(xs + 6, top - 8); ctx.lineTo(xs, top + 1); ctx.closePath(); ctx.fill(); };
+    ctx.strokeStyle = ink; mark(app.player.s, app.spec ? '#9aa3a4' : '#ffffff');
+    { const xs = x(app.player.s); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(xs - 6, top - 8); ctx.lineTo(xs + 6, top - 8); ctx.lineTo(xs, top + 1); ctx.closePath(); ctx.stroke(); }
+    if (app.spec) mark(app.spec.s, '#ff9f1a');
   },
 
   /* ---------- 분석 도표 ---------- */
   drawCharts() {
+    const w = this.el.panel.classList;
+    if (!w.contains('on') || !w.contains('wide')) return;
     this.drawFD(this.el.fdCv);
     this.drawST(this.el.stCv);
     this.fillStats();
@@ -214,17 +229,17 @@ const UI = {
 
   /** 기본도표 — 밀도 대 교통량 */
   drawFD(cv) {
-    const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-    const c = this.app.corrA;
-    ctx.fillStyle = '#0f1218'; ctx.fillRect(0, 0, W, H);
-    const kMax = 90, qMax = 2600, pad = 42;
+    const { ctx, W, H } = Shell.fit(cv, 300), c = this.app.corrA;
+    const ink = Shell.col('ink'), mute = Shell.col('mute'), hair = Shell.col('hair');
+    ctx.clearRect(0, 0, W, H);
+    const kMax = 90, qMax = 2600, pad = 40;
     const px = (k) => pad + k / kMax * (W - pad - 10);
     const py = (q) => H - pad - q / qMax * (H - pad - 12);
     // 격자
-    ctx.strokeStyle = '#232833'; ctx.lineWidth = 1; ctx.fillStyle = '#6b7383'; ctx.font = '10px system-ui';
+    ctx.strokeStyle = hair; ctx.lineWidth = 1; ctx.fillStyle = mute; ctx.font = "12px 'UI', sans-serif";
     for (let k = 0; k <= kMax; k += 15) {
       ctx.beginPath(); ctx.moveTo(px(k), py(0)); ctx.lineTo(px(k), py(qMax)); ctx.stroke();
-      ctx.fillText(k, px(k) - 6, H - pad + 13);
+      ctx.fillText(k, px(k) - 6, H - pad + 16);
     }
     for (let q = 0; q <= qMax; q += 500) {
       ctx.beginPath(); ctx.moveTo(px(0), py(q)); ctx.lineTo(px(kMax), py(q)); ctx.stroke();
@@ -232,11 +247,11 @@ const UI = {
     }
     // 서비스수준 경계 (HCM 밀도 기준)
     const LOSK = [7, 11, 16, 22, 28];
-    ctx.setLineDash([3, 3]); ctx.strokeStyle = '#3b4454';
+    ctx.setLineDash([3, 3]); ctx.strokeStyle = mute;
     for (let i = 0; i < LOSK.length; i++) {
       ctx.beginPath(); ctx.moveTo(px(LOSK[i]), py(0)); ctx.lineTo(px(LOSK[i]), py(qMax)); ctx.stroke();
-      ctx.fillStyle = '#5c6678';
-      ctx.fillText('ABCDE'[i], px(LOSK[i]) - 3, py(qMax) + 10);
+      ctx.fillStyle = ink;
+      ctx.fillText('ABCDE'[i], px(LOSK[i]) - 12, py(qMax) + 22);
     }
     ctx.setLineDash([]);
     // 산점
@@ -247,20 +262,19 @@ const UI = {
       const age = 1 - i / pts.length;
       ctx.fillStyle = speedColor(p.v * KMH, this.app.cfg.limit * KMH);
       ctx.globalAlpha = 0.28 + 0.62 * (1 - age);
-      ctx.fillRect(px(p.k) - 1.4, py(p.q) - 1.4, 2.8, 2.8);
+      ctx.fillRect(px(p.k) - 1.8, py(p.q) - 1.8, 3.6, 3.6);
     }
     ctx.globalAlpha = 1;
-    ctx.fillStyle = '#8b93a3';
-    ctx.fillText('밀도 k (pc/km/차로)', W - 118, H - 6);
-    ctx.save(); ctx.translate(11, H - pad - 6); ctx.rotate(-Math.PI / 2);
-    ctx.fillText('교통량 q (pc/h/차로)', 0, 0); ctx.restore();
+    ctx.fillStyle = ink;
+    ctx.fillText('밀도 (승용차/km/차로)', W - 132, H - 6);
+    ctx.fillText('교통량 (승용차/시/차로)', pad + 4, 11);
   },
 
   /** 시공간 속도장 */
   drawST(cv) {
-    const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-    const c = this.app.corrA;
-    ctx.fillStyle = '#0f1218'; ctx.fillRect(0, 0, W, H);
+    const { ctx, W, H } = Shell.fit(cv, 420), c = this.app.corrA;
+    const mute = Shell.col('mute'), hair = Shell.col('hair'), bg = parseInt((/^#(.{6})/.exec(Shell.col('cell')) || [0, 'eef0ee'])[1], 16);
+    ctx.clearRect(0, 0, W, H);
     const rows = c.stRows;
     if (!rows.length) return;
     if (this.el.stLane.dataset.lanes !== String(c.nLane)) {
@@ -274,7 +288,7 @@ const UI = {
     const queueRows = c.stQueueRows || [];
     let queueMax = 0;
     for (const row of queueRows) for (const lane of laneIds) queueMax = Math.max(queueMax, row[lane] || 0);
-    const pad = 54, gw = W - pad - 8, gh = H - pad - 14;
+    const pad = 46, gw = Math.floor(W - pad - 4), gh = H - 32;
     const xSpan = c.L + queueMax;
     const bandH = gh / laneIds.length;
     const img = ctx.createImageData(gw, gh);
@@ -298,38 +312,39 @@ const UI = {
           v = r[lane * c.nCell + ci];
         }
         const o = (y * gw + x) * 4;
-        if (v < 0) { img.data[o] = 22; img.data[o + 1] = 25; img.data[o + 2] = 32; img.data[o + 3] = 255; continue; }
+        if (v < 0) { img.data[o] = bg >> 16; img.data[o + 1] = (bg >> 8) & 255; img.data[o + 2] = bg & 255; img.data[o + 3] = 255; continue; }
         const col = speedColor(v, vfree);
         const n = parseInt(col.slice(1), 16);
         img.data[o] = (n >> 16) & 255; img.data[o + 1] = (n >> 8) & 255; img.data[o + 2] = n & 255; img.data[o + 3] = 255;
       }
     }
-    ctx.putImageData(img, pad, 8);
-    ctx.strokeStyle = '#2a3040'; ctx.strokeRect(pad, 8, gw, gh);
-    ctx.fillStyle = '#6b7383'; ctx.font = '10px system-ui';
+    const off = this._off || (this._off = document.createElement('canvas')); off.width = gw; off.height = gh;   // 화소 밀도 2 에서도 1배로 만들어 늘린다
+    off.getContext('2d').putImageData(img, 0, 0); ctx.drawImage(off, pad, 8, gw, gh);
+    ctx.strokeStyle = hair; ctx.strokeRect(pad, 8, gw, gh);
+    ctx.fillStyle = mute; ctx.font = "12px 'UI', sans-serif";
     for (let i = 0; i < laneIds.length; i++) {
       const y = 8 + i * bandH;
-      ctx.fillText(`${laneIds[i] + 1}차로`, 3, y + 12);
+      ctx.fillText(`${laneIds[i] + 1}차로`, 3, y + bandH / 2 + 4);
       if (i > 0) {
-        ctx.strokeStyle = '#ffffff33';
+        ctx.strokeStyle = '#ffffff88';
         ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(pad + gw, y); ctx.stroke();
       }
     }
     const xAt = s => pad + (s + queueMax) / xSpan * gw;
-    if (queueMax > 0) {
+    if (queueMax > xSpan * 0.06) {
       const qLabel = queueMax < 1000 ? '−' + fmt0(queueMax) + 'm' : '−' + fmt1(queueMax / 1000) + 'km';
       ctx.fillText(qLabel, pad - 5, H - 6);
     }
-    for (let s = 0; s <= c.L; s += 5000) ctx.fillText((s / 1000) + 'km', xAt(s) - 8, H - 6);
+    for (let s = 0; s <= c.L; s += 5000) { const t = (s / 1000) + 'km'; ctx.fillText(t, Math.min(xAt(s) - 8, W - ctx.measureText(t).width - 1), H - 6); };
     if (queueMax > 0) {
       ctx.strokeStyle = '#ffffff88';
       ctx.beginPath(); ctx.moveTo(xAt(0), 8); ctx.lineTo(xAt(0), 8 + gh); ctx.stroke();
     }
     const span = rows.length * c.stPeriod;
-    ctx.fillText('현재', 4, 8 + gh);
-    ctx.fillText('-' + Math.round(span / 60) + '분', 4, 16);
+    ctx.fillText('지금', 3, 6 + gh);
+    ctx.fillText('-' + Math.round(span / 60) + '분', 3, 17);
     // 인터체인지 위치
-    ctx.strokeStyle = '#ffffff33';
+    ctx.strokeStyle = '#ffffff88';
     for (const ic of c.icLocal) {
       const x = xAt(ic.s);
       ctx.beginPath(); ctx.moveTo(x, 8); ctx.lineTo(x, 8 + gh); ctx.stroke();

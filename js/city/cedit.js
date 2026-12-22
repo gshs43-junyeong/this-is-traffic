@@ -292,7 +292,7 @@ const CEdit = {
           g.strokeStyle = this.road.level === 'bridge' ? '#f0b44acc' : this.road.level === 'tunnel' ? '#b48cf0cc' : '#5fd0ffaa';
           g.lineWidth = Math.max(3 * k, w * sc); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke();
           const L = Math.hypot(gq.x - ax, gq.y - ay);
-          g.fillStyle = '#e6e9ef'; g.font = `600 ${12 * k}px system-ui,sans-serif`; g.textAlign = 'left';
+          g.fillStyle = '#e6e9ef'; g.font = `600 ${12 * k}px 'UI',sans-serif`; g.textAlign = 'left';
           g.fillText(`${Math.round(L)} m`, q.x + 10 * k, q.y - 8 * k);
         }
       }
@@ -308,7 +308,7 @@ const CEdit = {
       const R = app.net.roadById.get(w.road); if (!R) continue;
       const o = shapeAt(R.g, R.L / 2), q = Render.point(o.x, o.y, o.z + 2); if (!q) continue;
       g.fillStyle = '#e2574c'; g.beginPath(); g.arc(q.x, q.y, 9 * k, 0, TAU); g.fill();
-      g.fillStyle = '#fff'; g.font = `700 ${12 * k}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', q.x, q.y + 0.5);
+      g.fillStyle = '#fff'; g.font = `700 ${12 * k}px 'UI',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', q.x, q.y + 0.5);
       g.textBaseline = 'alphabetic';
     }
   },
@@ -325,7 +325,7 @@ const CEdit = {
       h += this.sel1('종류', 'pCls', Object.entries(RCLS).map(([k, c]) => [k, c.name]), r.cls);
       h += `<div class="pr"><label>차로 (방향마다)</label><span><input type="number" id="pNa" min="0" max="6" value="${r.lanes[0]}"> <i>${this.nodeName(A)}→${this.nodeName(B)}</i></span><span><input type="number" id="pNb" min="0" max="6" value="${r.lanes[1]}"> <i>${this.nodeName(B)}→${this.nodeName(A)}</i></span></div>`;
       h += this.sel1('높이', 'pLevel', [['ground', '지상 — 두 끝을 잇는다'], ['bridge', '고가 — 가운데를 7.5 m 로 (고가차도)'], ['tunnel', '지하 — 가운데를 -8 m 로 (지하차도)']], r.level || 'ground');
-      h += `<div class="pbtns"><button id="pStraight">${r.c1 ? '직선으로' : '곡선: 조절점을 끄세요'}</button><button id="pFlip">방향 바꾸기</button><button id="pDel" class="bad">지우기</button></div>`;
+      h += `<div class="pbtns"><button id="pStraight">${r.c1 ? '직선으로' : '파란 점을 끌면 휩니다'}</button><button id="pFlip">방향 바꾸기</button><button id="pDel" class="bad">지우기</button></div>`;
       // 끝마다 회전 차로 · 차로별 방향
       for (const end of ['b', 'a']) {
         const N = end === 'b' ? B : A, L = R && R.links[end === 'b' ? 0 : 1];
@@ -359,7 +359,7 @@ const CEdit = {
       h += this.sel1('용도', 'pKind', Object.entries(BLD_KIND), b.kind);
       h += `<div class="pr"><label>높이 (m)</label><input type="number" id="pH" min="4" max="200" step="1" value="${Math.round(b.h)}"><label>주차 (대)</label><input type="number" id="pCap" min="0" max="2000" step="5" value="${b.cap || ''}" placeholder="${B ? B.cap : bldCap(b)}"></div>`;
       h += `<div class="pr"><label>가로 · 세로 (m)</label><input type="number" id="pBw" min="6" max="200" value="${Math.round(b.w)}"><input type="number" id="pBd" min="6" max="200" value="${Math.round(b.d)}"><label>돌림 (°)</label><input type="number" id="pRot" step="5" value="${Math.round((b.rot || 0) * 180 / Math.PI)}"></div>`;
-      h += `<div class="pnote">${B && B.din ? `출입구 — 도로 #${B.acc.road} ${B.acc.side > 0 ? '오른쪽' : '왼쪽'} 길가 차로에서 드나든다.` : '<b style="color:#e2574c">붙을 길이 없다</b> — 지상 일반도로 가까이(160 m 안) 옮기세요. 도시 밖 출입로 · 고속도로에는 붙지 않는다.'}</div>`;
+      h += `<div class="pnote">${B && B.din ? `출입구 — 도로 #${B.acc.road} ${B.acc.side > 0 ? '오른쪽' : '왼쪽'} 길가 차로에서 드나든다.` : '<b style="color:var(--stop)">붙을 길이 없다</b> — 지상 일반도로 가까이(160 m 안) 옮기세요. 도시 밖 출입로 · 고속도로에는 붙지 않는다.'}</div>`;
       h += `<div class="pbtns"><button id="pFace">가까운 길과 나란히</button><button id="pDel" class="bad">지우기</button></div>`;
     }
     box.innerHTML = h;

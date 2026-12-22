@@ -368,11 +368,17 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       for (let a = 0; a < g; a++) for (let b = 0; b < g; b++) for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) this.put(Q, (a + i) * e, (b + j) * e, z, 0, 0, 1, 0, 255, 0, 0, 1, 1);
       c.wb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, c.wb); gl.bufferData(gl.ARRAY_BUFFER, Q.ab, gl.STATIC_DRAW);
     }
-    if (S <= 256) this.trees(c, S);
+    if (S <= 256) this.trees(c, S, (x, y) => {
+      // ★ 나무는 '그려지는 면' 위에 심는다 — 격자가 성긴 등급(8~16 m)에서 정확한 지형 높이로 심으면 등성이 나무가 1 m 넘게 떴다
+      const fx = clamp((x - x0) / h, 0, N - 1e-6), fy = clamp((y - y0) / h, 0, N - 1e-6), i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, o = (j + 1) * W + i + 1;
+      const a = Z[o], b = Z[o + 1], d = Z[o + W], e = Z[o + W + 1];      // indexBuf 와 같은 대각선으로 가른다
+      if ((i + j) & 1) return u + v < 1 ? a + (b - a) * u + (d - a) * v : e + (d - e) * (1 - u) + (b - e) * (1 - v);
+      return u > v ? a + (b - a) * u + (e - b) * v : a + (d - a) * v + (e - d) * u;
+    });
     return c;
   },
   /** 나무 — 숲 정도에 따라 바둑판 자리마다. 가까운 조각은 두 단 원뿔 · 둥근 갓, 먼 조각은 네모뿔 하나 */
-  trees(c, S) {
+  trees(c, S, gz) {
     const hg = this.hg, rd = this.rd, near = S === 128 && !this.eco, st = near || S === 128 ? 7.5 : 12, V = [];
     const i0 = Math.ceil(c.x0 / st), i1 = Math.floor((c.x0 + S - 0.01) / st), j0 = Math.ceil(c.y0 / st), j1 = Math.floor((c.y0 + S - 0.01) / st);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
@@ -385,10 +391,10 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       if (z < rd.waterZ + 0.6 || q0 < 250 && Math.abs(z - Tn) > 1.2) continue;
       const con = hg.nF(x, y, 1 / 260, 2, 0.5) + r2 * 0.5 > 0.18, H = (con ? 8.5 : 6.5) * (0.65 + r3 * 0.75) * (near ? 1 : 1.15), R = H * (con ? 0.24 : 0.42), v = 0.82 + r2 * 0.36;
       const col = con ? [46 * v, 74 * v, 38 * v] : [74 * v, 98 * v, 40 * v];
-      V.push([x - c.x0, y - c.y0, z - c.oz - 0.3, H, R, con, col, r2 * 6.28]);
+      V.push([x - c.x0, y - c.y0, Math.min(z, gz(x, y)) - c.oz - 0.3, H, R, con, col, r2 * 6.28]);
     }
     if (!V.length) return;
-    const per = near ? 90 : 36, P = this.packer(V.length * per), K = near ? 5 : 4;
+    const per = near ? 90 : 45, P = this.packer(V.length * per), K = near ? 5 : 4;
     const cone = (x, y, z0, z1, R, col, a0, sq) => { for (let k = 0; k < K; k++) {
       const a = a0 + k * TAU / K, b = a0 + (k + 1) * TAU / K, m = (a + b) / 2, nz = 0.38;
       const p = (t, rr, z, o) => this.put(P, x + Math.cos(t) * rr, y + Math.sin(t) * rr, z, Math.cos(t) * 0.92, Math.sin(t) * 0.92, nz, col[0], col[1], col[2], o * 255, 0, 0);
@@ -402,14 +408,19 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
         const T = ring[ring.length - 1], n0 = near ? 0.72 : 0.35; v(a, T, n0); v(b, T, n0); v((a + b) / 2, [z2, 0, col, 1], 0.98);
       }
     };
+    // 나무통 — 세모 기둥. 가벼움 등급 · 먼 조각에서 이걸 빼면 갓만 땅에 앉아 덤불처럼 보인다
+    const stem = (x, y, z0, z1, r, col, a0) => { for (let k = 0; k < 3; k++) {
+      const a = a0 + k * TAU / 3, b = a0 + (k + 1) * TAU / 3, p = (t, rr, z) => this.put(P, x + Math.cos(t) * rr, y + Math.sin(t) * rr, z, Math.cos(t) * 0.98, Math.sin(t) * 0.98, 0.2, col[0], col[1], col[2], 0, 0, 0);
+      p(a, r, z0); p(b, r, z0); p((a + b) / 2, r * 0.8, z1);
+    } };
     for (const [x, y, z, H, R, con, col, a] of V) {
       const TR = 1.18;                      // 가장자리를 뜯어낸 만큼 크게
       const dk = [col[0] * 0.72, col[1] * 0.72, col[2] * 0.72];
       if (con) {      // 침엽 — 단이 겹친 원뿔
-        if (!near) { cone(x, y, z + H * 0.08, z + H * 0.75, R * TR, dk, a); cone(x, y, z + H * 0.40, z + H, R * 0.82, col, a + 0.6); continue; }
+        if (!near) { stem(x, y, z - 0.4, z + H * 0.34, Math.max(0.22, R * 0.17), [86, 68, 50], a); cone(x, y, z + H * 0.17, z + H * 0.75, R * TR, dk, a); cone(x, y, z + H * 0.40, z + H, R * 0.82, col, a + 0.6); continue; }
         cone(x, y, z + H * 0.10, z + H * 0.55, R * TR, dk, a); cone(x, y, z + H * 0.32, z + H * 0.78, R * 0.95, col, a + 0.6); cone(x, y, z + H * 0.56, z + H, R * 0.68, col, a + 1.2); cone(x, y, z + H * 0.14, z - 0.4, R * 0.16, [62, 50, 38], a, 1);
       } else {        // 활엽 — 허리가 굵고 정수리가 둥근 갓 (위 · 아래 두 단 + 어긋난 덩이)
-        if (!near) { dome(x, y, z + H * 0.12, z + H * 0.48, z + H, R * TR, col, dk, a); continue; }
+        if (!near) { stem(x, y, z - 0.4, z + H * 0.46, Math.max(0.22, R * 0.13), [92, 74, 56], a); dome(x, y, z + H * 0.27, z + H * 0.55, z + H, R * TR, col, dk, a); continue; }
         dome(x, y, z + H * 0.18, z + H * 0.52, z + H, R * TR, col, dk, a); cone(x, y, z + H * 0.3, z - 0.4, R * 0.14, [70, 58, 44], a, 1);
       }
     }
@@ -450,7 +461,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       for (const p of Q) {
         const [a, b, , d] = p; let nx = (b[1] - a[1]) * (d[2] - a[2]) - (b[2] - a[2]) * (d[1] - a[1]), ny = (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]), nz = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
         const l = (nz < 0 ? -1 : 1) * (Math.hypot(nx, ny, nz) || 1); nx /= l; ny /= l; nz /= l;
-        const eco = this.eco, C = eco && this.ecoCol(p[0][0] + ox, p[0][1] + oy, 1e4, nx, ny, nz, 0.43, 0);
+        const eco = this.eco, C = eco && this.ecoCol(p[0][0] + ox, p[0][1] + oy, 1e4, 0, 0, 1, 0, 0);
         for (const w of [0, 1, 2, 0, 2, 3]) eco ? this.put(P, p[w][0], p[w][1], p[w][2], nx, ny, nz, C[0], C[1], C[2], 0, 1, 1) : this.put(P, p[w][0], p[w][1], p[w][2], nx, ny, nz, 110, 0, 0, 0, 1, 1);
       }
       const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, P.ab, gl.STATIC_DRAW);

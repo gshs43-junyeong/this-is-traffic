@@ -68,7 +68,7 @@ const App = {
     Render.enhance = !!(this.cfg.gfx && Render.gl);
     UI.init(this);
     this.bindInput();
-    this.rebuild();
+    this.rebuild(); this.syncButtons();
     addEventListener('resize', () => this.resize());
     this.resize();
     this.last = performance.now();
@@ -122,7 +122,7 @@ const App = {
     });
     this.corrA = new Corridor(this.road, 1, c, (c.seed | 0) * 7 + 1);
     this.corrB = c.twoWay ? new Corridor(this.road, -1, c, (c.seed | 0) * 7 + 2) : null;
-    this.simTime = 0; this.dirty = false;
+    this.simTime = 0; this.dirty = false; document.getElementById('btnRegen').classList.remove('warn');
     this.makePlayer();
     // 전체 노선을 설정 수요로 채우고, 짧게 돌려 초기 교통류를 안정시킨다
     this.corrA.prefill(); if (this.corrB) this.corrB.prefill();
@@ -144,13 +144,8 @@ const App = {
     const r = this.road;
     const br = r.structs.filter(s => s.type === 'bridge').length;
     const tu = r.structs.filter(s => s.type === 'tunnel').length;
-    let minR = Infinity;
-    for (let i = 0; i < r.n; i++) { const k = Math.abs(r.K[i]); if (k > 1e-7 && 1 / k < minR) minR = 1 / k; }
-    let mg = 0; for (let i = 0; i < r.n; i++) mg = Math.max(mg, Math.abs(r.grade[i]));
     let lb = 0, lt = 0; for (const st of r.structs) if (st.type === 'bridge') lb += st.len; else lt += st.len;
-    const ratio = lb + lt > 0 ? ` (길이 ${Math.round(100 * lb / (lb + lt))}:${Math.round(100 * lt / (lb + lt))})` : '';
-    return `노선 생성 — ${fmt1(r.len / 1000)}km · ${this.cfg.lanes}차로 · 교량 ${br} · 터널 ${tu}${ratio} · IC ${r.ics.length}` +
-      ` · 최소반경 ${isFinite(minR) ? fmt0(minR) + 'm' : '직선'} · 최대경사 ${fmt1(mg * 100)}%`;
+    return `${fmt1(r.len / 1000)}km 노선 · 다리 ${br}곳 ${fmt1(lb / 1000)}km · 터널 ${tu}곳 ${fmt1(lt / 1000)}km`;
   },
   warm(sec) {
     const n = Math.round(sec / DT);
@@ -245,17 +240,21 @@ const App = {
       case 'mount': set({ relief: 82, density: 72, ruggedness: 78 }); this.rebuild(); UI.toast('산악부 — 최소반경에 가까운 굽이, 긴 터널과 교량', 4); return;
     }
     this.corrA.rebuildCaps(); if (this.corrB) this.corrB.rebuildCaps();
-    UI.togglePanel(false);
   },
 
   action(a) {
+    if (a.startsWith('view:')) {
+      if (this.spec) this.exitSpectate();
+      this.cfg.view = a.slice(5); this.camInit = false; this.syncButtons(); return;
+    }
     switch (a) {
+      case 'pause': this.paused = !this.paused; UI.toast(this.paused ? '멈췄습니다' : '다시 갑니다', 1.4); break;
       case 'auto':
         if (this.spec) {   // 관전 중에는 내 차를 자율주행으로 묶어 두고, 복귀 후 상태만 바꾼다
           this.spec.wasAuto = !this.spec.wasAuto;
           UI.toast('관전을 마치면 ' + (this.spec.wasAuto ? '자율주행' : '수동 운전') + '으로 돌아갑니다', 2.5); break;
         }
-        this.auto = !this.auto; this.player.auto = this.auto;
+        this.auto = !this.auto; this.player.auto = this.auto; UI.lent = false;
         UI.toast(this.auto ? '자율주행 — 이 차도 IDM·MOBIL 로 달린다' : '수동 운전', 2.5); break;
       case 'spectate':
         if (this.spec) this.exitSpectate();
@@ -277,7 +276,7 @@ const App = {
         break;
       }
       case 'phantomjam': this.makeJam(Math.max(this.cfg.initJam, 1000), 1800); break;
-      case 'map': this.showMap = !this.showMap; this.mapCv.style.display = this.showMap ? '' : 'none'; break;
+      case 'map': this.showMap = !this.showMap; this.mapCv.classList.toggle('off', !this.showMap); break;
       case 'speed': this.speedMul = this.speedMul >= 4 ? 1 : this.speedMul * 2;
         UI.toast('모의 배속 ' + this.speedMul + '배', 1.6); break;
       case 'reset': if (this.spec) this.exitSpectate(); else this.resetPlayer(); break;
@@ -293,10 +292,12 @@ const App = {
     this.syncButtons();
   },
   syncButtons() {
-    const ba = document.querySelector('[data-act="auto"]'); if (ba) ba.classList.toggle('on', this.auto);
-    const bv = document.querySelector('[data-act="spectate"]'); if (bv) bv.classList.toggle('on', !!this.spec);
-    document.body.classList.toggle('spec', !!this.spec);
-    const bs = document.querySelector('[data-act="speed"]'); if (bs) bs.textContent = '배속 ×' + this.speedMul;
+    const on = (k, v) => { for (const b of $$(`#dock [data-act="${k}"]`)) b.classList.toggle('on', !!v); };
+    on('auto', this.auto && !UI.lent); on('spectate', this.spec); on('pause', this.paused);
+    for (const v of ['cockpit', 'chase', 'high']) on('view:' + v, !this.spec && this.cfg.view === v);
+    const b = document.body.classList; b.toggle('spec', !!this.spec); b.toggle('manual', !this.auto && !this.spec);
+    Shell.label(document.querySelector('[data-act="speed"]'), this.speedMul + '배속');
+    Shell.swap(document.querySelector('[data-act="pause"]'), this.paused ? 'play' : 'pause');
   },
 
   /* ---------- 관전 모드 ----------
@@ -313,7 +314,7 @@ const App = {
       };
       this.auto = true; this.player.auto = true;
       this.key = {}; this.specInit = false;
-      UI.toast('관전 모드 — 드래그 회전 · 휠 확대 · W/S 이동 · [ ] 시설 이동 · 지도 클릭 · V 복귀', 5);
+      UI.toast('관전 — 끌어서 돌리고, 아래 노선을 눌러 옮깁니다', 3.5);
     } else {
       this.spec.s = s;
     }
@@ -427,7 +428,8 @@ const App = {
   bindInput() {
     this.key = {};
     addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest && e.target.closest('select, input:not([type=checkbox])') && e.key !== 'Escape') return;   // 막대 · 고르기를 만지는 중
       Sound.arm();
       const k = e.key.toLowerCase();
       this.key[k] = 1;
@@ -439,7 +441,9 @@ const App = {
       else if (k === 'i') this.action('incident');
       else if (k === 'm') this.action('map');
       else if (k === 'j') this.action('phantomjam');
-      else if (k === 'escape' || k === 'tab') { e.preventDefault(); UI.togglePanel(!this.paused); }
+      else if (k === 'escape') { e.preventDefault(); UI.togglePanel(!UI.open); }
+      else if (k === '?' || k === 'h') UI.togglePanel(true, 'key');
+      else if (k === 'k') this.action('pause');
       else if (k === 'r') this.action('reset');
       else if (k === 'x') this.action('speed');
       else if (k === 'n') Sound.toggle();
@@ -447,6 +451,12 @@ const App = {
     });
     addEventListener('keyup', (e) => { this.key[e.key.toLowerCase()] = 0; });
     addEventListener('blur', () => { this.key = {}; });
+    // 화면 페달 · 조향 — 누르는 동안만 글쇠를 누른 것으로 친다
+    for (const b of $$('[data-hold]')) {
+      const k = b.dataset.hold, up = () => { this.key[k] = 0; b.classList.remove('hold'); };
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); Sound.arm(); this.key[k] = 1; b.classList.add('hold'); try { b.setPointerCapture(e.pointerId); } catch (_) { /* 이미 뗀 손가락 */ } });
+      b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
     this.cv.addEventListener('pointerdown', () => Sound.arm());
 
     // 관전 카메라 — 화면을 끌어 돌리고, 휠로 당기고 민다
@@ -474,9 +484,8 @@ const App = {
 
     // 지도를 누르면 그 지점에서 관전한다 (누른 채로 끌면 지점이 따라간다)
     const mapS = (e) => {
-      const cv = this.mapCv, r = cv.getBoundingClientRect();
-      const x = (e.clientX - r.left) / r.width * cv.width;
-      return clamp((x - 4) / (cv.width - 8), 0, 1) * this.corrA.L;
+      const r = this.mapCv.getBoundingClientRect();
+      return clamp((e.clientX - r.left - 4) / (r.width - 8), 0, 1) * this.corrA.L;
     };
     let mapDrag = false;
     this.mapCv.addEventListener('pointerdown', (e) => {
@@ -569,7 +578,7 @@ const App = {
     const p = this.player;
     if (p.crashT > 0) return;
     p.crashT = 1.4; p.v *= 0.55;
-    UI.toast('⚠ ' + why, 2.5);
+    UI.toast(why, 2.5);
     this.shake = 1;
   },
 
@@ -696,7 +705,7 @@ const App = {
     this.render();
     UI.update(dt);
     if (this.showMap && this.frame % 3 === 0) UI.drawMap(this.mapCv, this);
-    if (this.paused && this.frame % 30 === 0) UI.drawCharts();
+    if (UI.open && this.frame % 30 === 0) UI.drawCharts();
     Sound.update(this);
     requestAnimationFrame((t) => this.loop(t));
   },

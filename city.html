@@ -1,266 +1,157 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>도시 교통 시뮬레이터 — 도로망 편집 · 신호 교차로 · 고가 · 지하차도 · 고속도로</title>
-<style>
-:root{
-  --bg:#0b0d12; --panel:#141821; --panel2:#1b2029; --line:#2a3140;
-  --ink:#e6e9ef; --dim:#8d96a8; --acc:#5fc48f; --warn:#e0a63a; --bad:#e2574c; --sel:#5fd0ff;
-}
-*{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;background:#000;overflow:hidden}
-body{font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",-apple-system,system-ui,sans-serif;
-  color:var(--ink);user-select:none;-webkit-font-smoothing:antialiased}
-#app{position:fixed;inset:0}
-#view,#sky,#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
-#view{background:#0b0d12;touch-action:none}
-body.gl #view{background:transparent}
-#sky,#gl{display:none}
-body.gl #sky,body.gl #gl{display:block}
-#hud{position:absolute;inset:0;pointer-events:none;font-size:13px}
-.card{background:#10141bd9;border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 24px #0008;backdrop-filter:blur(6px)}
-.card h3{font-size:11px;color:var(--dim);font-weight:600;letter-spacing:.06em;margin-bottom:7px}
-.row{display:flex;justify-content:space-between;align-items:baseline;padding:2.5px 0;font-size:12.5px;gap:10px}
-.row .k{color:var(--dim)}
-.row .v{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
-#statBox{position:absolute;left:16px;top:14px;width:252px;padding:11px 13px}
-#statBox .big{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
-#sCars{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
-#sV{color:var(--dim);font-size:12px}
-#losBar{display:flex;height:16px;border-radius:4px;overflow:hidden;margin:8px 0 3px}
-#losBar i{display:block;height:100%;font-style:normal;font-size:10px;font-weight:700;color:#0b0d12c0;text-align:center;line-height:16px}
-#losLeg{font-size:10.5px;color:var(--dim)}
-#chart{width:100%;height:58px;display:block;margin-top:8px;border-radius:4px}
-.leg{display:flex;gap:10px;font-size:10.5px;color:var(--dim);margin-top:4px}
-.leg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px;vertical-align:-1px}
-#selBox{position:absolute;right:16px;top:14px;width:280px;padding:11px 13px;display:none;max-height:calc(100% - 120px);overflow:auto;pointer-events:auto}
-#selBox .hint{font-size:11px;color:#69728a;margin-top:6px}
-.ph{display:flex;gap:4px;margin:6px 0 4px;flex-wrap:wrap}
-.ph span{flex:1;min-width:56px;font-size:10.5px;text-align:center;padding:3px 2px;border-radius:4px;background:#1b2029;color:var(--dim);border:1px solid var(--line)}
-.ph span.on{background:#1e4d38;color:#bff0d6;border-color:var(--acc)}
-#bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;
-  pointer-events:auto;padding:7px;max-width:min(1250px,calc(100% - 24px))}
-#bar .grp{display:flex;gap:3px;align-items:center;padding:0 3px;border-right:1px solid var(--line)}
-#bar .grp:last-child{border-right:0}
-#bar button{padding:6px 8px;font-size:12px}
-button{font:inherit;font-size:12.5px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);
-  border-radius:7px;padding:7px 11px;cursor:pointer;transition:.12s;white-space:nowrap}
-button:hover{background:#252c38;border-color:#3d4757}
-button.on{background:#1e4d38;border-color:var(--acc);color:#bff0d6}
-button.primary{background:#1e4d38;border-color:var(--acc);color:#d7f5e6;font-weight:600}
-button.bad{border-color:#5a2a28;color:#ffc9c4}
-#bEdit.on{background:#1d3a5a;border-color:var(--sel);color:#d4f1ff}
-#clock{font-variant-numeric:tabular-nums;color:var(--dim);font-size:12px;padding:0 6px}
-#perf{position:absolute;left:16px;bottom:16px;font-size:10.5px;color:#5d6678}
-#keys{position:absolute;left:16px;bottom:34px;font-size:11px;color:#6a7386;line-height:1.6}
-#keys b{color:#98a2b5;font-weight:600}
-@media(max-width:1500px){#keys{bottom:96px}}
-#toast{position:absolute;left:50%;top:70px;transform:translate(-50%,-12px);background:#0f141cf0;border:1px solid var(--line);
-  border-radius:8px;padding:9px 17px;font-size:13px;opacity:0;transition:.25s;pointer-events:none;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis;z-index:5}
-#toast.on{opacity:1;transform:translate(-50%,0)}
-#noGL{display:none;position:absolute;left:50%;top:40%;transform:translateX(-50%);padding:14px 18px}
-#links{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;gap:6px;pointer-events:auto}
-#links a{font-size:11.5px;color:#8d96a8;text-decoration:none;background:#10141bb0;border:1px solid var(--line);border-radius:6px;padding:4px 10px}
-/* 편집 */
-#editBar{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;padding:8px 10px;pointer-events:auto;max-width:calc(100% - 24px)}
-body.editing #editBar{display:flex}
-body.editing #links,body.editing #statBox .sim,body.editing #keys{display:none}
-body.editing #toast{top:150px}
-#editBar .rowb{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
-#editBar button{padding:6px 9px;font-size:12px}
-#editBar select,#editBar input[type=number]{font:inherit;font-size:12px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 6px}
-#editBar input[type=number]{width:52px}
-#editBar label{font-size:11.5px;color:var(--dim);display:flex;align-items:center;gap:4px}
-#editBar .sep{width:1px;height:22px;background:var(--line);margin:0 3px}
-#eTip{font-size:11.5px;color:#9fb6c9}
-#eInfo{font-size:11.5px;color:var(--dim);line-height:1.5}
-#propBox{position:absolute;right:16px;top:130px;width:300px;padding:11px 13px;display:none;pointer-events:auto;max-height:calc(100% - 220px);overflow:auto}
-#propBox .pr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}
-#propBox .pr label{font-size:11.5px;color:var(--dim);flex:none}
-#propBox .pr span{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--dim)}
-#propBox .pr i{font-style:normal}
-#propBox select,#propBox input{font:inherit;font-size:12px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:4px 6px}
-#propBox select{flex:1;min-width:0}
-#propBox input[type=number]{width:58px}
-#propBox .pbtns{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
-#propBox .pbtns button{padding:5px 8px;font-size:11.5px}
-#propBox .pend{border-top:1px solid var(--line);margin-top:8px;padding-top:7px;font-size:12px}
-#propBox .pend b{font-weight:600;color:#c9d1dc;font-size:11.5px}
-#propBox .lanes{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
-#propBox .ln{display:flex;align-items:center;gap:2px;background:#0c1016;border:1px solid var(--line);border-radius:6px;padding:2px 3px}
-#propBox .ln em{font-style:normal;font-size:10px;color:var(--dim);margin-right:2px}
-#propBox .ln button{padding:2px 5px;font-size:12px;border-radius:4px}
-#propBox .auto{padding:3px 7px;font-size:11px}
-#propBox .pnote{font-size:11.5px;color:#9aa3b3;line-height:1.5;margin:6px 0}
-/* 설정 */
-#panel{position:absolute;inset:0;background:#070910e8;display:none;overflow:auto;pointer-events:auto;backdrop-filter:blur(3px);z-index:4}
-#panel.on{display:block}
-.wrap{max-width:1000px;margin:0 auto;padding:24px 20px 60px}
-.phead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
-.phead h1{font-size:19px;font-weight:700}
-.phead p{font-size:12px;color:var(--dim);margin-top:3px}
-.sect{font-size:12px;color:var(--dim);letter-spacing:.06em;margin:20px 0 10px;font-weight:600}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
-.fld{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:12px 14px}
-.fld label{display:block;font-size:12px;color:var(--dim);margin-bottom:7px}
-.fld .val{float:right;color:var(--acc);font-variant-numeric:tabular-nums;font-weight:600}
-.fld input[type=range]{width:100%;accent-color:var(--acc)}
-.fld select{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit;font-size:13px}
-.fld .hint{font-size:11px;color:#69728a;margin-top:6px;line-height:1.5}
-.chk{display:flex;align-items:center;gap:9px}
-.chk input{width:16px;height:16px;accent-color:var(--acc)}
-.chk label{margin:0}
-.presets{display:flex;flex-wrap:wrap;gap:8px}
-#anaOut table{width:100%;border-collapse:collapse;font-size:12px}
-#anaOut td,#anaOut th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
-#anaOut th{color:var(--dim);font-weight:600}
-#anaOut td:first-child,#anaOut th:first-child{text-align:left}
-.doc{font-size:12.5px;line-height:1.75;color:#b9c1d0}
-.doc h4{font-size:13.5px;color:var(--ink);margin:14px 0 5px}
-.doc ul{margin:5px 0 5px 18px}
-@media(max-width:760px){
-  #keys,#perf,#clock,[data-speed="10"],[data-speed="20"],[data-mode="driver"],#links{display:none}
-  #statBox{left:8px;top:8px;width:170px;padding:8px 9px}
-  #statBox .opt{display:none}
-  #sCars{font-size:16px}
-  #chart,.leg{display:none}
-  #bar{bottom:8px;gap:3px;padding:5px}
-  #bar .grp{padding:0 2px;gap:3px}
-  #bar button{font-size:11.5px;padding:5px 7px}
-  #selBox{top:auto;bottom:118px;right:8px;width:230px;max-height:40%}
-  #toast{top:auto;bottom:178px;font-size:12px;white-space:normal;width:max-content;max-width:calc(100% - 32px);text-align:center}
-  body.editing #statBox{display:none}
-  #editBar{top:6px;left:8px;right:8px;transform:none;max-width:none;padding:6px;gap:4px}
-  #editBar .rowb{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
-  body.editing #toast{top:auto}
-  #editBar button{padding:5px 7px;font-size:11.5px}
-  #eTip,#eInfo{display:none}
-  #propBox{top:auto;bottom:118px;right:8px;left:8px;width:auto;max-height:42%}
-}
-</style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b4ea2">
+<title>도시 교통 시뮬레이터</title>
+<link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body class="city">
 <div id="app">
   <canvas id="sky"></canvas>
   <canvas id="gl"></canvas>
   <canvas id="view"></canvas>
   <div id="hud">
-    <div id="statBox" class="card">
-      <h3>도시 소통</h3>
-      <div class="big"><span id="sCars">0 대</span><span id="sV">평균 0 km/h</span></div>
-      <div class="sim">
-      <div class="row"><span class="k">멈춰 선 차</span><span class="v" id="sQ">0</span></div>
-      <div class="row"><span class="k">도착 (최근 10 분 → 시간당)</span><span class="v" id="sPerH">0</span></div>
-      <div class="row opt" title="출발(대기 포함) ~ 도착"><span class="k">평균 통행 시간</span><span class="v" id="sTT">—</span></div>
-      <div class="row" title="제한속도로 막힘 없이 달렸을 때보다 더 걸린 시간"><span class="k">평균 지체</span><span class="v" id="sDelay">—</span></div>
-      <div class="row opt"><span class="k">통행당 정지 횟수</span><span class="v" id="sStops">—</span></div>
-      <div class="row opt" title="건물 주차장에 세워 둔 차 / 주차 대수"><span class="k">건물 주차</span><span class="v" id="sPark">—</span></div>
-      <div class="row opt" title="건물로 들어간 차 · 건물에서 나온 차 (누계)"><span class="k">건물 들어감 · 나옴</span><span class="v" id="sBio">0 · 0</span></div>
-      <div class="row opt" title="교차로가 서로 막혀 4 분 넘게 못 움직인 차를 도로망에서 뺀 수 · 놓친 회전을 다른 길로 바꾼 수"><span class="k">교착 해소 · 우회</span><span class="v" id="sJam">0 · 0</span></div>
+    <nav class="switch plate" aria-label="시뮬레이터"></nav>
+
+    <div id="statBox" class="plate side a">
+      <div class="hero"><span class="big"><b id="sV">0</b> km/h</span><span id="sCars">0 대</span></div>
       <div id="losBar"></div>
       <div id="losLeg">교차로 서비스 수준 (A 원활 ~ F 포화)</div>
-      <canvas id="chart" width="480" height="116"></canvas>
-      <div class="leg"><span><i style="background:#5fc48f"></i>평균 속도</span><span><i style="background:#e0a63a"></i>도로 위 차</span><span><i style="background:#e2574c"></i>멈춘 차</span></div>
-      </div>
+      <canvas id="chart"></canvas>
+      <div class="leg"><span><i style="background:var(--go)"></i>평균 속도</span><span><i style="background:var(--slow)"></i>도로 위 차</span><span><i style="background:var(--stop)"></i>멈춘 차</span></div>
+      <details class="more"><summary>자세히<i data-i="down"></i></summary><div class="in">
+      <div class="row"><span class="k">멈춰 선 차</span><span class="v" id="sQ">0</span></div>
+      <div class="row" title="최근 10 분을 시간당으로"><span class="k">도착한 차</span><span class="v" id="sPerH">0</span></div>
+      <div class="row" title="출발(대기 포함) ~ 도착"><span class="k">평균 통행 시간</span><span class="v" id="sTT">—</span></div>
+      <div class="row" title="제한속도로 막힘 없이 달렸을 때보다 더 걸린 시간"><span class="k">평균 지체</span><span class="v" id="sDelay">—</span></div>
+      <div class="row"><span class="k">통행당 정지</span><span class="v" id="sStops">—</span></div>
+      <div class="row" title="건물 주차장에 세워 둔 차 / 주차 대수"><span class="k">건물 주차</span><span class="v" id="sPark">—</span></div>
+      <div class="row" title="건물로 들어간 차 · 건물에서 나온 차 (누계)"><span class="k">건물 들어감 · 나옴</span><span class="v" id="sBio">0 · 0</span></div>
+      <div class="row" title="교차로가 서로 막혀 4 분 넘게 못 움직인 차를 도로망에서 뺀 수 · 놓친 회전을 다른 길로 바꾼 수"><span class="k">교착 해소 · 우회</span><span class="v" id="sJam">0 · 0</span></div>
+      </div></details>
     </div>
-    <div id="selBox" class="card"></div>
+    <div id="selBox" class="plate side b"></div>
 
-    <div id="editBar" class="card">
+    <div id="editBar" class="plate">
       <div class="rowb">
-        <button data-tool="select" title="V">선택 · 끌기</button><button data-tool="road" title="R">도로</button><button data-tool="bld" title="B">건물</button><button data-tool="erase" title="X">지우개</button>
-        <span class="sep"></span>
+        <div class="seg"><button data-tool="select" data-key="V"><i data-i="point"></i>선택</button><button data-tool="road" data-key="R"><i data-i="road"></i>도로</button><button data-tool="bld" data-key="B"><i data-i="bld"></i>건물</button><button data-tool="erase" data-key="X"><i data-i="erase"></i>지우개</button></div>
         <span id="eRoadOpt" class="rowb" style="display:none">
-          <select id="eCls"><option value="local">이면도로 30 km/h</option><option value="street">일반도로 50 km/h</option><option value="arterial">간선도로 60 km/h</option><option value="highway">고속도로 100 km/h</option><option value="ramp">램프 60 km/h</option></select>
+          <select id="eCls" aria-label="도로 종류"><option value="local">이면도로 30 km/h</option><option value="street">일반도로 50 km/h</option><option value="arterial">간선도로 60 km/h</option><option value="highway">고속도로 100 km/h</option><option value="ramp">램프 60 km/h</option></select>
           <label>차로 <input type="number" id="eLanes" min="1" max="6" value="2"></label>
-          <select id="eLevel"><option value="ground">지상</option><option value="bridge">고가</option><option value="tunnel">지하</option></select>
-          <label><input type="checkbox" id="eOne"> 일방통행</label>
+          <select id="eLevel" aria-label="높이"><option value="ground">지상</option><option value="bridge">고가</option><option value="tunnel">지하</option></select>
+          <label><input type="checkbox" id="eOne">일방통행</label>
         </span>
         <span id="eBldOpt" class="rowb" style="display:none">
-          <select id="eKind"><option value="office">업무</option><option value="apart">주거</option><option value="shop">상가</option><option value="parking">주차빌딩</option><option value="school">학교</option></select>
+          <select id="eKind" aria-label="건물 용도"><option value="office">업무</option><option value="apart">주거</option><option value="shop">상가</option><option value="parking">주차빌딩</option><option value="school">학교</option></select>
         </span>
+        <span class="gap"></span>
+        <button id="eUndo" title="되돌리기" data-key="Ctrl+Z"><i data-i="undo"></i></button><button id="eRedo" title="다시 하기" data-key="Ctrl+Shift+Z"><i data-i="redo"></i></button>
+        <button id="eDone" class="primary" data-key="E">편집 끝내기</button>
+      </div>
+      <div class="rowb two">
+        <span class="lab">견본</span><button data-tpl="grid">격자</button><button data-tpl="organic">유기형</button><button data-tpl="highway">고속도로 도시</button><button data-tpl="metro">대도시</button>
         <span class="sep"></span>
-        <button id="eUndo" title="Ctrl+Z">↶</button><button id="eRedo" title="Ctrl+Shift+Z">↷</button>
         <button id="eFill" title="길가 빈 땅에 건물을 놓는다">건물 채우기</button><button id="eClearB">건물 비우기</button><button id="eClearAll" class="bad">모두 지우기</button>
         <span class="sep"></span>
-        <button data-tpl="grid">격자</button><button data-tpl="organic">유기형</button><button data-tpl="highway">고속도로 도시</button><button data-tpl="metro">대도시</button>
-        <span class="sep"></span>
-        <button id="eExport" title="지도를 파일로 내려받기">내보내기</button><button id="eImport">불러오기</button><input type="file" id="eFile" accept=".json,application/json" style="display:none">
-        <button id="eDone" class="primary">편집 끝 (E)</button>
+        <button id="eExport" title="지도를 파일로 내려받기">파일로 저장</button><button id="eImport">파일 열기</button><input type="file" id="eFile" accept=".json,application/json" hidden>
       </div>
       <div id="eTip"></div>
       <div id="eInfo"></div>
     </div>
-    <div id="propBox" class="card"></div>
+    <div id="propBox" class="plate"></div>
 
-    <div id="bar" class="card">
-      <div class="grp"><button id="bPause">⏸ 일시정지</button><span id="clock">0:00</span></div>
-      <div class="grp"><button data-speed="1">×1</button><button data-speed="2">×2</button><button data-speed="5">×5</button><button data-speed="10">×10</button><button data-speed="20">×20</button></div>
-      <div class="grp"><button id="bEdit" title="도로망 편집 (E)">✎ 편집</button></div>
-      <div class="grp"><button id="bFlow" title="소통 지도 (H)">소통 지도</button><button id="bNight" title="주간 · 야간 (N)">주간</button><button id="bSig" title="신호 방식 바꾸기 (G)">직진 후 좌회전</button><button id="bCoord" title="녹색 물결 연동 (C)">연동 끔</button></div>
-      <div class="grp"><button data-mode="orbit">자유 시점</button><button data-mode="top" title="T">위에서</button><button data-mode="follow" title="F">차 따라가기</button><button data-mode="driver" title="V">운전석</button></div>
-      <div class="grp"><button id="bSet" class="primary">설정</button></div>
-    </div>
-    <div id="keys">
-      <b>끌기</b> 회전 · <b>우클릭/Shift 끌기</b> 이동 · <b>휠</b> 확대 · <b>클릭</b> 차 · 교차로 · 건물<br>
-      <b>E</b> 편집 · <b>T</b> 위에서 · <b>F</b> 차 따라가기 · <b>V</b> 운전석 · <b>H</b> 소통 지도 · <b>G</b> 신호 방식 · <b>C</b> 연동<br>
-      <b>Space</b> 일시정지 · <b>1~5</b> 배속 · <b>N</b> 야간 · <b>P</b> 설정
+    <div id="bar" class="plate">
+      <div class="r1">
+        <button id="bPause" class="btn" title="일시정지" data-key="Space"><i data-i="pause"></i></button><span id="clock">0:00</span>
+        <div class="seg" role="group" aria-label="배속"><button data-speed="1">×1</button><button data-speed="2" class="mid">×2</button><button data-speed="5">×5</button><button data-speed="10" class="mid">×10</button><button data-speed="20">×20</button></div>
+        <span class="sp"></span>
+        <button id="bEdit" class="btn" data-key="E"><i data-i="pen"></i><span class="t"><span class="lo">도로 </span>편집</span></button>
+        <button id="bSet" class="btn" data-key="P"><i data-i="gear"></i><span class="t">설정</span></button>
+      </div>
+      <div class="r2">
+        <div class="seg cam" role="group" aria-label="시점"><button data-mode="orbit" title="자유 시점"><i data-i="orbit"></i><span class="t">자유</span></button><button data-mode="top" title="위에서" data-key="T"><i data-i="top"></i><span class="t">위</span></button><button data-mode="follow" title="차 따라가기" data-key="F"><i data-i="rear"></i><span class="t">따라가기</span></button><button data-mode="driver" title="운전석" data-key="V"><i data-i="wheel"></i><span class="t">운전석</span></button></div>
+        <button id="bFlow" class="btn" data-key="H"><i data-i="flow"></i><span class="t">소통 지도</span></button><button id="bSig" class="btn" title="신호 방식" data-key="G"><i data-i="signal"></i><span class="t">직진 후 좌회전</span></button><button id="bCoord" class="btn" title="녹색 물결 — 신호를 이어 켠다" data-key="C"><i data-i="wave"></i><span class="t">신호 연동</span></button><button id="bNight" class="btn opt" title="밤" data-key="N"><i data-i="night"></i></button>
+      </div>
     </div>
     <div id="perf"></div>
-    <div id="links"><a href="index.html">고속도로 시뮬레이터</a><a href="parking.html">주차장 시뮬레이터</a></div>
-    <div id="toast"></div>
-    <div id="noGL" class="card">이 브라우저에서 WebGL 을 쓸 수 없어 도시를 그리지 못합니다. 크롬 · 엣지 · 사파리 최신판에서 열어 주세요.</div>
+    <div id="toast" role="status"></div>
+    <div id="noGL" class="plate">이 브라우저에서는 WebGL 을 쓸 수 없어 3D 화면을 그리지 못합니다. 크롬 · 엣지 · 사파리 최신판에서 열어 주세요.</div>
   </div>
 
-  <div id="panel">
-    <div class="wrap">
-      <div class="phead">
-        <div><h1>도시 설정</h1><p>도로망은 편집(E)에서 그립니다. 여기서는 견본 도시 · 수요 · 신호 기본값을 정합니다.</p></div>
-        <div style="display:flex;gap:8px"><button id="bClose">닫기 (Esc)</button><button id="bApply" class="primary">이 설정으로 다시 시작</button></div>
+  <aside id="panel" aria-label="설정과 분석">
+    <div class="phead">
+      <div class="ttl"><h1>도시</h1><nav class="switch" aria-label="시뮬레이터"></nav><button id="bClose" class="x" aria-label="닫기"><i data-i="x"></i></button></div>
+      <div class="tabs"><button class="tab on" data-tab="set">설정</button><button class="tab" data-tab="ana">교차로</button><button class="tab" data-tab="key">조작</button><button class="tab" data-tab="doc">도로 그리기</button></div>
+    </div>
+    <div class="pbody">
+      <div class="tabpage on" data-page="set" data-folds>
+      <div class="sect">견본 도시 <small>편집의 되돌리기로 살릴 수 있다</small></div>
+      <div class="presets long">
+        <button data-ptpl="metro"><b>대도시</b><span>4.8 km 네모 · 교차로 600여 곳 · 고가와 지하 고속도로 · 나들목 여섯</span></button>
+        <button data-ptpl="highway"><b>고속도로가 지나는 도시</b><span>고가 고속도로 · 다이아몬드 나들목 · 지하차도</span></button>
+        <button data-ptpl="organic"><b>유기형 도시</b><span>고리 두 겹 · 휘어진 방사로 · 갈래 셋과 다섯</span></button>
+        <button data-ptpl="grid"><b>격자 도시</b><span>아래 격자 값으로 짓는다</span></button>
       </div>
-      <div class="sect">견본 도시 (지금 지도를 바꾼다 — 편집의 되돌리기로 살릴 수 있다)</div>
-      <div class="presets">
-        <button data-ptpl="metro">대도시 — 4.8 km 네모 · 간선 · 일반 · 이면도로 600 여 교차로 · 고가 고속도로와 지하 고속도로 · 나들목 여섯 (수요 2~6 만 대/시 권장)</button>
-        <button data-ptpl="highway">고속도로가 지나는 도시 — 고가 고속도로 · 다이아몬드 나들목 · 지하차도 · 고가차도</button>
-        <button data-ptpl="organic">유기형 도시 — 고리 두 겹 · 휘어진 방사로 · 갈래 셋 · 다섯</button>
-        <button data-ptpl="grid">격자 도시 (아래 값)</button>
+      <div class="sect">격자 도시의 크기</div>
+      <div class="grid">
+        <div class="fld"><label>동서 교차로 <span class="val" id="vt_NX"></span></label><input type="range" id="t_NX" min="2" max="8" step="1" value="4"></div>
+        <div class="fld"><label>남북 교차로 <span class="val" id="vt_NY"></span></label><input type="range" id="t_NY" min="2" max="8" step="1" value="4"></div>
+        <div class="fld"><label>블록 길이 <span class="val" id="vt_B"></span></label><input type="range" id="t_B" min="80" max="260" step="10" value="150"></div>
+        <div class="fld"><label>차로 (방향마다) <span class="val" id="vt_lanes"></span></label><input type="range" id="t_lanes" min="1" max="3" step="1" value="2"></div>
       </div>
-      <div class="grid" style="margin-top:12px">
-        <div class="fld"><label>격자 — 동서 교차로 <span class="val" id="vt_NX"></span></label><input type="range" id="t_NX" min="2" max="8" step="1" value="4"></div>
-        <div class="fld"><label>격자 — 남북 교차로 <span class="val" id="vt_NY"></span></label><input type="range" id="t_NY" min="2" max="8" step="1" value="4"></div>
-        <div class="fld"><label>격자 — 블록 길이 <span class="val" id="vt_B"></span></label><input type="range" id="t_B" min="80" max="260" step="10" value="150"></div>
-        <div class="fld"><label>격자 — 차로 (방향마다) <span class="val" id="vt_lanes"></span></label><input type="range" id="t_lanes" min="1" max="3" step="1" value="2"></div>
-      </div>
-      <div class="sect">수요</div>
+<div class="sect">수요</div>
       <div class="grid">
         <div class="fld"><label>통행 수요 <span class="val" id="v_demand"></span></label><input type="range" id="c_demand" min="200" max="60000" step="200"><div class="hint">도시 전체에서 한 시간에 출발하는 차 (포아송 도착).</div></div>
         <div class="fld"><label>건물 출발 · 도착 비율 <span class="val" id="v_inner"></span></label><input type="range" id="c_inner" min="0" max="1" step="0.05"><div class="hint">나머지는 도시 밖 출입구(끝이 열린 도로)에서 오고 간다. 건물은 세워 둔 차가 있어야 출발하고, 빈 자리가 있어야 도착한다.</div></div>
         <div class="fld"><label>고속도로 통과 교통 <span class="val" id="v_through"></span></label><input type="range" id="c_through" min="0" max="1" step="0.05"><div class="hint">고속도로 끝에서 들어온 차 가운데 나들목으로 빠지지 않고 도시를 가로질러 반대쪽 끝으로 가는 몫.</div></div>
         <div class="fld"><label>시드 <span class="val" id="v_seed"></span></label><input type="range" id="c_seed" min="1" max="99" step="1"><div class="hint">차 · 출발지 · 견본 도시의 건물 배치가 바뀐다.</div></div>
       </div>
-      <div class="sect">신호 기본값 (교차로마다 편집에서 따로 정할 수 있다)</div>
+      <div class="sect">신호 기본값 <small>교차로마다 편집에서 따로 정할 수 있다</small></div>
       <div class="grid">
         <div class="fld"><label>신호 방식</label><select id="c_phase"><option value="lead">직진 후 좌회전 — 마주 보는 길끼리 직진(+우회전) → 좌회전</option><option value="approach">방향별 동시 — 진입로마다 차례로 (직진 · 좌 · 우 함께)</option></select><div class="hint">마주 보지 않는 길(T 자의 줄기 · 다섯 갈래)은 진입로마다 따로. 황색 3 초 · 전적색 2 초, 적신호에는 멈춘 뒤 우회전할 수 있다.</div></div>
         <div class="fld"><label>신호 주기 (네 갈래) <span class="val" id="v_cycle"></span></label><input type="range" id="c_cycle" min="60" max="180" step="10"><div class="hint">세 갈래는 80 초 · 다섯 갈래 이상 130 초가 기본 (편집에서 바꾼 교차로는 그 값).</div></div>
         <div class="fld"><div class="chk"><input type="checkbox" id="c_coord"><label for="c_coord">녹색 물결 (동쪽 연동)</label></div><div class="hint">동쪽으로 가는 직진 녹색이 동쪽 교차로일수록 45 km/h 로 달린 시간만큼 늦게 켜진다.</div></div>
       </div>
-      <div class="sect">지금 교차로 (지난 10 초 마다 고친 값)</div>
-      <div id="anaOut"></div>
-      <div class="sect">편집</div>
+      </div>
+      <div class="tabpage" data-page="ana"><p class="hint">지체가 큰 순서로 열두 곳. 10 초마다 고친다.</p><div id="anaOut" class="scroll"></div></div>
+      <div class="tabpage" data-page="key">
+        <div class="keys">
+          <b>끌기</b><span>돌려 보기</span>
+          <b>우클릭 · 두 손가락</b><span>옮기기</span>
+          <b>휠 · 오므리기</b><span>다가가기 · 멀어지기</span>
+          <b>누르기</b><span>차 · 교차로 · 건물 살펴보기</span>
+          <b><kbd>Space</kbd></b><span>일시정지</span>
+          <b><kbd>1</kbd><kbd>5</kbd></b><span>배속</span>
+          <b><kbd>E</kbd></b><span>도로 편집</span>
+          <b><kbd>T</kbd></b><span>위에서</span>
+          <b><kbd>F</kbd></b><span>차 따라가기</span>
+          <b><kbd>V</kbd></b><span>운전석</span>
+          <b><kbd>H</kbd></b><span>소통 지도</span>
+          <b><kbd>G</kbd></b><span>신호 방식</span>
+          <b><kbd>C</kbd></b><span>신호 연동</span>
+          <b><kbd>N</kbd></b><span>밤</span>
+          <b><kbd>P</kbd></b><span>설정</span>
+        </div>
+      </div>
+      <div class="tabpage" data-page="doc">
       <div class="doc">
         <ul>
           <li><b>도로</b> — 종류(이면 · 일반 · 간선 · 고속 · 램프)와 차로 수 · 높이(지상 · 고가 · 지하) · 일방통행을 고르고 점을 차례로 누른다. 기존 노드에 붙고, 도로 위를 누르면 그 자리에 교차로가 생긴다. 같은 높이로 겹치면 저절로 교차로, 높이가 다르면 입체 교차.</li>
           <li><b>곡선</b> — 선택 도구로 도로를 누르면 조절점 둘이 나온다. 끌면 3 차 베지어로 휜다. 노드를 끌면 붙은 도로가 따라온다.</li>
-          <li><b>차로</b> — 도로를 고르면 방향마다 차로 수, 교차로 앞마다 좌회전 · 우회전 전용 차로 수와 길이, 차로마다 갈 수 있는 방향(↰ ↑ ↱)을 고친다.</li>
+          <li><b>차로</b> — 도로를 고르면 방향마다 차로 수, 교차로 앞마다 좌회전 · 우회전 전용 차로 수와 길이, 차로마다 갈 수 있는 방향(좌 · 직 · 우)을 고친다.</li>
           <li><b>고속도로</b> — 고속도로끼리 · 램프와 만나는 노드는 신호 없는 합류 · 분류. 램프가 고속도로 진행 방향 오른쪽에 붙으면 가속 · 감속 차로가 저절로 생긴다.</li>
           <li><b>건물</b> — 끌어서 놓는다. 가장 가까운 지상 도로의 길가 차로에 출입구가 붙어 차가 진입로로 들어가 주차하고, 나올 때는 차로 틈을 본다.</li>
           <li><b>끝이 열린 도로</b>(한쪽 끝에 아무것도 없는 노드)는 도시 밖 출입구 — 차가 여기로 들어오고 나간다.</li>
         </ul>
       </div>
+      </div>
     </div>
-  </div>
+    <div class="pfoot"><button id="bApply" class="primary">이 설정으로 다시 시작</button></div>
+  </aside>
 </div>
+<script src="js/shell.js"></script>
 <script src="js/util.js"></script>
 <script src="js/traffic.js"></script>
 <script src="js/render.js"></script>

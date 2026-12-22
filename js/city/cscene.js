@@ -581,7 +581,8 @@ const CScene = {
     gl.uniform2f(Lc.f, Render.focal / (W / 2), Render.focal / (H / 2));
     gl.uniform2f(Lc.d, (F + n) / (F - n), -2 * F * n / (F - n));
     const fg = this.fogCol || [0.72, 0.78, 0.84];
-    gl.uniform4f(Lc.fog, fg[0], fg[1], fg[2], 420);
+    // 안개는 보고 있는 땅보다 먼 곳부터 — 420 m 로 묶어 두면 도시를 한눈에 볼 때 화면 전체가 절반쯤 안개색이었다
+    gl.uniform4f(Lc.fog, fg[0], fg[1], fg[2], Math.max(420, Render.cz / Math.max(0.2, -Render.fz) * 1.5));
     const draw = (bp, bc, count) => {
       if (count <= 0) return;
       gl.bindBuffer(gl.ARRAY_BUFFER, bp); gl.enableVertexAttribArray(Lc.p); gl.vertexAttribPointer(Lc.p, 3, gl.FLOAT, false, 0, 0);

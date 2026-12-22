@@ -43,7 +43,7 @@ const CApp = {
     this.last = performance.now();
     try {
       if (!localStorage.getItem('cityHint2')) {
-        setTimeout(() => this.toast('편집(E)에서 도로를 그리고 곡선 · 고가 · 지하 · 고속도로 · 차로 · 건물을 바꿉니다 · 교차로 · 차 · 건물을 누르면 자세히', 8), 3500);
+        setTimeout(() => this.toast('차 · 교차로 · 건물을 누르면 자세히 볼 수 있습니다', 5), 3500);
         localStorage.setItem('cityHint2', '1');
       }
     } catch (e) { /* 안내만 빠진다 */ }
@@ -94,11 +94,10 @@ const CApp = {
       this.sim = null;
       CScene.init(this.net, null, this.night, this.cfg.seed); CScene.uploaded = false;
       CEdit.syncBar(); CEdit.panel(); this.mapInfo();
-      this.toast('편집 — 도로(R) · 건물(B) · 지우개(X) · 선택(V), 되돌리기 Ctrl+Z, 다 되면 E', 4);
     } else {
       CEdit.chain = null; CEdit.sel = null; CEdit.panel();
       this.rebuild(false);
-      this.toast(`도시 ${this.net.nodes.filter((n) => !n.gate).length}개 교차로 · 도로 ${this.net.roads.length}개 · 건물 ${this.net.blds.length}채로 다시 시작`, 3);
+      this.toast(`교차로 ${this.net.nodes.filter((n) => !n.gate).length}곳 · 도로 ${this.net.roads.length}개 · 건물 ${this.net.blds.length}채`, 3);
     }
     this.updMode();
   },
@@ -109,9 +108,9 @@ const CApp = {
     let km = 0; for (const R of net.roads) km += R.L / 1000;
     const noAcc = net.blds.filter((B) => !B.din).length;
     el.innerHTML = `도로 ${fmt1(km)} km · 신호 ${ctl.signal || 0} · 일시정지 ${ctl.stop || 0} · 합류 ${ctl.merge || 0} · 출입구 ${ctl.gate || 0} · 건물 ${net.blds.length}` +
-      (noAcc ? ` · <b style="color:#e0a63a">길 없는 건물 ${noAcc}</b>` : '') +
-      (net.warn.length ? `<br><b style="color:#e2574c">⚠ ${net.warn.map((w) => `#${w.road} ${w.msg}`).slice(0, 3).join(' · ')}</b>` : '') +
-      (!net.gates.length ? '<br><b style="color:#e0a63a">끝이 열린 도로(도시 밖 출입구)가 없어 밖에서 오는 차가 없습니다</b>' : '');
+      (noAcc ? ` · <b style="color:var(--slow)">길 없는 건물 ${noAcc}</b>` : '') +
+      (net.warn.length ? `<br><b style="color:var(--stop)">${net.warn.map((w) => `#${w.road} ${w.msg}`).slice(0, 3).join(' · ')}</b>` : '') +
+      (!net.gates.length ? '<br><b style="color:var(--slow)">끝이 열린 도로(도시 밖 출입구)가 없어 밖에서 오는 차가 없습니다</b>' : '');
   },
 
   resize() {
@@ -254,7 +253,7 @@ const CApp = {
       this.cam.dist = clamp(this.cam.dist * Math.exp(e.deltaY * 0.0012), 15, 8000);
     }, { passive: false });
     addEventListener('keydown', (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+      if (e.target && (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.key !== 'Escape' || e.target.tagName === 'SELECT')) return;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       if (this.editing) {
         if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); if (e.shiftKey) CEdit.doRedo(); else CEdit.doUndo(); return; }
@@ -270,7 +269,9 @@ const CApp = {
         if (k === 'p') return this.panel(!$('#panel').classList.contains('on'));
         return;
       }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === ' ') { e.preventDefault(); this.togglePause(); }
+      else if (k === '?') { this.panel(true); Shell.tab('key'); }
       else if (k >= '1' && k <= '5') this.setSpeed([1, 2, 5, 10, 20][+k - 1]);
       else if (k === 'e') this.setEdit(true);
       else if (k === 't') this.setMode(this.mode === 'top' ? 'orbit' : 'top');
@@ -309,7 +310,7 @@ const CApp = {
   setMode(m) {
     if ((m === 'follow' || m === 'driver') && !this.sel) {
       const c = this.cam; this.followNear(c.tx, c.ty);
-      if (!this.sel) { this.toast(this.editing ? '편집 중에는 차가 없습니다 — E 로 편집을 마치세요' : '따라갈 차가 없습니다'); return; }
+      if (!this.sel) { this.toast(this.editing ? '편집을 끝내면 차가 다닙니다' : '따라갈 차가 없습니다'); return; }
     }
     if (m === 'orbit' && (this.mode === 'follow' || this.mode === 'driver')) { this.toOrbitAtSel(); return; }
     this.mode = m;
@@ -317,7 +318,7 @@ const CApp = {
   },
   updMode() { for (const b of $$('[data-mode]')) b.classList.toggle('on', b.dataset.mode === this.mode); $('#bEdit').classList.toggle('on', this.editing); },
   setSpeed(s) { this.speed = s; for (const b of $$('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === s); },
-  togglePause() { this.paused = !this.paused; $('#bPause').textContent = this.paused ? '▶ 계속' : '⏸ 일시정지'; $('#bPause').classList.toggle('on', this.paused); },
+  togglePause() { this.paused = !this.paused; Shell.swap($('#bPause'), this.paused ? 'play' : 'pause'); $('#bPause').classList.toggle('on', this.paused); },
   toggleFlow() { this.flow = !this.flow; this.updBtns(); },
   toggleNight() {
     this.night = !this.night;
@@ -329,12 +330,12 @@ const CApp = {
   togglePhase() {
     this.map.sig.phase = this.map.sig.phase === 'approach' ? 'lead' : 'approach';
     this.resignal();
-    this.toast(this.map.sig.phase === 'lead' ? '신호: 직진 후 좌회전 (마주 보는 길끼리 직진 → 좌회전)' : '신호: 방향별 동시 (진입로마다 차례로)');
+    this.toast(this.map.sig.phase === 'lead' ? '마주 보는 길끼리 직진 다음 좌회전' : '진입로마다 차례로 녹색');
   },
   toggleCoord() {
     this.cfg.coord = !this.cfg.coord;
     this.resignal();
-    this.toast(this.cfg.coord ? '녹색 물결 켬 — 동쪽으로 가는 직진 녹색이 45 km/h 로 번진다' : '연동 끔 — 교차로마다 신호 시작이 제각각');
+    this.toast(this.cfg.coord ? '동쪽으로 45 km/h 로 가면 녹색이 이어집니다' : '신호 연동을 껐습니다');
   },
   resignal() {
     for (const N of this.net.nodes) if (N.ctl === 'signal') { for (const c of N.conns) c.greens = []; signalPlanNode(N, this.map.sig); N.dEma = 0; N.dSum = 0; N.dN = 0; }
@@ -342,10 +343,9 @@ const CApp = {
     this.save(); this.updBtns(); this.fillPanel();
   },
   updBtns() {
-    $('#bFlow').classList.toggle('on', this.flow);
-    $('#bNight').textContent = this.night ? '야간' : '주간'; $('#bNight').classList.toggle('on', this.night);
-    $('#bSig').textContent = this.map.sig.phase === 'approach' ? '방향별 동시' : '직진 후 좌회전';
-    $('#bCoord').textContent = this.cfg.coord ? '연동 켬' : '연동 끔'; $('#bCoord').classList.toggle('on', !!this.cfg.coord);
+    $('#bFlow').classList.toggle('on', this.flow); $('#bNight').classList.toggle('on', this.night);
+    Shell.label($('#bSig'), this.map.sig.phase === 'approach' ? '방향별 동시' : '직진 후 좌회전'); Shell.fitBar();
+    $('#bCoord').classList.toggle('on', !!this.cfg.coord);
   },
   save() {
     try { localStorage.setItem('citycfg2', JSON.stringify(this.cfg)); localStorage.setItem(MAP_KEY, JSON.stringify(this.map)); } catch (e) { /* 저장만 빠진다 */ }
@@ -363,7 +363,7 @@ const CApp = {
     $('#bEdit').onclick = () => this.setEdit(!this.editing);
     $('#bSet').onclick = () => this.panel(true);
     $('#bClose').onclick = () => this.panel(false);
-    $('#bApply').onclick = () => { this.readPanel(); this.save(); this.panel(false); if (this.editing) this.setEdit(false); else this.rebuild(false); };
+    $('#bApply').onclick = () => { this.readPanel(); this.save(); if (Shell.phone()) this.panel(false); if (this.editing) this.setEdit(false); else this.rebuild(false); };
     for (const b of $$('[data-ptpl]')) b.onclick = () => {
       const v = (id) => +$('#t_' + id).value;
       const o = b.dataset.ptpl === 'grid' ? { NX: v('NX'), NY: v('NY'), B: v('B'), lanes: v('lanes'), seed: this.cfg.seed } : { seed: this.cfg.seed };
@@ -371,15 +371,17 @@ const CApp = {
       this.map = makeTemplate(b.dataset.ptpl, o);
       this.readPanel();
       if (b.dataset.ptpl === 'metro' && this.cfg.demand < 10000) { this.cfg.demand = 30000; this.fillPanel(); }   // 대도시는 수요도 크게
-      this.save(); this.panel(false);
+      this.save(); if (Shell.phone()) this.panel(false);
       if (this.editing) this.mapChanged(true); else this.rebuild(true);
       this.toast(`${this.map.name} — 건물 ${this.map.blds.length}채`, 3);
     };
     for (const el of $$('#panel input, #panel select')) el.addEventListener('input', () => this.readPanel(true));
+    Shell.onTab = (k) => { if (k === 'ana') this.analysis(); };
+    Shell.onX($('#selBox'), () => { this.sel = this.selN = this.selB = null; if (this.mode === 'follow' || this.mode === 'driver') this.setMode('orbit'); this.hud(); });
     this.setSpeed(1);
   },
   panel(on) {
-    $('#panel').classList.toggle('on', on);
+    Shell.drawer(on);
     if (on) { this.fillPanel(); this.analysis(); }
   },
   fillPanel() {
@@ -410,16 +412,17 @@ const CApp = {
 
   /* ---------- HUD ---------- */
   hud() {
+    document.body.classList.toggle('picked', !this.editing && !!(this.selN || this.selB || (this.sel && !this.sel.gone)));
     const sim = this.sim;
     if (!sim) {
-      $('#sCars').textContent = '편집 중'; $('#sV').textContent = '차 멈춤';
+      $('#sCars').textContent = '편집 중'; $('#sV').textContent = '0';
       $('#clock').textContent = '—';
       $('#perf').textContent = `그리기 ${fmt1(this.drawMs || 0)} ms`;
       return;
     }
     const S = sim.summary();
     $('#sCars').textContent = fmt0(S.n) + ' 대';
-    $('#sV').textContent = '평균 ' + fmt1(S.vAvg * MS2K) + ' km/h';
+    $('#sV').textContent = fmt0(S.vAvg * MS2K);
     $('#sQ').textContent = fmt0(S.queued);
     $('#sPerH').textContent = fmt0(S.perH) + ' 대/시';
     $('#sTT').textContent = S.tt ? mmss(S.tt) : '—';
@@ -428,7 +431,7 @@ const CApp = {
     $('#sPark').textContent = S.cap ? `${fmt0(S.occ)} / ${fmt0(S.cap)} (${Math.round(S.occ / S.cap * 100)}%)` : '—';
     $('#sBio').textContent = `${fmt0(S.bIn)} · ${fmt0(S.bOut)}`;
     $('#sJam').textContent = `${S.unjam} · ${S.detour}`;
-    $('#clock').textContent = mmss(sim.time) + (this.lag ? ' (계산 밀림)' : '');
+    $('#clock').classList.toggle('lag', !!this.lag); $('#clock').title = this.lag ? '계산이 밀려 고른 배속만큼 나지 않습니다' : ''; $('#clock').textContent = mmss(sim.time);
     const cnt = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
     for (const N of this.net.nodes) if (N.ctl === 'signal' || N.ctl === 'stop') cnt[N.los]++;
     $('#losBar').innerHTML = Object.keys(cnt).filter((k) => cnt[k]).map((k) => `<i style="background:${LOS_COL[k]};flex:${cnt[k]}">${k}</i>`).join('');
@@ -437,26 +440,16 @@ const CApp = {
     $('#perf').textContent = `계산 ${fmt1(this.simMs || 0)} ms · 그리기 ${fmt1(this.drawMs || 0)} ms`;
   },
   chart() {
-    const cv = $('#chart'), g = cv.getContext('2d'), W = cv.width, H = cv.height, hs = this.sim.st.hist;
-    g.clearRect(0, 0, W, H); g.fillStyle = '#0c1016'; g.fillRect(0, 0, W, H);
-    if (hs.length < 2) return;
-    const n = Math.min(hs.length, 180), a = hs.slice(-n);
+    const hs = this.sim.st.hist, a = hs.slice(-180);
     let mx = 10; for (const p of a) mx = Math.max(mx, p.n);
-    const line = (f, top, col) => {
-      g.strokeStyle = col; g.lineWidth = 2; g.beginPath();
-      a.forEach((p, i) => { const x = i / (n - 1) * W, y = H - 4 - f(p) / top * (H - 10); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-      g.stroke();
-    };
-    line((p) => p.n, mx, '#e0a63a');
-    line((p) => p.queued, mx, '#e2574c');
-    line((p) => p.vAvg, 60 * KMH, '#5fc48f');
+    Shell.lines($('#chart'), a, [[(p) => p.n, 'slow', mx], [(p) => p.queued, 'stop', mx], [(p) => p.vAvg, 'go', 60 * KMH]]);
   },
   selInfo() {
     const box = $('#selBox'), sim = this.sim;
     if (this.editing || !sim) { box.style.display = 'none'; return; }
     if (this.selN) {
       const N = this.selN;
-      let h = `<h3>교차로 #${N.id} · ${N.legs.length}갈래 · ${N.ctl === 'signal' ? '신호' : N.ctl === 'stop' ? '일시정지' : N.ctl === 'merge' ? '고속 합류 · 분류' : '제어 없음'}</h3>`;
+      let h = `${Shell.head(`교차로 #${N.id} · ${N.legs.length}갈래 · ${N.ctl === 'signal' ? '신호' : N.ctl === 'stop' ? '일시정지' : N.ctl === 'merge' ? '고속 합류 · 분류' : '제어 없음'}`)}`;
       if (N.plan) {
         const ph = sim.phaseNow(N), P = N.plan.ph[ph.q], inG = ph.t < P.g;
         h += `<div class="ph">${N.plan.ph.map((p, k) => `<span class="${k === ph.q ? 'on' : ''}">${this.phaseName(N, p)}</span>`).join('')}</div>`;
@@ -468,12 +461,12 @@ const CApp = {
         let n = 0; for (const ln of L.lanes) for (const v of ln.cars) if (v.v < 1) n++;
         h += `<div class="row"><span class="k">${this.dirName(L)}에서 오는 ${L.road.cl.name} (${L.lanes.map((ln) => ln.mv ? { L: '↰', S: '↑', R: '↱', LS: '↰↑', SR: '↑↱', LSR: '↰↑↱', LR: '↰↱' }[ln.mv] || ln.mv : '').join(' ')})</span><span class="v">${n}</span></div>`;
       }
-      box.innerHTML = h + `<div class="hint">신호 방식(G) · 연동(C) · 편집(E)에서 이 교차로의 회전 차로 · 제어를 바꿔 보세요.</div>`;
+      box.innerHTML = h + `<div class="hint">회전 차로와 신호는 도로 편집에서 바꿉니다.</div>`;
       box.style.display = 'block'; return;
     }
     if (this.selB) {
       const B = this.selB, b = B.m;
-      box.innerHTML = `<h3>건물 #${b.id} · ${BLD_KIND[b.kind] || ''} · ${Math.round(b.h)} m</h3>` +
+      box.innerHTML = `${Shell.head(`건물 #${b.id} · ${BLD_KIND[b.kind] || ''} · ${Math.round(b.h)} m`)}` +
         `<div class="row"><span class="k">주차</span><span class="v">${B.occ} / ${B.cap} 대</span></div>` +
         `<div class="row"><span class="k">들어옴 · 나감</span><span class="v">${B.nIn} · ${B.nOut}</span></div>` +
         `<div class="row"><span class="k">오는 중 · 문 앞 대기</span><span class="v">${B.inbound} · ${B.queue}</span></div>` +
@@ -493,14 +486,14 @@ const CApp = {
     else if (e.link && e.link.to.gate) next = '도시 밖으로';
     const road = e.link ? `${e.link.road.cl.name} ${LEVEL_KO[e.link.road.level] !== '지상' ? '(' + (v.z > 2 ? '고가' : v.z < -2 ? '지하' : '지상') + ')' : ''}` : e.kind === 'conn' ? '교차로 안' : '진입로';
     let left = 0; for (let q = v.ri + 1; q < v.route.length; q++) left += v.route[q].len;
-    box.innerHTML = `<h3>${v.cls.name} #${v.id}</h3>` +
+    box.innerHTML = `${Shell.head(`${v.cls.name} #${v.id}`)}` +
       `<div class="row"><span class="k">출발</span><span class="v">${nm(v.trip.o)}</span></div>` +
       `<div class="row"><span class="k">목적지</span><span class="v">${nm(v.dest)}</span></div>` +
       `<div class="row"><span class="k">지금 · 속도</span><span class="v">${road} · ${fmt1(v.v * MS2K)} km/h</span></div>` +
       `<div class="row"><span class="k">다음</span><span class="v">${next}</span></div>` +
       `<div class="row"><span class="k">달린 시간 · 정지</span><span class="v">${mmss(sim.time - v.trip.t0)} · ${v.stops} 번</span></div>` +
       `<div class="row"><span class="k">남은 길</span><span class="v">약 ${distStr(left + (e.len - v.s))}</span></div>` +
-      `<div class="hint">하늘색 띠가 앞으로 갈 길 — 막히면 교차로에서 다시 고른다. F 따라가기 · V 운전석.</div>`;
+      `<div class="hint">하늘색 띠가 앞으로 갈 길입니다. 막히면 교차로에서 다시 고릅니다.</div>`;
     box.style.display = 'block';
   },
   dirName(L) { const o = L.center(L.len, {}), h = wrapPi(o.h + Math.PI), a = ((h * 180 / Math.PI) + 360) % 360; return ['동', '북동', '북', '북서', '서', '남서', '남', '남동'][Math.round(a / 45) % 8] + '쪽'; },
@@ -514,7 +507,7 @@ const CApp = {
     if (this.editing) { CEdit.overlay(g); return; }
     if (!this.flow || this.mode === 'driver' || this.mode === 'follow') return;
     const k = this.H / 900;
-    g.font = `700 ${Math.round(13 * k + 2)}px system-ui,sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `700 ${Math.round(13 * k + 2)}px 'UI',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const N of this.net.nodes) {
       if (N.ctl !== 'signal' && N.ctl !== 'stop') continue;
       const q = Render.point(N.x, N.y, N.z + 14); if (!q || q.z > 3000) continue;
