@@ -290,7 +290,9 @@ class CitySim {
     if (!fol && s2 < 40) for (const k of target.inConns || []) { const c = k.cars[k.cars.length - 1]; if (c && k.len - c.s + s2 - v.len < 2.5 + c.v * 0.9) return; }
     for (const q of target.drv || []) if (!q.wait && q.s < s2 + 2 + v.v && q.s + q.c.len > s2 - v.len - 1) return;
     const need = must && dEnd < 40 ? 0.6 : 1;
-    if (gL < (2 + v.v * 0.5) * need || gF < (2.5 + (fol ? fol.v * 0.9 : 0)) * need) return;
+    // 속도 차만큼 더 — 느린 앞차 뒤로 빠르게 끼어들면 못 서고 포개졌다
+    const dvL = lead ? Math.max(0, v.v - lead.v) : 0, dvF = fol ? Math.max(0, fol.v - v.v) : 0;
+    if (gL < (2 + v.v * 0.5) * need + dvL * dvL / 6 || gF < (2.5 + (fol ? fol.v * 0.9 : 0)) * need + dvF * dvF / 6) return;
     this.remove(e, v); v.edge = target; v.s = s2; this.insertSorted(target, v);
     v.lc = L.offOf(e.slot, c) - L.offOf(target.slot, c);
     v.lcT = must ? 1.5 : 4;
@@ -372,6 +374,11 @@ class CitySim {
       }
     }
     if (lead) lim(gap, v.v - lead.v);
+    // 같은 차로로 모이는 다른 연결로의 차 — 끝에 가까운 차가 먼저 (안 보면 우회전 · 좌회전 차가 한 차로에 포개져 들어간다)
+    if (e.kind === 'conn' && dist < 28 && e.to.inConns) for (const k of e.to.inConns) {
+      if (k === e) continue;
+      for (const c of k.cars) { const r = k.len - c.s; if (r < dist || (r === dist && c.id < v.id)) { const g = dist - r - c.len; if (g < 20) lim(Math.max(0.1, g), v.v - c.v); } }
+    }
     // 같은 차로에서 다른 쪽으로 갈라진 앞차 — 꼬리가 아직 갈림목에 있는 동안
     const src = e.kind === 'lane' ? (dist < 40 ? e : null) : e.kind === 'conn' && v.s < 14 ? e.from : null;
     if (src && src.outTo) for (const cs of src.outTo.values()) for (const k of cs) {
