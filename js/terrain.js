@@ -42,8 +42,8 @@ class HwyGround {
         const s = c.roadS(on ? s0 - t : s0 + t), i = clamp(Math.round(s / ds), 0, n - 1), h = c.rampHalf(t), u = c.rampLat(t) + this.med[i];
         this.rIn[k][i] = u - h - 1.0; this.rOut[k][i] = u + h + 1.6; this.rDz[k][i] = c.rampDz(t);
       } };
-      for (const r of c.onRamps) put(r.s, true);
-      for (const o of c.offRamps) put(o.s, false, o.jct ? JCT_LOOP_T : 0);          // 분기점은 고리로 갈라지는 자리까지만 — 없는 램프의 둑이 풀밭에 남았다
+      for (const r of c.onRamps) put(r.s, true, r.paveT);
+      for (const o of c.offRamps) put(o.s, false, o.paveT);          // 제 길로 갈라지는 자리까지만 — 없는 램프의 둑이 풀밭에 남았다
     });
     this.nF = makeNoise2D(new RNG((road.seed * 53 + 777) >>> 0)); this.nM = makeNoise2D(new RNG((road.seed * 97 + 31) >>> 0));
     this.mt = 90 + 2.6 * road.tcfg.relief;
@@ -124,8 +124,8 @@ class HwyGround {
     // 휴게소 바닥 — 본선을 따라 휘고 기우는 단 (네모 터로 고르면 휘는 구간에서 풀밭이 주차장을 덮는다)
     for (const b of rd.benches || []) {
       if (q.k !== b.k || au < q.Eo - 1) continue;
-      const w = (1 - smoothstep((au - this.med[i] - b.u1 - (berm || 3)) / 32)) * (1 - smoothstep((Math.abs(i * this.ds - b.s) - b.ha - (berm || 3)) / 32));
-      if (w > 0) return lerp(Math.min(z, ah), rd.z[i] + rd.crossZ(this._g, q.k ? -99 : 99) + b.dz, w);
+      const w = (1 - smoothstep((au - this.med[i] - b.u1 - (berm || 3)) / 32)) * (1 - smoothstep((Math.abs(i * this.ds - b.s) - b.ha - (berm || 3)) / 32)) * smoothstep((au - q.Eo - 1) / 9);      // 본선 가장자리에서는 본선 둑이 이어 받는다
+      if (w > 0) return lerp(Math.min(z, ah), rd.z[i] + rd.crossZ(this._g, q.k ? -99 : 99) + b.dz(i * this.ds - b.s), w);
     }
     return au > q.Eo - 3 ? Math.min(z, ah) : z;            // 본선 성토가 연결로를 덮지 않게
   }
@@ -392,6 +392,11 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       const con = hg.nF(x, y, 1 / 260, 2, 0.5) + r2 * 0.5 > 0.18, H = (con ? 8.5 : 6.5) * (0.65 + r3 * 0.75) * (near ? 1 : 1.15), R = H * (con ? 0.24 : 0.42), v = 0.82 + r2 * 0.36;
       const col = con ? [46 * v, 74 * v, 38 * v] : [74 * v, 98 * v, 40 * v];
       V.push([x - c.x0, y - c.y0, Math.min(z, gz(x, y)) - c.oz - 0.3, H, R, con, col, r2 * 6.28]);
+    }
+    // 시설에 심은 나무 (hwysite.js siteTrees)
+    for (const t of (typeof HwyFx !== 'undefined' && HwyFx.road === rd && HwyFx.trees) || []) {
+      const x = t.x - c.x0, y = t.y - c.y0; if (x < 0 || y < 0 || x >= S || y >= S) continue;
+      const r = ihash(Math.round(t.x * 13 + t.y * 7)), v = 0.86 + r * 0.3; V.push([x, y, (t.z == null ? Math.min(hg.z(t.x, t.y), gz(t.x, t.y)) : t.z) - c.oz - 0.2, t.H, t.H * 0.4, false, [72 * v, 98 * v, 42 * v], r * 6.28]);
     }
     if (!V.length) return;
     const per = near ? 90 : 45, P = this.packer(V.length * per), K = near ? 5 : 4;

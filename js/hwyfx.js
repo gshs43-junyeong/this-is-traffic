@@ -68,6 +68,8 @@ const HwyFx = {
       });
     }
     this.jctBuildAll();
+    this.siteBuild();
+    this.siteTrees();
     this.levelPads();
   },
   /* ★ 캔버스는 아직 안 읽힌 웹 글꼴을 기다려 주지 않고 대체 글꼴로 그린다 — 그 그림이 텍스처로 굳으므로
@@ -90,8 +92,8 @@ const HwyFx = {
       const corr = site.corr, o = this.outer(corr, site.s);
       // 휴게소: 주차장 · 건물 / 영업소: 접속로 · 요금소 광장 · 사무실, 그리고 일반국도 띠
       const z = this.P(corr, o.s, o.u, o.dz)[2] - 0.7;
-      const boxes = t === 'rest' ? [[o.u - 6, o.u + 84, 250]] : [[o.u - 6, o.u + this.TOLL.vRoad - 4, 70], [o.u + this.TOLL.vRoad - 14, o.u + this.TOLL.vRoad + 14, 540]];
-      if (t === 'rest') rd.benches.push({ k: corr.dir > 0 ? 0 : 1, s: corr.roadS(o.s), ha: 232, u1: o.u + 80, dz: o.dz - 0.7 });
+      const boxes = t === 'rest' ? [[o.u - 6, o.u + 84, 250]] : [[o.u - 6, o.u + this.TOLL.vRoad - 4, 70], [o.u + this.TOLL.vRoad - 14, o.u + this.TOLL.vRoad + 14, 70]];
+      if (t === 'rest') rd.benches.push({ k: corr.dir > 0 ? 0 : 1, s: corr.roadS(o.s), ha: 232, u1: o.u + 80, dz: (a) => corr.rampDz(RAMP_LEN - Math.min(RAMP_LEN, Math.abs(a))) - 0.7 });
       for (const [u0, u1, ha] of boxes) {
         const c = this.P(corr, o.s, (u0 + u1) / 2, 0), f = this.P(corr, o.s + 1, (u0 + u1) / 2, 0);
         const fx = f[0] - c[0], fy = f[1] - c[1], L = Math.hypot(fx, fy) || 1;
@@ -115,6 +117,7 @@ const HwyFx = {
         for (let k = 0; k < (n === p ? 1 : m); k++) { const f = k / m; put(w + g + d, lerp(p.x, n.x, f), lerp(p.y, n.y, f), lerp(p.z, n.z, f), 5, p.dx, p.dy); }
       } }));
     });
+    this.sites.forEach((site, k) => { if (site.inf.type !== 'ic') return; site.natId = 'n' + k; [site.fx.nat.path.pts, site.fx.arcOff, site.fx.arcOn].forEach((P, w) => { const id = w ? 'i' + k + w : site.natId, h = w ? 5 : 8; for (let i = 0; i < P.length; i++) { const p = P[i], n = P[i + 1] || p; for (let f = 0; f < (n === p ? 1 : 4); f++) put(id, lerp(p.x, n.x, f / 4), lerp(p.y, n.y, f / 4), lerp(p.z, n.z, f / 4), h, p.dx, p.dy); } }); });
     const none = [], aux = (x, y) => {
       const L = H.get(Math.floor(x / 64) + ',' + Math.floor(y / 64)); if (!L) return none;
       const best = new Map();
@@ -158,9 +161,8 @@ const HwyFx = {
   yardLights(site, t, mode) {        // mode 1: 기둥만 · 2: 불빛만
     if (!this.road.hg) return;
     const corr = site.corr, o = this.outer(corr, site.s), lit = this.sc.timeOfDay === 'day' ? 0 : this.sc.timeOfDay === 'dusk' ? 0.5 : 1;
-    const at = t === 'rest' ? [18, 58] : [this.TOLL.vRoad * 0.30, this.TOLL.vRoad * 0.62], ss = t === 'rest' ? [-150, -90, -30, 30, 90, 150] : [-30, 30];
-    for (const ds of ss) for (const v of at) {
-      const p = this.P(corr, o.s + ds, o.u + v, o.dz), d = Render.distTo([p[0], p[1], p[2]]); if (d > 1500 || Render.depth(p[0], p[1], p[2]) < -20) continue;
+    for (const [ds, v] of this.yardSpots(t)) {
+      const p = (site.fr || (site.fr = this.frame(site))).P(ds, v, 0), d = Render.distTo([p[0], p[1], p[2]]); if (d > 1500 || Render.depth(p[0], p[1], p[2]) < -20) continue;
       if (d < 700 && mode !== 2) { Scene.box(this.ctx, p[0], p[1], p[2] - 0.8, 0, 0.22, 0.22, 11.8, 0, '#8d9095', 1, d, false); Scene.box(this.ctx, p[0], p[1], p[2] + 11, 0, 1.5, 1.5, 0.25, 0, '#c9ccd0', 1, d, false); }
       if (!lit || mode === 1) continue;
       Render.glow(p[0], p[1], p[2] + 10.8, clamp(420 / d, 1.6, 34) * Render.H / 720, '#fff0cc', '#fff0cc55', 0.95 * lit);
@@ -185,6 +187,7 @@ const HwyFx = {
     this.ctx = ctx; this.sc = sc; this._crossDone = new Set();
     if (Render.gpuFog) {        // 시설은 구워 둔 조각이 그린다 — 여기서는 움직이는 것 · 밤 불빛만
       for (const G of this.jx || []) if (Math.hypot(G.cx - Render.cx, G.cy - Render.cy) < 3200) this.drawCross(G);
+      this.drawParked();
       if (!day) for (const site of this.sites) if (site.inf.type !== 'jct' && Math.abs(site.corr.roadS(site.s) - sc.sCam) < 2200) this.yardLights(site, site.inf.type, 2);
       return;
     }
@@ -212,7 +215,7 @@ const HwyFx = {
       this.signList(site, t).forEach(([s, fn], i) => { const p = this.P(corr, s, 6, 5); out.push({ key: `sg${id}:${i}`, c: p, r: 16, far: t === 'rest' ? 1500 : 1500, lod: [[1e9, 150]], build: fn }); });
       if (t === 'jct') continue;
       const o = this.outer(corr, site.s), c = this.P(corr, o.s, o.u + (t === 'rest' ? 40 : 150), 0);
-      out.push({ key: 'st' + id, c, r: t === 'rest' ? 300 : 560, lod: [[620, 200], [1e9, 1000]], build: (D) => { if (D < 700) this.yardLights(site, t, 1); if (t === 'rest') this.restArea(site); else this.tollPlaza(site); } });
+      out.push({ key: 'st' + id, c, r: t === 'rest' ? 300 : 560, lod: [[520, 200], [1e9, 1000]], build: (D) => { if (D < 700) this.yardLights(site, t, 1); if (t === 'rest') this.restArea(site); else this.tollPlaza(site); } });
     }
     for (const st of this.road.structs) {
       if (st.type !== 'bridge' || !st.main) continue;
@@ -442,201 +445,6 @@ const HwyFx = {
     }
   },
 
-  /* ----- 나들목 영업소 -----
-     바깥 접속점(O)에서 지방도 쪽으로 곧게 나가는 접속로 — 나가는 차는 우회전으로 들어가고, 들어오는 차는
-     우회전으로 램프에 붙는다(T 자 + 곡선 둘). 접속로는 요금소 앞뒤로 넓어져 섬 · 부스 · 지붕이 서고,
-     끝에서 일반국도와 신호 교차로로 만난다. 모두 국소 (s, u) 로 놓는다 — 본선과 직각인 방향이 +u. */
-  TOLL: { nOut: 4, nIn: 3, hp: [2, 1], lane: 3.5, isl: 2.0, med: 1.0, v0: 125, vRoad: 300 },
-  tollLanes() {
-    const T = this.TOLL, out = [], inn = [];
-    let e = T.med;                                  // 나가는 쪽(-s): 가운데 섬에서 바깥으로
-    for (let i = 0; i < T.nOut; i++) { out.push(-(e + T.lane / 2)); e += T.lane + T.isl; }
-    const wOut = e;
-    e = T.med;
-    for (let i = 0; i < T.nIn; i++) { inn.push(e + T.lane / 2); e += T.lane + T.isl; }
-    return { out, inn, wOut, wIn: e };
-  },
-  tollPlaza(site) {
-    const corr = site.corr, o = this.outer(corr, site.s), d = this.dist(corr, o.s, o.u + 150, 2400); if (d < 0) return;
-    const ctx = this.ctx, rd = this.road, T = this.TOLL, z0 = this.P(corr, o.s, o.u, o.dz)[2] + 0.03;
-    const night = this.sc.timeOfDay === 'night', g = rd.at(corr.roadS(o.s)), hdg = g.hdg + (corr.dir < 0 ? Math.PI : 0);
-    const sC = o.s, uO = o.u, L = this.tollLanes(), V = (v) => uO + v, hwR = 7.5;
-    const W = (k) => this.P(corr, k[0], k[1], 0).slice(0, 2).concat([z0 + (k[2] || 0)]);
-    const Q = (a, b, c, e, col) => Scene.quad(W(a), W(b), W(c), W(e), Scene.haze(col, d));
-    const asphC = night ? '#2f3034' : '#4e4f53', concC = night ? '#55554f' : '#9d9b93';
-    /* 접속로 — 한쪽 2 차로(중앙 0.5 · 차로 3.5 × 2 · 길어깨 0.5 = 반폭 8 m). 요금소 앞뒤 60 m 에 걸쳐 넓어진다.
-       ★ 노면 표시는 모두 이 넓어짐(fan)과 같은 비율로 움직인다 — 따로 그으면 선이 요금 섬과 어긋났다 */
-    const fan = (v) => smoothstep((v - (T.v0 - 90)) / 60) * (1 - smoothstep((v - (T.v0 + 30)) / 60));
-    const half = (v, side) => { const wide = side < 0 ? L.wOut + 0.6 : L.wIn + 0.6; return 8 + (wide - 8) * fan(v); };
-    const vs = []; for (let v = 3; v <= T.vRoad - 6; v += 5) vs.push(v);
-    for (let i = 0; i + 1 < vs.length; i++) {
-      const a = vs[i], b = vs[i + 1], plaza = a >= T.v0 - 28 && b <= T.v0 + 28;
-      const col = plaza ? concC : asphC;
-      Q([sC - half(a, -1), V(a)], [sC - half(b, -1), V(b)], [sC + half(b, 1), V(b)], [sC + half(a, 1), V(a)], col);
-      for (const sd of [-1, 1]) {      // 가장자리 — 땅으로 내려가는 얕은 옆면
-        const ea = sC + sd * half(a, sd), eb = sC + sd * half(b, sd);
-        Q([ea, V(a)], [eb, V(b)], [eb, V(b), -1.2], [ea, V(a), -1.2], '#6d7f4b');
-      }
-    }
-    // 램프에 붙는 곡선 둘 (나가는 차 · 들어오는 차 모두 우회전) — 모서리를 부채꼴로 채운다
-    const R = 22;
-    for (const sd of [-1, 1]) {
-      const cs = sC + sd * (8 + R), cu = uO + 3.3 + R;
-      for (let k = 0; k < 8; k++) {
-        const a0 = Math.PI / 2 * k / 8, a1 = Math.PI / 2 * (k + 1) / 8;
-        const p0 = [cs - sd * R * Math.cos(a0), cu - R * Math.sin(a0)], p1 = [cs - sd * R * Math.cos(a1), cu - R * Math.sin(a1)];
-        Q([sC + sd * 8, uO + 3.3], p0, p1, [sC + sd * 8, uO + 3.3], asphC);
-        Q(p0, p1, [p1[0], uO + 3.3], [p0[0], uO + 3.3], asphC);
-      }
-    }
-    // 노면 표시 — 선은 모두 접속로 자리(q)에서 요금 섬 자리(p)로 fan(v) 비율만큼 옮겨 간다
-    const line = (s0, v0, s1, v1, w, col) => {
-      const dx = s1 - s0, dv = v1 - v0, l = Math.hypot(dx, dv) || 1, nx = -dv / l * w / 2, nv = dx / l * w / 2;
-      Q([s0 + nx, V(v0) + nv, 0.03], [s1 + nx, V(v1) + nv, 0.03], [s1 - nx, V(v1) - nv, 0.03], [s0 - nx, V(v0) - nv, 0.03], col);
-    };
-    const WH = '#eceee6', YE = '#e2b93b', BL = '#1f6fe0', vE = T.vRoad - hwR - 1.6, nose = 15.6;
-    const path = (fq, v0, v1, w, col, dash, step) => {      // fq(v) → 가운데에서의 거리 (부호 포함)
-      step = step || 2;
-      for (let v = v0; v < v1 - 0.01; v += step) {
-        const vb = Math.min(v1, v + step);
-        if (dash && ((v - v0) % (dash * 2)) >= dash) continue;
-        line(sC + fq(v), v, sC + fq(vb), vb, w, col);
-      }
-    };
-    // 가운데 노란 겹선 — 접속로 끝에서 요금소 가운데 섬 코까지
-    for (const sd of [-1, 1]) {
-      path(() => sd * 0.25, 6, T.v0 - nose, 0.15, YE);
-      path(() => sd * 0.25, T.v0 + nose, vE, 0.15, YE);
-    }
-    let D2 = null;
-    for (const sd of [-1, 1]) {
-      const isl = sd < 0 ? L.out.map((c, i) => -(Math.abs(c) + T.lane / 2 + T.isl / 2)) : L.inn.map((c) => c + T.lane / 2 + T.isl / 2);
-      const n = isl.length, wide = (sd < 0 ? L.wOut : L.wIn);
-      // 바깥 가장자리 실선
-      path((v) => sd * (half(v, sd) - 0.9), 6, vE, 0.15, WH, 0, 3);
-      /* 차로 경계 — 그 자리의 폭을 n 으로 고르게 나눈 자리에서 요금소 섬 가운데로 옮겨 간다.
-         차로가 3 m 넘게 나올 만큼 넓어진 곳부터 긋고, 그때까지는 접속로의 가운데 점선이 이어진다 */
-      const wOf = (v) => half(v, sd) - 0.9 - 0.5;
-      const bnd = (k) => (v) => { const f = fan(v), ev = 0.5 + wOf(v) * k / n; return sd * (ev + (Math.abs(isl[k - 1]) - ev) * f * f); };
-      const ok = (v) => wOf(v) / n >= 2.9;
-      let vIn = T.v0 - 95; while (vIn < T.v0 && !ok(vIn)) vIn += 1;
-      let vOut = T.v0 + 95; while (vOut > T.v0 && !ok(vOut)) vOut -= 1;
-      D2 = { vIn, vOut };
-      for (let k = 1; k < n; k++) {
-        const fq = bnd(k);
-        // 다가오는 쪽(나가는 차는 -v 쪽, 들어오는 차는 +v 쪽)은 섬 앞 24 m 를 실선(진로변경 제한), 그 앞은 점선
-        if (sd < 0) { path(fq, vIn, T.v0 - nose - 24, 0.15, WH, 3); path(fq, T.v0 - nose - 24, T.v0 - nose, 0.15, WH); path(fq, T.v0 + nose, vOut, 0.15, WH, 3); }
-        else { path(fq, T.v0 + nose, T.v0 + nose + 24, 0.15, WH); path(fq, T.v0 + nose + 24, vOut, 0.15, WH, 3); path(fq, vIn, T.v0 - nose, 0.15, WH, 3); }
-      }
-      // 접속로의 차로 점선 (2 차로) — 갈래 선이 시작될 때까지, 넓어지는 폭의 가운데를 따라
-      path((v) => sd * (0.5 + wOf(v) / 2), 6, D2.vIn, 0.15, WH, 4.5);
-      path((v) => sd * (0.5 + wOf(v) / 2), D2.vOut, vE, 0.15, WH, 4.5);
-      // 하이패스 유도선 — 하이패스 차로 가운데를 따라 접속로 1 차로에서 부스까지 (파랑)
-      const nHp = sd < 0 ? T.hp[0] : T.hp[1];
-      for (let i = 0; i < nHp; i++) {
-        const fL = i === 0 ? (v) => sd * (0.5 + (T.med - 0.5) * fan(v)) : bnd(i), fR = bnd(i + 1);
-        const fq = (v) => (fL(v) + fR(v)) / 2;
-        if (sd < 0) path(fq, Math.max(14, T.v0 - 130), T.v0 - nose, 0.4, BL, 0, 3);
-        else path(fq, T.v0 + nose, Math.min(vE - 10, T.v0 + 130), 0.4, BL, 0, 3);
-      }
-    }
-    // 부스 앞 정지선 대신 '서행' 띠 — 차로마다 섬 사이
-    for (const [arr, sd] of [[L.out, -1], [L.inn, 1]]) for (const c of arr) {
-      const v = sd < 0 ? T.v0 - nose - 4 : T.v0 + nose + 4;
-      line(sC + c - 1.4, v, sC + c + 1.4, v, 0.4, WH);
-    }
-    // 섬 · 부스 · 충격흡수대
-    const islands = [0];
-    let e = T.med; for (let i = 0; i < T.nOut; i++) { e += T.lane; islands.push(-(e + T.isl / 2)); e += T.isl; }
-    e = T.med; for (let i = 0; i < T.nIn; i++) { e += T.lane; islands.push(e + T.isl / 2); e += T.isl; }
-    const P3 = (s, v, dz) => { const p = this.P(corr, s, V(v), 0); return [p[0], p[1], z0 + (dz || 0)]; };
-    for (const c of islands) {
-      const w = c === 0 ? T.med * 2 : T.isl, m = P3(sC + c, T.v0);
-      Scene.box(ctx, m[0], m[1], m[2], hdg + Math.PI / 2, 30, w, 0.28, 0, '#c9c6bd', 1, d, false);
-      for (const v of [T.v0 - 15.5, T.v0 + 15.5]) {
-        const q = P3(sC + c, v);
-        Scene.box(ctx, q[0], q[1], q[2], hdg + Math.PI / 2, 1.4, w * 0.8, 1.0, 0, '#e8b90c', 1, d, false);
-        Scene.box(ctx, q[0], q[1], q[2] + 0.35, hdg + Math.PI / 2, 1.42, w * 0.82, 0.25, 0, '#1d1d1d', 1, d, false);
-      }
-      if (c !== 0) {
-        const b = P3(sC + c, T.v0 - 2);
-        Scene.box(ctx, b[0], b[1], b[2] + 0.28, hdg + Math.PI / 2, 3.0, 1.5, 2.5, 0, '#eeeeea', 1, d, false);
-        Scene.box(ctx, b[0], b[1], b[2] + 1.35, hdg + Math.PI / 2, 3.04, 1.54, 0.8, 0, '#3a4a5a', 1, d, false);
-      }
-    }
-    // 지붕 — 기둥은 섬 위, 앞뒤 면에 이름 띠와 차로 표지
-    const sL = sC - L.wOut - 1.2, sR = sC + L.wIn + 1.2, zr = 6.4, hr = 1.7, dep = 13;
-    for (const c of islands) for (const v of [T.v0 - dep / 2 + 1.2, T.v0 + dep / 2 - 1.2]) {
-      const q = P3(sC + c, v); Scene.box(ctx, q[0], q[1], q[2], hdg, 0.7, 0.7, zr, 0, '#d9dad6', 1, d, false);
-    }
-    const mid = P3((sL + sR) / 2, T.v0);
-    Scene.box(ctx, mid[0], mid[1], mid[2] + zr, hdg, sR - sL, dep, hr, 0, '#eef0ec', 1, d, false);
-    const face = (v, back) => {
-      const a = back ? P3(sL, v, zr) : P3(sR, v, zr), b = back ? P3(sR, v, zr) : P3(sL, v, zr);
-      this.panelFree(a, b, hr, `tollf:${site.name}:${back ? 1 : 0}`, () => this.texTollFace(site, back), d);
-    };
-    face(T.v0 - dep / 2 - 0.06, false);     // 나가는 차(+u 로 오는 차)가 보는 면
-    face(T.v0 + dep / 2 + 0.06, true);      // 들어오는 차가 보는 면
-    // 영업소 사무실 — 나가는 쪽 바깥
-    const bo = P3(sL - 18, T.v0 + 10);
-    Scene.box(ctx, bo[0], bo[1], bo[2], hdg, 20, 13, 7.2, 0, '#d8d4c8', 1, d, false);
-    Scene.box(ctx, bo[0], bo[1], bo[2] + 2.2, hdg, 20.1, 13.1, 1.1, 0, '#4a5b6c', 1, d, false);
-    Scene.box(ctx, bo[0], bo[1], bo[2] + 7.2, hdg, 21, 14, 0.5, 0, '#5d6066', 1, d, false);
-    Q([sL - 30, V(T.v0 - 22)], [sL - 30, V(T.v0 - 2)], [sL - 6, V(T.v0 - 2)], [sL - 6, V(T.v0 - 22)], asphC);
-    for (let k = 0; k < 4; k++) { const q = P3(sL - 26 + k * 6, T.v0 - 12); Scene.box(ctx, q[0], q[1], q[2], hdg + Math.PI / 2, 4.4, 1.8, 1.45, 0, ['#e6e8ea', '#202226', '#8b9198', '#9c2b2b'][k], 1, d, false); }
-    // 일반국도 — 본선과 나란히, 접속로와 T 자 신호 교차로
-    const vr = T.vRoad, hw = 7.5;
-    for (let s = sC - 520; s < sC + 520; s += 20) {
-      Q([s, V(vr - hw)], [s + 20, V(vr - hw)], [s + 20, V(vr + hw)], [s, V(vr + hw)], asphC);
-      Q([s, V(vr + hw)], [s + 20, V(vr + hw)], [s + 20, V(vr + hw), -1.2], [s, V(vr + hw), -1.2], '#6d7f4b');
-      if (Math.abs(s + 10 - sC) > 12) Q([s, V(vr - hw)], [s + 20, V(vr - hw)], [s + 20, V(vr - hw), -1.2], [s, V(vr - hw), -1.2], '#6d7f4b');
-      line(s, vr - 0.2, s + 20, vr - 0.2, 0.15, '#e2b93b'); line(s, vr + 0.2, s + 20, vr + 0.2, 0.15, '#e2b93b');
-      if (Math.abs(s + 10 - sC) > 14) for (const sd of [-1, 1]) { line(s, vr + sd * 3.7, s + 10, vr + sd * 3.7, 0.15, '#eceee6'); line(s, vr + sd * (hw - 0.4), s + 20, vr + sd * (hw - 0.4), 0.15, '#eceee6'); }
-    }
-    line(sC - 8, vr - hw - 1.5, sC, vr - hw - 1.5, 0.45, '#eceee6');     // 정지선
-    // 신호등 — 교차로 모서리 기둥 · 팔 · 등
-    const sp = P3(sC - 9.5, vr - hw - 2), sa = P3(sC - 4, vr - hw - 2, 6.2);
-    Scene.box(ctx, sp[0], sp[1], sp[2], hdg, 0.32, 0.32, 6.4, 0, '#7d848a', 1, d, false);
-    Scene.box(ctx, (sp[0] + sa[0]) / 2, (sp[1] + sa[1]) / 2, sa[2], hdg, 5.6, 0.2, 0.2, 0, '#7d848a', 1, d, false);
-    Scene.box(ctx, sa[0], sa[1], sa[2] - 0.5, hdg, 1.4, 0.4, 0.5, 0, '#1b1d20', 1, d, false);
-    // 지방도 방향 표지 — 교차로 앞, 파란 국도 번호와 좌우 갈 곳
-    const sg = P3(sC + 9.5, vr - hw - 6);
-    Scene.box(ctx, sg[0], sg[1], sg[2], hdg, 0.2, 0.2, 4.2, 0, SIGN.steel, 1, d, false);
-    const ga = P3(sC + 11.6, vr - hw - 6, 2.4), gb = P3(sC + 7.4, vr - hw - 6, 2.4);
-    this.panelFree(ga, gb, 2.0, `tolljn:${site.name}`, () => this.texJunction(site), d);
-  },
-  /** 영업소 지붕 앞면 — 위 띠에 이름, 아래에 차로마다 하이패스 · 일반 표지와 ↓ / ✕ */
-  texTollFace(site, back) {
-    const T = this.TOLL, L = this.tollLanes(), W = 4096, H = 160;
-    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-    const g = cv.getContext('2d');
-    g.fillStyle = '#eef0ec'; g.fillRect(0, 0, W, H);
-    g.fillStyle = SIGN.green; g.fillRect(0, 0, W, H * 0.42);
-    g.fillStyle = SIGN.white;
-    this.text(g, `${site.inf.base} 영업소   ${this.roman(site.inf.base)} Tollgate`, W / 2, H * 0.33, H * 0.3, 800, 'center');
-    // 차로 자리 → 그림 x (보는 사람의 왼쪽이 0)
-    const sL = -L.wOut - 1.2, sR = L.wIn + 1.2, X = (c) => back ? (c - sL) / (sR - sL) * W : (sR - c) / (sR - sL) * W;
-    const mine = back ? L.inn : L.out, theirs = back ? L.out : L.inn, nHp = back ? T.hp[1] : T.hp[0];
-    const pw = T.lane / (sR - sL) * W * 0.9;
-    mine.forEach((c, i) => {
-      const x = X(c), hp = i < nHp;
-      g.fillStyle = hp ? '#1450c8' : SIGN.green; g.fillRect(x - pw / 2, H * 0.5, pw * 0.72, H * 0.44);
-      g.fillStyle = SIGN.white; this.fit(g, hp ? '하이패스' : '일반', x - pw / 2 + pw * 0.36, H * 0.86, H * 0.28, pw * 0.66, 800, 'center');
-      g.fillStyle = '#0c0c0c'; g.fillRect(x + pw * 0.24, H * 0.5, pw * 0.26, H * 0.44);
-      g.save(); g.translate(0, 0); this.arrowCol(g, x + pw * 0.37, H * 0.72, H * 0.3, '#39e36a'); g.restore();
-    });
-    theirs.forEach((c) => {
-      const x = X(c);
-      g.fillStyle = '#0c0c0c'; g.fillRect(x - H * 0.2, H * 0.5, H * 0.4, H * 0.44);
-      g.strokeStyle = '#ff3b30'; g.lineWidth = H * 0.06;
-      g.beginPath(); g.moveTo(x - H * 0.12, H * 0.6); g.lineTo(x + H * 0.12, H * 0.84); g.moveTo(x + H * 0.12, H * 0.6); g.lineTo(x - H * 0.12, H * 0.84); g.stroke();
-    });
-    return cv;
-  },
-  arrowCol(g, x, y, L, col) {
-    g.fillStyle = col; g.fillRect(x - L * 0.08, y - L / 2, L * 0.16, L * 0.6);
-    g.beginPath(); g.moveTo(x, y + L / 2); g.lineTo(x - L * 0.3, y + L * 0.08); g.lineTo(x + L * 0.3, y + L * 0.08); g.closePath(); g.fill();
-  },
   /** 교차로 앞 일반국도 방향 표지 — 왼쪽 · 오른쪽 갈 곳과 국도 번호 */
   texJunction(site) {
     const { cv, g } = this.canvas(512, 256, SIGN.blue), inf = site.inf;
@@ -817,7 +625,7 @@ const HwyFx = {
   },
   /** 모의 램프 차의 자리 — 분기점이 아니면 null (기본 램프 그대로) */
   rampPose(v, corr) {
-    if (!this.jdirs || !this.jdirs.length) return null;
+    const q = this.sitePose(v, corr); if (q || !this.jdirs || !this.jdirs.length) return q;
     if (v.onRamp) {
       if (!v.onRamp.jct || v.rampT <= RAMP_LEN) return null;
       const D = this.jdirs.find((x) => x.corr === corr && x.name === v.onRamp.name); if (!D) return null;
@@ -982,60 +790,6 @@ const HwyFx = {
     };
     gore(D.loop.pts.slice(0, D.loopEnd + 2)); gore(onPts);
     void lane3;
-  },
-  /** 휴게소 — 고리 바깥의 주차장 · 건물 · 주유소 · 기둥 간판 */
-  restArea(site) {
-    const corr = site.corr, o = this.outer(corr, site.s), d = this.near(corr, o.s, 2200); if (d < 0) return;
-    const ctx = this.ctx, rd = this.road, z0 = o.dz + 0.05;
-    const u0 = (a) => corr.rampLat(RAMP_LEN - Math.abs(a)) + corr.rampHalf(RAMP_LEN - Math.abs(a)) + 2;   // 램프 바깥 끝
-    const U1 = o.u + 78, A = 230;
-    const lot = Scene.haze(this.sc.timeOfDay === 'night' ? '#2f3034' : '#5a5b5f', d), wh = Scene.haze('#e8e8e2', d);
-    // 바닥 판 · 옆면(둑) — 지형 위로 평평하게
-    for (let a = -A; a < A; a += 20) {
-      const b = a + 20;
-      Scene.quad(this.P(corr, o.s + a, u0(a), z0), this.P(corr, o.s + b, u0(b), z0), this.P(corr, o.s + b, U1, z0), this.P(corr, o.s + a, U1, z0), lot);
-      const e0 = this.P(corr, o.s + a, U1, z0), e1 = this.P(corr, o.s + b, U1, z0);
-      Scene.quad(e0, e1, [e1[0], e1[1], e1[2] - 8], [e0[0], e0[1], e0[2] - 8], Scene.haze('#6f8150', d));
-    }
-    for (const a of [-A, A]) {   // 양끝 옆면
-      const e0 = this.P(corr, o.s + a, u0(a), z0), e1 = this.P(corr, o.s + a, U1, z0);
-      Scene.quad(e0, e1, [e1[0], e1[1], e1[2] - 8], [e0[0], e0[1], e0[2] - 8], Scene.haze('#6f8150', d));
-    }
-    // 주차면 줄 — 건물 앞 두 줄
-    if (d < 900) for (const ub of [o.u + 14, o.u + 30]) for (let a = -150; a <= 110; a += 3) {
-      const p = this.P(corr, o.s + a, ub, z0 + 0.02), q = this.P(corr, o.s + a + 0.15, ub + 5, z0 + 0.02), r = this.P(corr, o.s + a + 0.15, ub, z0 + 0.02), t = this.P(corr, o.s + a, ub + 5, z0 + 0.02);
-      Scene.quad(p, r, q, t, wh);
-    }
-    // 세워 둔 차
-    if (d < 700) {
-      const g = rd.at(corr.roadS(o.s));
-      const cols = ['#e6e8ea', '#202226', '#8b9198', '#9c2b2b', '#2a4a86', '#d9d6cf'];
-      for (let a = -148, k = 0; a <= 108; a += 3, k++) for (const [ub, j] of [[o.u + 16.5, 0], [o.u + 32.5, 1]]) {
-        if (((k * 7 + j * 3 + site.s) % 10) < 4) continue;
-        const p = this.P(corr, o.s + a + 1.5, ub, z0);
-        Scene.box(ctx, p[0], p[1], p[2], g.hdg + Math.PI / 2, 4.5, 1.8, 1.45, 0, cols[(k + j) % cols.length], 1, d, false);
-      }
-    }
-    // 휴게소 건물 — 낮고 긴 몸통 · 처마 · 청색 이름 띠
-    const g = rd.at(corr.roadS(o.s));
-    const B = this.P(corr, o.s - 20, o.u + 58, z0);
-    Scene.box(ctx, B[0], B[1], B[2], g.hdg, 90, 22, 7.5, 0, '#d9d3c4', 1, d, false);
-    Scene.box(ctx, B[0], B[1], B[2] + 7.5, g.hdg, 96, 28, 0.8, 0, '#8d4a32', 1, d, false);
-    // ★ 본선 쪽(−u)에서 +u 를 바라보면 진행 방향(+s)이 왼쪽 — 왼쪽 아래 점이 s+35 여야 글자가 안 뒤집힌다
-    this.panelFree(this.P(corr, o.s - 20 + 35, o.u + 46.2, z0 + 4.6), this.P(corr, o.s - 20 - 35, o.u + 46.2, z0 + 4.6), 2.2, `restbld:${site.name}`, () => this.texRestBand(site), d);
-    // 주유소 — 지붕 · 기둥 · 주유기
-    const G = this.P(corr, o.s + 160, o.u + 22, z0);
-    for (const [da, du] of [[-10, -6], [10, -6], [-10, 6], [10, 6]]) { const p = this.P(corr, o.s + 160 + da, o.u + 22 + du, z0); Scene.box(ctx, p[0], p[1], p[2], g.hdg, 0.6, 0.6, 5.2, 0, '#e6e6e0', 1, d, false); }
-    Scene.box(ctx, G[0], G[1], G[2] + 5.2, g.hdg, 30, 20, 0.9, 0, '#eeeeea', 1, d, false);
-    Scene.box(ctx, G[0], G[1], G[2] + 5.2, g.hdg, 30.4, 20.4, 0.35, 0.45, '#c8231c', 1, d, false);
-    for (const da of [-8, 0, 8]) for (const du of [-3, 3]) { const p = this.P(corr, o.s + 160 + da, o.u + 22 + du, z0); Scene.box(ctx, p[0], p[1], p[2], g.hdg, 1.0, 0.6, 1.7, 0, '#dcdcd6', 1, d, false); }
-    // 기둥 간판 — 본선에서 보이는 높은 청색 판
-    const pu = o.u - 4, ps = o.s - 260;
-    const pp = this.P(corr, ps, pu, z0);
-    Scene.box(ctx, pp[0], pp[1], pp[2], g.hdg, 0.5, 0.5, 11, 0, SIGN.steel, 1, d, false);
-    this.panel(corr, ps, pu, z0 + 11, 4.6, 4.6, `restpylon:${site.name}`, () => this.texRestPylon(site), d);
-    // 나무 몇 그루 — 둘레
-    for (let a = -200; a <= 200; a += 50) { const p = this.P(corr, o.s + a, U1 - 4, z0); Scene.box(ctx, p[0], p[1], p[2], 0, 0.4, 0.4, 2.4, 0, '#5a4632', 1, d, true); Scene.box(ctx, p[0], p[1], p[2] + 2.2, 0.4, 3.4, 3.4, 3.2, 0, '#3f6b35', 1, d, false); }
   },
   /** 두 점(아래 가장자리 왼쪽 · 오른쪽)과 높이로 세운 판 */
   panelFree(a, b, H, key, make, dist) {
@@ -1203,12 +957,6 @@ const HwyFx = {
     const g = cv.getContext('2d'); g.fillStyle = SIGN.blue; g.fillRect(0, 0, 1024, 156);
     g.strokeStyle = SIGN.white; g.lineWidth = 8; g.strokeRect(10, 10, 1004, 136);
     g.fillStyle = SIGN.white; this.text(g, '다음 휴게소', 50, 104, 70); this.text(g, km + 'km', 974, 108, 80, 900, 'right');
-    return cv;
-  },
-  texRestBand(site) {
-    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 64;
-    const g = cv.getContext('2d'); g.fillStyle = SIGN.blue; g.fillRect(0, 0, 1024, 64);
-    g.fillStyle = SIGN.white; this.text(g, site.inf.base + '휴게소   ' + this.roman(site.inf.base) + ' Service Area', 512, 46, 40, 800, 'center');
     return cv;
   },
   texRestPylon(site) {

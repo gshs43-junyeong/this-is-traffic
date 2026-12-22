@@ -19,8 +19,9 @@ const { chromium } = require('playwright');
         for (let i = 0; i < rd.n; i += 5) { if (hg.dT[i] > -3) continue; const H = rd.H[i]; for (const u of [-hg.edge[1][i], -hg.edge[1][i] / 2, hg.edge[0][i] / 2, hg.edge[0][i]]) if (Math.abs(u) > hg.med[i]) { const q = { e: rd.e[i], med: hg.med[i] }; chk('main', rd.X[i] + Math.sin(H) * u, rd.Y[i] - Math.cos(H) * u, rd.z[i] + rd.crossZ(q, u)); } }
         for (const site of HwyFx.sites) {
           const c = site.corr, o = HwyFx.outer(c, site.s), t = site.inf.type;
-          if (t === 'rest') for (let a = -228; a <= 228; a += 6) for (const u of [o.u + 8, o.u + 30, o.u + 55, o.u + 77]) { const p = HwyFx.P(c, o.s + a, u, o.dz + 0.05); chk('rest', p[0], p[1], p[2]); }
-          else if (t !== 'jct') { const z0 = HwyFx.P(c, o.s, o.u, o.dz)[2] + 0.03; for (let v = 8; v < HwyFx.TOLL.vRoad - 6; v += 5) for (const a of v > 110 && v < 150 ? [-16, -8, 0, 8, 12] : [-7, 0, 7]) { const p = HwyFx.P(c, o.s + a, o.u + v, 0); chk('toll', p[0], p[1], z0); } }
+          const F = site.fx, K = HwyFx.frame(site), at = (k, a, v) => { const p = K.P(a, v, 0); chk(k, p[0], p[1], p[2]); }, strip = (k, P) => { for (const p of P) for (const w of [-3, 0, 3]) chk(k, p.x + p.dy * w, p.y - p.dx * w, p.z); };
+          if (t === 'rest') { for (let a = -122; a <= 122; a += 6) for (const v of [12, 30, 55, Math.abs(a) > 110 ? 62 : 77]) at('rest', a, v); strip('entry', F.ent.pts); strip('entry', F.ext.pts); }
+          else if (t !== 'jct') { const T = HwyFx.TOLL, G = HwyFx.tollGeom(); for (let v = F.vS; v < T.vRoad - 8; v += 5) for (const f of [-0.95, -0.5, 0, 0.5, 0.95]) at('toll', f * G.half(v, f), v); strip('arc', F.arcOff); strip('arc', F.arcOn); for (let a = F.nat.a0; a <= F.nat.a1; a += 7) for (const v of [T.vRoad - 7, T.vRoad, T.vRoad + 7]) { const p = K.P(a, v, F.nat.z(a)); chk('road', p[0], p[1], p[2]); } }
         }
         for (const G of HwyFx.jx || []) {
           for (let t = G.t0; t <= G.t1; t += 7) for (const w of [-13, -5, 5, 13]) { const p = HwyFx.W(G, t, w); chk('cross', p[0], p[1], HwyFx.zX(G, t)); }

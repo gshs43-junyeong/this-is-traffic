@@ -68,8 +68,8 @@ const HwStatic = {
       for (const corr of [sc.corrA, sc.corrB]) {
         if (!corr) continue;
         const lo = (corr.dir > 0 ? s0 : corr.L - s1) - 2, hi = (corr.dir > 0 ? s1 : corr.L - s0) + 2, len = corr.rampLen + RAMP_VISUAL_EXTENSION;
-        for (const r of corr.onRamps) if (r.s > lo && r.s - len < hi) near.push({ corr, s: r.s, on: 1, maxT: len, mouth: /IC$/.test(r.name) });
-        for (const o of corr.offRamps) if (o.s + len > lo && o.s < hi) near.push({ corr, s: o.s, on: 0, maxT: len, paveT: o.jct ? JCT_LOOP_T : len, mouth: /IC$/.test(o.name) });
+        for (const r of corr.onRamps) if (r.s > lo && r.s - len < hi) near.push({ corr, s: r.s, on: 1, maxT: len, paveT: r.paveT });
+        for (const o of corr.offRamps) if (o.s + len > lo && o.s < hi) near.push({ corr, s: o.s, on: 0, maxT: len, paveT: o.paveT });
       }
       const sv = Scene.activeRamps; Scene.activeRamps = near;
       const st = [];
@@ -77,7 +77,7 @@ const HwStatic = {
       st.push(s1);
       const cut = (v) => { if (v > s0 && v < s1) st.push(v); };
       for (const q of rd.structs) { cut(q.s0); cut(q.s1); }
-      for (const e of near) for (const l of e.on ? [e.s - e.maxT, e.s] : [e.s, e.s + e.maxT, e.s + (e.paveT || 0)]) cut(e.corr.dir > 0 ? l : e.corr.L - l);
+      for (const e of near) for (const l of e.on ? [e.s - e.maxT, e.s, e.s - (e.paveT || 0)] : [e.s, e.s + e.maxT, e.s + (e.paveT || 0)]) cut(e.corr.dir > 0 ? l : e.corr.L - l);
       st.sort((a, b) => a - b);
       const S = []; for (let i = 0; i < st.length; i++) if (!i || st[i] - st[i - 1] > 0.01) S.push(Scene.section(st[i]));
       for (let i = 0; i + 1 < S.length; i++) Scene.strip(Render.ctx, S[i], S[i + 1], D, sc);

@@ -832,7 +832,7 @@ const Scene = {
            램프가 군데군데 땅에 묻혀 끊겨 보였다. */
         const inPos = corr.dir > 0 ? Math.max(m + inU - RAMP_SH_IN, s.aSh + 0.8) : Math.min(-(m + inU - RAMP_SH_IN), s.bSh - 0.8);
         const inZ = g.z + rd.crossZ(g, inPos) + corr.rampDz(tc);
-        const grass = !e.on && e.paveT != null && t > e.paveT;     // 분기점 — 고리로 갈라진 뒤 (노면 없음)
+        const grass = e.paveT != null && t > e.paveT;     // 분기점 — 고리로 갈라진 뒤 (노면 없음)
         if (corr.dir > 0) s.rampR = { in: inPos, inZ, out: edge, foot, footZ, grass };
         else s.rampL = { in: inPos, inZ, out: edge, foot, footZ, grass };
       }
@@ -915,15 +915,15 @@ const Scene = {
         lo = (corr.dir > 0 ? s0 : corr.L - s1) - 420; hi = (corr.dir > 0 ? s1 : corr.L - s0) + 420;
       }
       const rampDrawLen = corr.rampLen + RAMP_VISUAL_EXTENSION;
-      for (const r of corr.onRamps) if (r.s > lo && r.s - rampDrawLen < hi) near.push({ corr, s: r.s, on: 1, maxT: rampDrawLen, mouth: /IC$/.test(r.name) });
-      for (const o of corr.offRamps) if (o.s + rampDrawLen > lo && o.s < hi) near.push({ corr, s: o.s, on: 0, maxT: rampDrawLen, paveT: o.jct ? JCT_LOOP_T : rampDrawLen, mouth: /IC$/.test(o.name) });
+      for (const r of corr.onRamps) if (r.s > lo && r.s - rampDrawLen < hi) near.push({ corr, s: r.s, on: 1, maxT: rampDrawLen, paveT: r.paveT });
+      for (const o of corr.offRamps) if (o.s + rampDrawLen > lo && o.s < hi) near.push({ corr, s: o.s, on: 0, maxT: rampDrawLen, paveT: o.paveT });
     }
     this.activeRamps = near;
     // 램프의 실제 시작·끝을 단면 경계와 맞춰 지형 절단과 접속부 틈을 막는다.
     for (const e of near) {
       const len = e.maxT;
       const ends = e.on ? [e.s - len, e.s] : [e.s, e.s + len];
-      if (e.paveT && e.paveT < len) ends.push(e.s + e.paveT);
+      if (e.paveT && e.paveT < len) ends.push(e.on ? e.s - e.paveT : e.s + e.paveT);
       for (const localS of ends) {
         const roadS = e.corr.dir > 0 ? localS : e.corr.L - localS;
         if (roadS > s0 && roadS < s1) stations.push(roadS);
@@ -1171,8 +1171,7 @@ const Scene = {
       const e = list[i], corr = e.corr, L = corr.L;
       const sa = corr.dir > 0 ? a.sRoad : L - a.sRoad;
       const sb = corr.dir > 0 ? b.sRoad : L - b.sRoad;
-      this.rampMouth = e.mouth;
-      if (e.on) this.rampSeg(ctx, a, b, dist, corr, e.s - sa, e.s - sb, sc, slope, e.maxT);
+      if (e.on) this.rampSeg(ctx, a, b, dist, corr, e.s - sa, e.s - sb, sc, slope, e.maxT, e.paveT);
       else this.rampSeg(ctx, a, b, dist, corr, sa - e.s, sb - e.s, sc, slope, e.maxT, e.paveT);
     }
   },
@@ -1236,8 +1235,8 @@ const Scene = {
     }
     Render.layer = 2;
     if (dist < 520) {
-      // 바깥 가장자리선 — 나들목은 바깥 접속점에서 영업소 접속로가 붙으므로 그 어귀(30 m)는 비운다
-      if (!(this.rampMouth && Math.max(t0, t1) > LEN - 31)) this.quad(P(a, outA - 0.31, t0), P(b, outB - 0.31, t1), P(b, outB - 0.13, t1), P(a, outA - 0.13, t0), white);
+      // 바깥 가장자리선
+      this.quad(P(a, outA - 0.31, t0), P(b, outB - 0.31, t1), P(b, outB - 0.13, t1), P(a, outA - 0.13, t0), white);
       /* 안쪽(왼쪽) 가장자리선 — 램프 노면이 있는 구간 전체에 긋는다. 노즈 부근에서는 본선
          가장자리선과 V 자로 모여 실제 분류·합류부(gore) 모양이 된다.
          ★ '본선에서 떨어진 뒤부터'만 그으면 나가고 들어오는 구간의 왼쪽 선이 비었다. */
