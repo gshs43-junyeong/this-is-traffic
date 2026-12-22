@@ -764,8 +764,13 @@ function attachBld(net, B) {
     return p;
   };
   const zb = 0.15;
-  B.din = mk(P.x, P.y, P.h, P.z, door.x, door.y, door.hIn, zb, 'din');
-  B.dout = mk(door.x, door.y, door.hIn + Math.PI, zb, Q.x, Q.y, Q.h, Q.z, 'dout');
+  // 문은 두 줄 — 들어가는 길은 차로 상류 쪽, 나오는 길은 하류 쪽 (한 점으로 모으면 들고 나는 차가 문 앞에서 겹쳤다)
+  const tx = -door.ny, ty = door.nx, sg = (tx * Math.cos(P.h) + ty * Math.sin(P.h) >= 0 ? 1 : -1) * 1.7;
+  B.din = mk(P.x, P.y, P.h, P.z, door.x - tx * sg, door.y - ty * sg, door.hIn, zb, 'din');
+  B.dout = mk(door.x + tx * sg, door.y + ty * sg, door.hIn + Math.PI, zb, Q.x, Q.y, Q.h, Q.z, 'dout');
+  // 나오는 차가 기다리는 자리 — 앞 범퍼가 차로 가장자리에 닿기 전. ★ 길 끝(차로 가운데)에서 기다리면 지나가는 차와 겹친다
+  B.sWait = 0;
+  { const o = {}, off = L.cl.LW / 2 + 0.7; for (let s = 0; s < B.dout.len; s += 0.25) { B.dout.at(s, o); if (Math.abs((o.x - Q.x) * Math.sin(Q.h) - (o.y - Q.y) * Math.cos(Q.h)) < off) break; B.sWait = s; } }
   B.lane = lane; B.link = L; B.sIn = sIn; B.sOut = sOut; B.door = door; B.acc = acc;
 }
 /** 직사각형 건물 테두리에서 (px, py) 에 가장 가까운 점과 그 면의 안쪽 방향 */

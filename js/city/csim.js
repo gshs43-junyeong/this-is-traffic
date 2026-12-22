@@ -170,8 +170,8 @@ class CitySim {
     for (const q of t.r) v.ff += q.ff;
     if (t.o.bld) {                                  // 건물 문 → 진출로
       const B = t.o.bld, p = B.dout;
-      if (p.cars.length && p.cars[p.cars.length - 1].s < v.len + 4) return false;
-      v.edge = p; v.s = 0; v.v = 0; p.cars.push(v);
+      if (p.cars.length && p.cars[0].s < v.len + 4) return false;
+      v.edge = p; v.s = 0; v.v = 0; p.cars.unshift(v);
       B.queue--; B.occ--; B.nOut++; this.st.bOut++;
     } else {
       const want = this.wantLanes(v, L).filter((ln) => ln.t0 <= 0.01);
@@ -225,7 +225,16 @@ class CitySim {
     this.time += dt;
     while (this.time >= this.tTrip) { this.newTrip(); this.tTrip += this.nextExp(this.cfg.demand); }
     this.launch();
-    for (const ln of this.net.lanes) if (ln.req.length) ln.req.length = 0;
+    for (const ln of this.net.lanes) { if (ln.req.length) ln.req.length = 0; if (ln.drv && ln.drv.length) ln.drv.length = 0; }
+    /* 건물로 꺾는 차의 꼬리 · 끼어드는 차 — 길가 차로의 차에게 앞차로 보인다 { s: 뒤끝 자리, c, wait }
+       ★ 차로 목록에서 빠지는 순간 안 보이게 두면 뒤차가 꼬리를 뚫고 지나갔다 */
+    for (const v of this.cars) {
+      const e = v.edge; if (e.kind !== 'din' && e.kind !== 'dout') continue;
+      const B = e.bld, q = B.lane.drv || (B.lane.drv = []);
+      if (e.kind === 'din') { if (v.s < v.len + 1) q.push({ s: B.sIn + v.s - v.len, c: v }); }
+      else if (v.go) q.push({ s: B.sOut - v.len - 0.5, c: v });
+      else if (v.stopT > 6 && e.cars[e.cars.length - 1] === v) q.push({ s: B.sOut - v.len - 5, c: v, wait: true, at: B.sOut });
+    }
     for (const v of this.cars) this.decide(v);
     this.unjam();
     // 간선마다 차의 순번 — accel 이 indexOf 로 찾으면 차가 많은 대도시에서 차로마다 n² 이었다
@@ -275,7 +284,11 @@ class CitySim {
     if (!target) return;
     const s2 = target.sAtC(c);
     const { lead, fol } = this.around(target, s2);
-    const gL = lead ? lead.s - lead.len - s2 : 1e9, gF = fol ? s2 - v.len - fol.s : 1e9;
+    let gL = lead ? lead.s - lead.len - s2 : 1e9, gF = fol ? s2 - v.len - fol.s : 1e9;
+    // 구간 시작 — 꼬리가 아직 교차로 안이면 안 바꾼다. 옆 차로로 막 들어올 차(연결로 위)도 뒷차로 본다
+    if (s2 < v.len + 1) return;
+    if (!fol && s2 < 40) for (const k of target.inConns || []) { const c = k.cars[k.cars.length - 1]; if (c && k.len - c.s + s2 - v.len < 2.5 + c.v * 0.9) return; }
+    for (const q of target.drv || []) if (!q.wait && q.s < s2 + 2 + v.v && q.s + q.c.len > s2 - v.len - 1) return;
     const need = must && dEnd < 40 ? 0.6 : 1;
     if (gL < (2 + v.v * 0.5) * need || gF < (2.5 + (fol ? fol.v * 0.9 : 0)) * need) return;
     this.remove(e, v); v.edge = target; v.s = s2; this.insertSorted(target, v);
@@ -359,6 +372,18 @@ class CitySim {
       }
     }
     if (lead) lim(gap, v.v - lead.v);
+    // 같은 차로에서 다른 쪽으로 갈라진 앞차 — 꼬리가 아직 갈림목에 있는 동안
+    const src = e.kind === 'lane' ? (dist < 40 ? e : null) : e.kind === 'conn' && v.s < 14 ? e.from : null;
+    if (src && src.outTo) for (const cs of src.outTo.values()) for (const k of cs) {
+      if (k === e || (e.kind === 'lane' && k === v.conn)) continue;
+      for (const c of k.cars) { const back = c.s - c.len; if (back < 4 && (e.kind === 'lane' || c.s > v.s)) lim(Math.max(0.1, e.kind === 'lane' ? dist + back : back - v.s), v.v - c.v); }
+    }
+    if (e.drv && e.drv.length) for (const q of e.drv) {
+      const g = q.s - v.s;
+      if (q.wait) {        // 오래 기다린 차에게 한 대씩 — 앞이 막혀 천천히 갈 때만 자리를 비워 준다
+        if (g > 0 && g < 12 && v.v < 4 && (!lead || (lead.s > q.at && lead.v < 3))) lim(Math.max(0.1, g), v.v);
+      } else if (g > -q.c.len && g < 90) lim(Math.max(0.1, g), v.v - q.c.v);
+    }
     // 굽은 길 — 앞 45 m 안의 곡률 속도까지 줄일 수 있게
     if (e.vk) {
       for (const d of [0, 12, 25, 45]) {
@@ -380,6 +405,7 @@ class CitySim {
       if (v.dest.bld && v.dest.bld.lane === e && last) {
         const ds = v.dest.bld.sIn - v.s;
         if (ds > -0.5) { const va = Math.sqrt(2 * 1.8 * Math.max(0, ds)) + 3.5; if (va < vDes) vDes = va; lim(1e4, 0); }
+        if (lead && ds < 15 && gap - ds < 4) lim(Math.max(0.1, ds + 0.5), v.v);      // 앞차 꼬리가 꺾을 자리를 막고 있다
       }
       const N = L.to;
       if (N.ctl !== 'gate') {
@@ -414,7 +440,8 @@ class CitySim {
       }
     } else if (e.kind === 'dout') {
       // 길가 차로로 끼어들 틈이 날 때까지 진출로 끝에서 기다린다
-      if (dist < 12 && !this.joinOK(v)) lim(Math.max(0.05, dist - 0.3), v.v);
+      const w = e.bld.sWait - v.s;
+      if (!v.go) { if (w < 4 && this.joinOK(v)) v.go = true; else if (w < 14) lim(Math.max(0.05, w + v.s0 - 0.3), v.v); }
     }
     if (acc === Infinity) acc = idmAccel(v.v, vDes, 1e4, 0, v.a, v.T, v.s0, v.sqrtAB);
     return clamp(acc, -8, v.a);
@@ -422,8 +449,11 @@ class CitySim {
   joinOK(v) {
     const B = v.edge.bld, ln = B.lane, s = B.sOut;
     const { lead, fol } = this.around(ln, s);
-    if (lead && lead.s - lead.len - s < 7) return false;
-    if (fol && s - v.len - fol.s < 5 + fol.v * 1.7) return false;
+    // 기다리는 자리에서 차로까지 가는 데 2 초 남짓 — 그 사이 다가올 몫까지 본다
+    if (lead && lead.s - lead.len - s < 5) return false;
+    if (fol && s - v.len - fol.s < 4 + fol.v * 3.2) return false;
+    for (const q of ln.drv || []) if (q.c !== v && !q.wait && q.s < s + 5 && q.s + q.c.len > s - v.len - 4) return false;
+    for (const k of s < 40 ? ln.inConns || [] : []) { const c = k.cars[k.cars.length - 1]; if (c && k.len - c.s + s - v.len < 4 + c.v * 3.2) return false; }
     return true;
   }
 
@@ -433,7 +463,7 @@ class CitySim {
     if (e.kind === 'lane' && v.dest.bld && v.dest.bld.link === e.link && (v.ri === v.route.length - 1 || v.route[v.ri] !== e.link)) {
       const B = v.dest.bld;
       if (e === B.lane && v.s >= B.sIn - 0.3) {
-        this.remove(e, v); v.edge = B.din; v.s = 0; v.v = Math.min(v.v, 5); B.din.cars.push(v);
+        this.remove(e, v); v.edge = B.din; v.s = 0; v.v = Math.min(v.v, 5); B.din.cars.unshift(v);
         return false;
       }
       if (e.cAt(v.s) > B.lane.cAt(B.sIn) + 3 && !v.looped) {     // 지나쳤다 — 한 바퀴 돌아 다시 온다
@@ -446,7 +476,7 @@ class CitySim {
       if (cur.kind === 'lane') {
         if (cur.link.to.gate) return true;
         if (!v.conn) { v.s = cur.len; v.v = 0; return false; }
-        this.remove(cur, v); v.s -= cur.len; v.edge = v.conn; v.conn.cars.push(v);
+        this.remove(cur, v); v.s -= cur.len; v.edge = v.conn; v.conn.cars.unshift(v);
         const N = cur.link.to;
         if (N.ctl === 'signal' || N.ctl === 'stop') { N.dSum += v.dAp; N.dN++; }
         v.dAp = 0; v.go = false; v.halted = false; v.yDec = null;
@@ -465,10 +495,9 @@ class CitySim {
       } else if (cur.kind === 'din') {
         return true;
       } else if (cur.kind === 'dout') {
-        if (!this.joinOK(v)) { v.s = cur.len; v.v = Math.min(v.v, 0.5); return false; }
         const B = cur.bld;
         this.remove(cur, v); v.edge = B.lane; v.s = B.sOut + (v.s - cur.len); this.insertSorted(B.lane, v);
-        v.tLink = this.time; v.ri = 0;
+        v.tLink = this.time; v.ri = 0; v.go = false;
         this.pickConn(v);
         return false;
       }
