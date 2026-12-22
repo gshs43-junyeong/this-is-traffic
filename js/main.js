@@ -19,6 +19,7 @@ const CFG_DEFAULT = {
   jamMemory: 0.25,     // 정체 기억 세기 — 정체를 겪은 뒤 차두시간 증가율 (용량 저하)
   initJam: 0,          // 시작할 때 전방에 깔아 두는 유령정체 길이 m (0 = 없음)   // 유령정체 프리셋에서 구조물 접근부 초기 교란을 강제
   laneRule: true,      // 지정차로제
+  detail: 'auto',      // 그림 품질 — auto | 2 높음 | 1 보통 | 0 가벼움
   weather: 'dry',      // dry | rain
   peak: false,         // 첨두 수요 프로파일
   timeOfDay: 'day',    // day | dusk | night
@@ -62,6 +63,7 @@ const App = {
     }
     this.mapCv = document.getElementById('mapCv');
     if (/[?&]fx=1/.test(location.search)) this.cfg.gfx = true;
+    { const q = /[?&]gfx=([012])/.exec(location.search); if (q) this.cfg.detail = q[1]; }
     Render.skyCanvas = this.skyCv;
     Render.enhance = !!(this.cfg.gfx && Render.gl);
     UI.init(this);
@@ -100,7 +102,7 @@ const App = {
     this.adaptT = 0;
     const q = Render.quality, res = this.res || 1;
     if (this.fMs > 25) {
-      if (this.fMs > 32 && Render.gpuFog && !HwyTerra.lite) { HwyTerra.setLite(true); this.fMs = 20; }      // 땅 셰이더를 간이로 — 한 번 내리면 되돌리지 않는다 (오락가락 방지)
+      if (this.fMs > 30 && Render.gpuFog && HwyTerra.tier > 0 && this.cfg.detail === 'auto') { HwyTerra.setTier(HwyTerra.tier - 1); this.fMs = 20; }      // 땅 셰이더를 간이로 — 한 번 내리면 되돌리지 않는다 (오락가락 방지)
       else if (q > 0.62) Render.quality = Math.max(0.6, q - 0.1);
       else if (res > 0.62) { this.res = Math.max(0.6, res - 0.15); this.resize(); }
     } else if (this.fMs < 14) {
@@ -182,6 +184,7 @@ const App = {
   markDirty() { this.dirty = true; const b = document.getElementById('btnRegen'); if (b) b.classList.add('warn'); },
   /** 재생성 없이 즉시 반영되는 설정 */
   applyLive(key) {
+    if (key === 'detail' && this.cfg.detail !== 'auto') HwyTerra.setTier(+this.cfg.detail);
     if (key === 'weather') { this.corrA.rebuildCaps(); if (this.corrB) this.corrB.rebuildCaps(); }
     if (key === 'lanes' || key === 'twoWay') this.rebuildTraffic();
     if (key === 'timeOfDay' || key === 'view') { /* 렌더러가 매 프레임 읽는다 */ }

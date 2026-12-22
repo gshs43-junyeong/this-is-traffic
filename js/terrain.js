@@ -154,7 +154,8 @@ const HW_GLSL = {
 };
 
 const HwyTerra = {
-  lite: false,         // 간이 등급 — 표본 수 · 나무 거리를 줄인다 (setLite)
+tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(색 · 빛 · 안개를 꼭짓점에서) — setTier
+  get lite() { return this.tier < 2; }, get eco() { return this.tier < 1; },
   budget: 5,           // 한 장에 새 조각을 굽는 시간(ms) — 조각 하나에 3 ~ 5 ms
   /* ---------- 준비 ---------- */
   attach(road, corrA, corrB) {
@@ -163,7 +164,7 @@ const HwyTerra = {
     this.clear();
     this.rd = road; this.hg = road.hg;
     // 노선이 지나는 큰 칸 — 조각이 길에 닿는지 빨리 본다
-    this.near = new Set();
+    this.near = new Set(); this.tc = null;
     for (let i = 0; i < road.n; i += 16) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) this.near.add(Math.floor(road.X[i] / 64 + a * 0.75) + ',' + Math.floor(road.Y[i] / 64 + b * 0.75));
     const ax = road.auxPts || []; for (let i = 0; i < ax.length; i += 2) this.near.add(Math.floor(ax[i] / 64) + ',' + Math.floor(ax[i + 1] / 64));
     this.first = true;
@@ -176,18 +177,18 @@ const HwyTerra = {
     this.ch = new Map(); this.vg = [];
   },
   drop(c) { const gl = Render.gl; if (c.b) gl.deleteBuffer(c.b); if (c.tb) gl.deleteBuffer(c.tb); if (c.wb) gl.deleteBuffer(c.wb); },
-  /** 간이 등급 켜고 끄기 — 느린 GPU · 소프트웨어 그리기 (main.js adapt) */
-  setLite(on) {
-    if (this.lite === on || !Render.gl) return;
-    this.lite = on; this.ok = undefined; Render.pHwy = null;
+  /** 그리기 등급 바꾸기 — 셰이더만 새로 만든다 (main.js adapt · 설정) */
+  setTier(t) {
+    if (this.tier === t || !Render.gl) return;
+    if (this.rd && (t < 1) !== (this.tier < 1)) { this.clear(); this.vgTodo = true; this.first = true; }       // 가벼움은 정점 칸에 색을 담는다 — 다시 굽는다
+    this.tier = t; this.ok = undefined; Render.pHwy = null;
   },
   /** 간이 등급의 꼭짓점 셰이더 — 카메라 좌표 at 의 안개를 varying 으로 넘긴다 */
-  fogVS(v, at) { return v.includes('vec4(p,0.9999') ? v : HW_GLSL.head + '#define LITE\n' + v.replace('void main(){', HW_GLSL.sky + 'varying vec4 fgV;void main(){').replace(/\}$/, 'fgV=fogv(' + at + ');}'); },
+  fogVS(v, at) { return v.includes('vec4(p,1.0,1.0)') ? v : HW_GLSL.head + '#define LITE\n' + v.replace('void main(){', HW_GLSL.sky + 'varying vec4 fgV;void main(){').replace(/\}$/, 'fgV=fogv(' + at + ');}'); },
   initGL() {
     if (this.ok !== undefined) return this.ok;
-    if (this.sw === undefined) {      // GPU 없이 도는 브라우저는 처음부터 간이로
-      this.sw = false; try { const x = Render.gl.getExtension('WEBGL_debug_renderer_info'), r = x ? String(Render.gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) : ''; this.sw = /swiftshader|llvmpipe|software|basic render/i.test(r); } catch (e) { /* 모르면 보통 */ }
-      if (this.sw && !/[?&]lite=0/.test(location.search)) this.lite = true;
+    if (this.sw === undefined) {      // GPU 없이 도는 브라우저는 처음부터 가볍게 (주소에 ?gfx=0 ~ 2 로 정할 수 있다)
+      this.sw = !!Render.sw; const q = /[?&]gfx=([012])/.exec(location.search); this.tier = q ? +q[1] : this.sw ? 0 : this.tier;
     }
     const gl = Render.gl, df = this.lite ? '#define LITE\n#define LITEF\n' : '', P = (v, f) => Render._prog(this.lite ? this.fogVS(v, 'c') : v, df + f);
     try {
@@ -221,24 +222,59 @@ const HwyTerra = {
         'float wa=smoothstep(0.35,0.65,k.y);if(wa>0.0){vec2 r1=texture2D(N,w.xy/14.0+vec2(tm*0.011,tm*0.007)).xy+texture2D(N,w.xy/5.1-vec2(tm*0.017,tm*0.009)).zw-1.0;vec3 v=c/D;float cs=clamp(-dot(v,cUp),0.0,1.0);float fr=0.05+0.80*pow(1.0-cs,4.0);vec3 rf=v+cUp*(2.0*cs);rf=normalize(rf+vec3(r1.x,r1.y*0.4,r1.y)*0.10);' +
         'vec3 wc=mix(vec3(0.06,0.15,0.17)*(ambC+sunC*0.5),skyCol(rf),fr)+sunC*pow(max(dot(rf,cSun),0.0),180.0)*1.6;col=mix(col,wc,wa);}' +
         'gl_FragColor=vec4(fogged(lit2(col,c),c),1.0);}';
+      if (this.eco) return this.initEco(gl);
       this.pG = P(VS, FS);
       this.pT = P(VS, HW_GLSL.head + 'varying vec3 c;varying vec3 n;varying vec3 w;varying vec4 k;varying vec2 q;uniform sampler2D N;uniform vec3 sun;uniform vec3 sunC;uniform vec3 ambC;uniform vec3 eye;uniform vec4 cs;' + HW_GLSL.sky + HW_GLSL.cloud +
         // ★ 무늬 배율에 거리를 넣지 말 것 — 좌표가 수만이라 조금만 달라져도 줄무늬로 번진다
         // 갓 가장자리는 잎 덩이처럼 뜯어낸다 — 몇 면 안 되는 도형인데 윤곽이 둥글고 거칠어 보인다
         'void main(){vec3 nn=normalize(n);float dc=length(c);if(dc<9.0||dc<13.0&&fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*4375.5)>(dc-9.0)/4.0)discard;vec3 tw=abs(nn);tw=pow(tw,vec3(4.0));tw/=tw.x+tw.y+tw.z;\n#ifdef LITE\nvec4 a=texture2D(N,(tw.z>0.5?w.xy:tw.x>tw.y?w.yz:w.xz)/9.0);\n#else\nvec4 a=mix(texture2D(N,w.xy/5.3)*tw.z+texture2D(N,w.yz/5.3)*tw.x+texture2D(N,w.xz/5.3)*tw.y,texture2D(N,w.xy/23.0)*tw.z+texture2D(N,w.yz/23.0)*tw.x+texture2D(N,w.xz/23.0)*tw.y,0.35+0.5*smoothstep(60.0,300.0,dc));\n#endif\na=clamp((a-0.5)*1.5+0.5,0.0,1.0);nn=normalize(nn+(vec3(a.z,a.w,a.x)-0.5)*0.9);if(k.a>0.02){float ed=-dot(nn,normalize(w-eye)),ne=clamp(1.0-length(c)/420.0,0.0,1.0);if(ed<0.10+(a.y-0.5)*(0.55+0.5*ne))discard;}float df=max(dot(nn,sun)*0.8+0.2,0.0);vec3 col=k.rgb*(0.74+0.52*a.x)*(ambC*(0.40+0.60*(0.5+0.5*nn.z))*(0.55+0.45*k.a)+sunC*cloudS(w.xy)*df*(0.45+0.55*k.a));gl_FragColor=vec4(fogged(lit2(col,c),c),1.0);}');
       // 하늘 — 화면 전체 한 장. 구름은 잡음 그림 두 겹을 하늘 판에 펴고, 해 쪽으로 어긋난 표본으로 밝은 가장자리를 낸다
-      this.pS = Render._prog('attribute vec2 p;varying vec2 u;void main(){u=p;gl_Position=vec4(p,0.9999,1.0);}', (this.lite ? '#define LITE\n' : '') + HW_GLSL.head + 'varying vec2 u;uniform vec2 iF;uniform vec3 rX;uniform vec3 rY;uniform vec3 rZ;uniform sampler2D N;uniform vec4 cl;uniform vec3 clC;uniform vec3 clD;uniform vec3 sunW;uniform float star;uniform vec2 cp;' + HW_GLSL.sky +
+      this.pS = Render._prog('attribute vec2 p;varying vec2 u;void main(){u=p;gl_Position=vec4(p,1.0,1.0);}', (this.lite ? '#define LITE\n' : '') + HW_GLSL.head + 'varying vec2 u;uniform vec2 iF;uniform vec3 rX;uniform vec3 rY;uniform vec3 rZ;uniform sampler2D N;uniform vec4 cl;uniform vec3 clC;uniform vec3 clD;uniform vec3 sunW;uniform float star;uniform vec2 cp;' + HW_GLSL.sky +
         'float cov(vec2 p){return texture2D(N,p).x*0.55+texture2D(N,p*2.7+0.3).y*0.28+texture2D(N,p*7.1+0.1).z*0.17;}' +
         'void main(){vec3 v=normalize(vec3(u*iF,1.0));vec3 col=skyCol(v);vec3 W=rX*v.x+rY*v.y+rZ*v.z;float s=max(dot(v,cSun),0.0);col+=cl.w*(smoothstep(0.99965,0.99985,s)*vec3(1.0,0.95,0.82)+pow(s,900.0)*0.6);' +
         'if(star>0.0&&W.z>0.0){vec2 g=vec2(atan(W.y,W.x)*90.0,asin(W.z)*90.0);vec2 ig=floor(g),fg=fract(g)-0.5;float h=fract(sin(dot(ig,vec2(12.9898,78.233)))*43758.5453);if(h>0.975)col+=star*(0.25+(h-0.975)*50.0)*smoothstep(0.20,0.0,length(fg))*sqrt(W.z);}' +
         'if(W.z>0.012){vec2 p=W.xy/(W.z+0.10)*0.085+cp+cl.xy;float a=cov(p),b=cov(p+sunW.xy*0.012);float m=smoothstep(cl.z,cl.z+0.17,a);float li=clamp(0.62+(a-b)*4.5,0.0,1.0);vec3 cc=mix(clD,clC,li)+sGlow*pow(s,8.0)*0.5;float fa=smoothstep(0.012,0.14,W.z);col=mix(col,cc,m*fa*0.88);}' +
         'gl_FragColor=vec4(col,1.0);}');
-      this.noise = this.noiseTex(gl);
-      this.ib = this.indexBuf(gl, 32);
-      this.sq = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sq); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      this.common(gl);
       this.ok = true;
     } catch (e) { console.warn('지형 셰이더 실패 — 예전 띠 지형으로 그린다', e); this.ok = false; }
     return this.ok;
+  },
+  /** 가벼움 등급 — 땅 · 나무의 색 · 빛 · 안개를 꼭짓점에서 끝내고, 픽셀에서는 얼룩 한 번만 읽는다 */
+  initEco(gl) {
+    const H = HW_GLSL, head = H.head + '#define LITE\n', P = (v, f) => Render._prog(v, f);
+    const vs = (body) => head + 'attribute vec3 p;attribute vec4 nr;attribute vec4 m;attribute vec2 b;uniform vec3 o;uniform vec3 oW;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec3 sun;uniform vec3 sunC;uniform vec3 ambC;uniform float wz;varying vec3 v;' + H.sky +
+      'void main(){vec3 r=p+o;vec3 c=vec3(dot(r,cR),dot(r,cU),dot(r,cF));vec3 w=p+oW;vec3 n=normalize(nr.xyz);vec3 col;' + body + 'v=fogged(lit2(col,c),c);gl_Position=vec4(c.x*f.x,c.y*f.y,d.x*c.z+d.y,c.z);}';
+    const water = 'vec3 u=c/max(length(c),0.1);float cs=clamp(-dot(u,cUp),0.0,1.0);col=mix(vec3(0.06,0.15,0.17)*(ambC+sunC*0.5),skyCol(u+cUp*2.0*cs),0.05+0.8*pow(1.0-cs,4.0));';
+    this.pW = P(vs(water), head + 'varying vec3 v;void main(){gl_FragColor=vec4(v,1.0);}');
+    // 땅 — 색 · 빛은 구울 때 칠해 두었다(m.rgb · ecoCol). 꼭짓점에서는 자리와 안개(지평선 한 빛깔)만
+    const gv = head + 'attribute vec3 p;attribute vec4 m;attribute vec2 b;uniform vec3 o;uniform vec3 oW;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec3 sBot;uniform vec3 fogP;varying vec4 v;varying vec2 q;varying vec2 t;' +
+      'void main(){vec3 r=p+o;vec3 c=vec3(dot(r,cR),dot(r,cU),dot(r,cF));float D=length(c),g=(1.0-exp(-D*fogP.x))*fogP.z;t=(p.xy+oW.xy)/41.0;q=b*8.0;v=vec4(mix(mix(m.rgb,vec3(0.27),m.a*step(900.0,D)),sBot,g),g);gl_Position=vec4(c.x*f.x,c.y*f.y,d.x*c.z+d.y,c.z);}';
+    const fs = (cut) => head + 'varying vec4 v;varying vec2 q;varying vec2 t;uniform sampler2D N;void main(){' + (cut ? 'if(dot(q,q)<1.0)discard;' : '') + 'gl_FragColor=' + (this.sw ? 'vec4(v.rgb,1.0)' : 'vec4(v.rgb*(1.0+(texture2D(N,t).x-0.5)*0.40*(1.0-v.a)),1.0)') + ';}';
+    this.pG = P(gv, fs(false)); this.pGc = P(gv, fs(true));
+    this.pT = P(vs('col=m.rgb*(ambC*(0.62+0.30*n.z)*(0.55+0.45*m.a)+sunC*max(dot(n,sun)*0.8+0.2,0.0)*(0.45+0.55*m.a));'), head + 'varying vec3 v;void main(){gl_FragColor=vec4(v,1.0);}');
+    // 하늘 — 화면을 24 × 16 칸으로 나눠 빛깔은 꼭짓점에서, 구름만 픽셀에서 한 번 읽는다
+    this.pS = P(head + 'attribute vec2 p;uniform vec2 iF;uniform vec3 rX;uniform vec3 rY;uniform vec3 rZ;uniform vec4 cl;uniform vec2 cp;varying vec4 v;varying vec2 u;' + H.sky +
+      'void main(){vec3 e=normalize(vec3(p*iF,1.0));vec3 W=rX*e.x+rY*e.y+rZ*e.z;float h=max(W.z,0.015);u=W.xy/(h+0.10)*0.12+cp+cl.xy;v=vec4(skyCol(e),smoothstep(0.03,0.16,W.z)*0.8);gl_Position=vec4(p,1.0,1.0);}',
+      head + 'varying vec4 v;varying vec2 u;uniform sampler2D N;uniform vec4 cl;uniform vec3 clC;void main(){gl_FragColor=vec4(mix(v.rgb,clC,clamp((texture2D(N,u).x-cl.z-0.02)*4.5,0.0,1.0)*v.a),1.0);}');
+    this.common(gl); return this.ok = true;
+  },
+  /** 등급이 바뀌어도 그대로 쓰는 것 */
+  common(gl) {
+    if (this.ibF) return;
+    this.noise = this.noiseTex(gl);
+    this.sq = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sq); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const G = []; for (let j = 0; j < 16; j++) for (let i = 0; i < 24; i++) for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) G.push((i + a) / 12 - 1, (j + b) / 8 - 1);
+    this.sg = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.sg); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(G), gl.STATIC_DRAW);
+    this.ibF = this.indexBuf(gl, 32); this.ibE = this.indexBuf(gl, 16);
+  },
+  /** 가벼움 등급의 땅 색 0 ~ 255 — 셰이더가 하던 셈을 구울 때 한 번 (빛 값 E 가 바뀌면 다시 굽는다) */
+  ecoCol(x, y, z, nx, ny, nz, cut, fo) {
+    const E = this.E, sm = (a, b, v) => smoothstep((v - a) / (b - a)), C = this._ec || (this._ec = [0, 0, 0]);
+    const e = 0.5 + 0.25 * (Math.sin(x * 0.011 + Math.sin(y * 0.007) * 2) + Math.sin(y * 0.013 + x * 0.004)), f = sm(0.25, 0.62, fo), rk = sm(0.20, 0.34, 1 - nz) * lerp(0.45, 1, cut), sh = 0.8 * sm(3.2, 0.6, z - this.rd.waterZ), mo = this.sw ? 0.86 + 0.28 * ihash(Math.round(x / 8) * 7919 + Math.round(y / 8) * 104729) : 1;
+    const G0 = [0.32, 0.39, 0.18], G1 = [0.45, 0.47, 0.26], FO = [0.17, 0.27, 0.11], RO = [0.48, 0.44, 0.38], VE = [0.39, 0.41, 0.25], SH = [0.36, 0.33, 0.26], df = Math.max(0, nx * E.W[0] + ny * E.W[1] + nz * E.W[2]);
+    for (let k = 0; k < 3; k++) { let c = lerp(lerp(G0[k], G1[k], e), FO[k], f); c = lerp(c, RO[k], rk); c = lerp(c, VE[k], cut * (1 - rk) * 0.6); c = lerp(c, SH[k], sh); C[k] = clamp(c * mo * (E.amb[k] * (0.72 + 0.28 * nz) + E.sun[k] * df), 0, 1) * 255; }
+    return C;
   },
   /** 이음매 없는 잡음 그림 256² × 네 갈래 */
   noiseTex(gl) {
@@ -270,10 +306,10 @@ const HwyTerra = {
       if ((i + j) & 1) I.push(a, b, c, b, d, c); else I.push(a, b, d, a, d, c);
     }
     const rim = []; for (let i = 0; i < N; i++) rim.push(at(i, 0)); for (let j = 0; j < N; j++) rim.push(at(N, j)); for (let i = N; i > 0; i--) rim.push(at(i, N)); for (let j = N; j > 0; j--) rim.push(at(0, j));
-    const R = V * V; this.rim = rim;
+    const R = V * V;
     for (let k = 0; k < rim.length; k++) { const q = (k + 1) % rim.length; I.push(rim[k], rim[q], R + k, rim[q], R + q, R + k); }
     const b = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, b); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW);
-    this.nI = I.length; return b;
+    return { b, n: I.length, rim };
   },
 
   /* ---------- 굽기 ---------- */
@@ -285,11 +321,16 @@ const HwyTerra = {
     P.u[o + 16] = a; P.u[o + 17] = b; P.u[o + 18] = c; P.u[o + 19] = d;
     P.s[o / 2 + 10] = clamp(qx, -1, 1) * 32767; P.s[o / 2 + 11] = clamp(qy, -1, 1) * 32767;
   },
-  touches(x0, y0, S) { for (let x = Math.floor(x0 / 64); x <= Math.floor((x0 + S) / 64); x++) for (let y = Math.floor(y0 / 64); y <= Math.floor((y0 + S) / 64); y++) if (this.near.has(x + ',' + y)) return true; return false; },
+  /** 조각이 길에 닿나 — 매 장 묻는 것이라 답을 기억해 둔다 (문자열 열쇠를 매번 만들면 그것만으로 한 장에 2 ms 가 넘었다) */
+  touches(x0, y0, S) {
+    const k = ((x0 / 128 + 32768) * 65536 + (y0 / 128 + 32768)) * 32 + S / 128, m = this.tc || (this.tc = new Map()); let v = m.get(k);
+    if (v === undefined) m.set(k, v = this.touch1(x0, y0, S)); return v;
+  },
+  touch1(x0, y0, S) { for (let x = Math.floor(x0 / 64); x <= Math.floor((x0 + S) / 64); x++) for (let y = Math.floor(y0 / 64); y <= Math.floor((y0 + S) / 64); y++) if (this.near.has(x + ',' + y)) return true; return false; },
   bake(x0, y0, S, corr) {
-    const gl = Render.gl, hg = this.hg, rd = this.rd, N = 32, V = N + 1, h = S / N, W = N + 3, Z = new Float64Array(W * W), T = new Float32Array(V * V);
+    const gl = Render.gl, hg = this.hg, rd = this.rd, N = this.eco ? 16 : 32, V = N + 1, h = S / N, W = N + 3, Z = new Float64Array(W * W), T = new Float32Array(V * V);
     const berm = Math.max(3, h * 0.95);
-    let lo = 1e9, hi = -1e9;
+    const eco = this.eco; let lo = 1e9, hi = -1e9, bore = false;
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
       const z = hg.zr(x0 + (i - 1) * h, y0 + (j - 1) * h, berm);
       Z[j * W + i] = z; if (z < lo) lo = z; if (z > hi) hi = z;
@@ -306,19 +347,21 @@ const HwyTerra = {
       // 굴 타원 좌표 — 갱구 둘레만 (그 밖은 멀리 던져 둔다)
       // ★ 기본값은 (0, −1) — 받침(qy < 0)과 이으면 원점을 지나지 않는다. (1, 1) 이면 보간 중간이 굴 안으로 들어가 땅에 가로 틈이 났다
       let qx = 0, qy = -1;
-      if (nearR && hg.dT[q.i] > -40) { const m = hg.med[q.i], E = hg.edge[q.k][q.i], G = Scene.boreGeom(m - 1.1, E + 1.1); qx = (au - G.c) / (G.A + 0.45) / 8; qy = (z - hg.deckZ(q) - G.zc) / (G.B + 0.45) / 8;
+      if (nearR && hg.dT[q.i] > -40) { const m = hg.med[q.i], E = hg.edge[q.k][q.i], G = Scene.boreGeom(m - 1.1, E + 1.1); qx = (au - G.c) / (G.A + 0.45) / 8; qy = (z - hg.deckZ(q) - G.zc) / (G.B + 0.45) / 8; bore = true;
         // 갱문 앞 받침은 도려내지 않는다 — 길 옆 땅에 구멍이 났다. 타원 바로 아래로 내려 두면 갱구 벽부터 뚫린다
         if (hg.dT[q.i] <= 0.5 && Math.hypot(qx, qy) < 0.131) qy = -Math.sqrt(Math.max(0, 0.0172 - qx * qx)); }
-      this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, cut * 255, 0, fo * 255, rdw * 255, qx, qy);
+      if (eco) { const C = this.ecoCol(x, y, z, nx / l, ny / l, 1 / l, cut, fo); this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, C[0], C[1], C[2], rdw * 255, qx, qy); }
+      else this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, cut * 255, 0, fo * 255, rdw * 255, qx, qy);
     }
     // 치맛단
     const drop = h * 1.2 + 1;
     const dq = drop / (RoadStd.tunnelH - RoadStd.tunnelCz + 0.45) / 8 * 32767;      // ★ 굴 좌표도 같이 내린다 — 안 내리면 치맛단이 굴 안에 풀색 장막으로 걸린다
-    for (const r of this.rim) { const o = r * 24, k = P.n++; P.u.copyWithin(k * 24, o, o + 24); P.f[k * 6 + 2] -= drop; P.s[k * 12 + 11] = Math.max(-32767, P.s[k * 12 + 11] - dq); }
+    for (const r of (this.eco ? this.ibE : this.ibF).rim) { const o = r * 24, k = P.n++; P.u.copyWithin(k * 24, o, o + 24); P.f[k * 6 + 2] -= drop; P.s[k * 12 + 11] = Math.max(-32767, P.s[k * 12 + 11] - dq); }
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, P.ab, gl.STATIC_DRAW);
-    const c = { b, x0, y0, oz, S, lo, hi, used: 0 };
+    const c = { b, x0, y0, oz, S, lo, hi, used: 0, bore, near: corr };
     if (lo < rd.waterZ) {
-      const Q = this.packer(6), z = rd.waterZ - oz; for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) this.put(Q, i * S, j * S, z, 0, 0, 1, 0, 255, 0, 0, 1, 1);
+      const g = S > 256 ? 8 : 2, e = S / g, Q = this.packer(6 * g * g), z = rd.waterZ - oz; c.wn = 6 * g * g;      // 꼭짓점 안개가 뭉개지지 않게 나눈다
+      for (let a = 0; a < g; a++) for (let b = 0; b < g; b++) for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) this.put(Q, (a + i) * e, (b + j) * e, z, 0, 0, 1, 0, 255, 0, 0, 1, 1);
       c.wb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, c.wb); gl.bufferData(gl.ARRAY_BUFFER, Q.ab, gl.STATIC_DRAW);
     }
     if (S <= 256) this.trees(c, S);
@@ -326,7 +369,7 @@ const HwyTerra = {
   },
   /** 나무 — 숲 정도에 따라 바둑판 자리마다. 가까운 조각은 두 단 원뿔 · 둥근 갓, 먼 조각은 네모뿔 하나 */
   trees(c, S) {
-    const hg = this.hg, rd = this.rd, near = S === 128, st = near ? 7.5 : 12, V = [];
+    const hg = this.hg, rd = this.rd, near = S === 128 && !this.eco, st = near || S === 128 ? 7.5 : 12, V = [];
     const i0 = Math.ceil(c.x0 / st), i1 = Math.floor((c.x0 + S - 0.01) / st), j0 = Math.ceil(c.y0 / st), j1 = Math.floor((c.y0 + S - 0.01) / st);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const r = ihash(i * 7919 + j * 104729), r2 = ihash(i * 15731 - j * 789221), r3 = ihash(i * 3571 + j * 45413);
@@ -403,7 +446,8 @@ const HwyTerra = {
       for (const p of Q) {
         const [a, b, , d] = p; let nx = (b[1] - a[1]) * (d[2] - a[2]) - (b[2] - a[2]) * (d[1] - a[1]), ny = (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]), nz = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
         const l = (nz < 0 ? -1 : 1) * (Math.hypot(nx, ny, nz) || 1); nx /= l; ny /= l; nz /= l;
-        for (const w of [0, 1, 2, 0, 2, 3]) this.put(P, p[w][0], p[w][1], p[w][2], nx, ny, nz, 110, 0, 0, 0, 1, 1);
+        const eco = this.eco, C = eco && this.ecoCol(p[0][0] + ox, p[0][1] + oy, 1e4, nx, ny, nz, 0.43, 0);
+        for (const w of [0, 1, 2, 0, 2, 3]) eco ? this.put(P, p[w][0], p[w][1], p[w][2], nx, ny, nz, C[0], C[1], C[2], 0, 1, 1) : this.put(P, p[w][0], p[w][1], p[w][2], nx, ny, nz, 110, 0, 0, 0, 1, 1);
       }
       const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, P.ab, gl.STATIC_DRAW);
       this.vg.push({ b, n: P.n, x: ox, y: oy, oz });
@@ -426,7 +470,9 @@ const HwyTerra = {
     E.fog = sc.inTunnel ? [1 / 900, 1.2, 0.35] : rain ? [1 / 900, 1.15, 0.97] : sc.timeOfDay === 'night' ? [1 / 4200, 1.0, 0.96] : [1 / 4600, 1.12, 0.96];
     E.lamp = sc.timeOfDay === 'night' && !sc.spectate ? [2.6, 0.86, 55, 0] : [0, 0, 1, 0];
     E.wet = rain ? 1 : 0; E.time = sc.time || 0;
-    this.E = E; return E;
+    this.E = E;
+    const ek = sc.timeOfDay + sc.weather; if (this.eco && this.ek !== ek && this.rd) { this.clear(); this.vgTodo = true; this.first = true; } this.ek = ek;
+    return E;
   },
   uniEnv(P) {
     const gl = Render.gl, E = this.E, U = (k) => Render._uni(P, k), v3 = (k, v) => { const l = U(k); if (l) gl.uniform3f(l, v[0], v[1], v[2]); };
@@ -436,25 +482,14 @@ const HwyTerra = {
   },
   draw(gl, n, F) {
     const R = Render, W = gl.canvas.width, H = gl.canvas.height, E = this.E;
-    // 하늘
-    let P = this.pS; gl.useProgram(P);
-    const U = (k) => R._uni(P, k), off = (keep) => { for (let a = 0; a < 6; a++) if (!keep.includes(a)) gl.disableVertexAttribArray(a); };
+    const off = (keep) => { for (let a = 0; a < 6; a++) if (!keep.includes(a)) gl.disableVertexAttribArray(a); };
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.noise);
-    gl.uniform1i(U('N'), 0); this.uniEnv(P);
-    gl.uniform2f(U('iF'), W / 2 / R.focal, H / 2 / R.focal);
-    gl.uniform3f(U('rX'), R.rx, R.ry, R.rz); gl.uniform3f(U('rY'), R.ux, R.uy, R.uz); gl.uniform3f(U('rZ'), R.fx, R.fy, R.fz);
-    gl.uniform4f(U('cl'), E.time * 0.00035, E.time * 0.0002, E.cov, E.disc); gl.uniform3f(U('clC'), ...E.cC); gl.uniform3f(U('clD'), ...E.cD); gl.uniform3f(U('sunW'), ...E.W); gl.uniform1f(U('star'), E.star);
-    gl.uniform2f(U('cp'), (R.cx / 90000) % 1, (R.cy / 90000) % 1);
-    let lp = gl.getAttribLocation(P, 'p');
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.bindBuffer(gl.ARRAY_BUFFER, this.sq); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0); off([lp]);
-    gl.drawArrays(gl.TRIANGLES, 0, 3); gl.enable(gl.DEPTH_TEST);
-    if (this.skyOnly) return;
     // 조각 고르기
     if (this.vgTodo) this.bakeVerges();
     this.fr = (this.fr || 0) + 1; this.list = []; 
     const jump = Math.hypot(R.cx - (this.px || 0), R.cy - (this.py || 0)) > 250; this.px = R.cx; this.py = R.cy;       // 화면이 멀리 옮겨 갔으면 이번 장에서 넉넉히 굽는다
     this.t1 = performance.now() + (this.first ? 900 : jump ? 350 : this.budget); this.first = false;
-    const RS = 2048, cx = Math.floor(R.cx / RS), cy = Math.floor(R.cy / RS), rad = this.E.fog[0] > 1 / 1500 ? 2 : 4;
+    const RS = 2048, cx = Math.floor(R.cx / RS), cy = Math.floor(R.cy / RS), rad = this.E.fog[0] > 1 / 1500 ? 2 : this.eco ? 3 : 4;
     for (let i = cx - rad; i <= cx + rad; i++) for (let j = cy - rad; j <= cy + rad; j++) this.pick(i * RS, j * RS, RS);
     this.list.sort((a, b) => a.d - b.d);
     // 땅
@@ -471,11 +506,25 @@ const HwyTerra = {
         pt(0, 3, gl.FLOAT, false, 0); pt(1, 4, gl.BYTE, true, 12); pt(2, 4, gl.UNSIGNED_BYTE, true, 16); pt(3, 2, gl.SHORT, true, 20);
       });
     };
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ib);
-    bind(this.pG, this.list, (c, go) => { go(c.b, c.x0, c.y0, c.oz); gl.drawElements(gl.TRIANGLES, this.nI, gl.UNSIGNED_SHORT, 0); });
-    bind(this.pG, this.list.filter((c) => c.wb), (c, go) => { go(c.wb, c.x0, c.y0, c.oz); gl.drawArrays(gl.TRIANGLES, 0, 6); });
+    const eco = this.eco, ib = eco ? this.ibE : this.ibF, mesh = (c, go) => { go(c.b, c.x0, c.y0, c.oz); gl.drawElements(gl.TRIANGLES, ib.n, gl.UNSIGNED_SHORT, 0); };
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib.b);
+    if (eco) { bind(this.pG, this.list.filter((c) => !c.bore), mesh); bind(this.pGc, this.list.filter((c) => c.bore), mesh); }
+    else bind(this.pG, this.list, mesh);
+    bind(eco ? this.pW : this.pG, this.list.filter((c) => c.wb), (c, go) => { go(c.wb, c.x0, c.y0, c.oz); gl.drawArrays(gl.TRIANGLES, 0, c.wn); });
     bind(this.pG, this.vg.filter((v) => Math.hypot(v.x - R.cx, v.y - R.cy) < R.drawDist + 300), (v, go) => { go(v.b, v.x, v.y, v.oz); gl.drawArrays(gl.TRIANGLES, 0, v.n); });
-    bind(this.pT, this.list.filter((c) => c.tb && (!this.lite || c.d < 520)), (c, go) => { go(c.tb, c.x0, c.y0, c.oz); gl.drawArrays(gl.TRIANGLES, 0, c.tn); });
+    bind(this.pT, this.list.filter((c) => c.tb && (!this.lite || c.d < (this.sw ? 220 : eco ? 300 : 520))), (c, go) => { go(c.tb, c.x0, c.y0, c.oz); gl.drawArrays(gl.TRIANGLES, 0, c.tn); });
+    // 하늘
+    const P = this.pS; gl.useProgram(P);
+    const U = (k) => R._uni(P, k);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.noise);
+    gl.uniform1i(U('N'), 0); this.uniEnv(P);
+    gl.uniform2f(U('iF'), W / 2 / R.focal, H / 2 / R.focal);
+    gl.uniform3f(U('rX'), R.rx, R.ry, R.rz); gl.uniform3f(U('rY'), R.ux, R.uy, R.uz); gl.uniform3f(U('rZ'), R.fx, R.fy, R.fz);
+    gl.uniform4f(U('cl'), E.time * 0.00035, E.time * 0.0002, E.cov, E.disc); gl.uniform3f(U('clC'), ...E.cC); gl.uniform3f(U('clD'), ...E.cD); gl.uniform3f(U('sunW'), ...E.W); gl.uniform1f(U('star'), E.star);
+    gl.uniform2f(U('cp'), (R.cx / 90000) % 1, (R.cy / 90000) % 1);
+    const lp = gl.getAttribLocation(P, 'p');
+    gl.disable(gl.BLEND); gl.depthMask(false); gl.bindBuffer(gl.ARRAY_BUFFER, eco ? this.sg : this.sq); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0); off([lp]);
+    gl.drawArrays(gl.TRIANGLES, 0, eco ? 2304 : 3); gl.depthMask(true);
     off([]);
     if (this.ch.size > 1400) for (const [k, c] of this.ch) if (c.used < this.fr - 240) { this.drop(c); this.ch.delete(k); if (this.ch.size < 1100) break; }
   },
@@ -491,12 +540,16 @@ const HwyTerra = {
     const r = S * 0.72 + 160, dx = mx - R.cx, dy = my - R.cy, fz = dx * R.fx + dy * R.fy + (0 - 0) * R.fz, rx = dx * R.rx + dy * R.ry;
     if (d > 0 && Math.abs(R.fz) < 0.75 && (fz < -r || Math.abs(rx) > (Math.max(0, fz) + r) * (R.W / 2 / R.focal) + r)) return;
     if (S > 128) {
-      const T = this.touches(x0, y0, S), lim = T ? (S === 256 ? 1100 : S === 512 ? 2400 : S * 3.4) : S * (S === 512 ? 2.1 : 1.35) * (R.quality || 1);
+      const T = this.touches(x0, y0, S), lim = T ? (S === 256 ? (this.eco ? 420 : 1100) : S === 512 ? (this.eco ? 1300 : 2400) : S * (this.eco ? 2 : 3.4)) : S * (this.eco ? 0.8 : S === 512 ? 2.1 : 1.35) * (R.quality || 1);
       if (d < lim) {
         const h = S / 2, need = [[x0, y0], [x0 + h, y0], [x0, y0 + h], [x0 + h, y0 + h]];
         if (S > 512 || need.every(([a, b]) => this.get(a, b, h))) { for (const [a, b] of need) this.pick(a, b, h); return; }
       }
     }
-    const c = this.get(x0, y0, S, true); c.d = d; this.list.push(c);
+    const c = this.get(x0, y0, S, true); c.d = d;
+    // 구운 조각은 실제 높이까지 아는 공으로 한 번 더 거른다
+    const hz = (c.hi - c.lo) / 2 + (c.tb ? 7 : 0), rr = Math.hypot(S * 0.7072, hz), zz = (c.lo + c.hi) / 2 - R.cz, z = dx * R.fx + dy * R.fy + zz * R.fz, x = dx * R.rx + dy * R.ry + zz * R.rz, y = dx * R.ux + dy * R.uy + zz * R.uz, kx = R.W / 2 / R.focal, ky = R.H / 2 / R.focal;
+    if (z < -rr || Math.abs(x) > Math.max(0, z) * kx + rr * Math.hypot(1, kx) || Math.abs(y) > Math.max(0, z) * ky + rr * Math.hypot(1, ky)) return;
+    this.list.push(c);
   },
 };

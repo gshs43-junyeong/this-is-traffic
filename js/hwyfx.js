@@ -75,7 +75,7 @@ const HwyFx = {
   loadFonts() {
     if (this._fontP || typeof document === 'undefined' || !document.fonts) return;
     this._fontP = Promise.all([document.fonts.load('800 40px SignHangul', '가나'), document.fonts.load('800 40px SignLatin', 'Ab1')])
-      .then(() => Render.texDrop()).catch(() => {});
+      .then(() => { this.fontVer = (this.fontVer || 0) + 1; Render.texDrop(); }).catch(() => {});
   },
   /** 그리기 전에 — 도로 · 방향이 바뀌었으면 다시 잰다 (지형 고르기는 본선 띠를 그리기 전에 있어야 한다) */
   sync(sc) { if (this.road !== sc.road || this.cA !== sc.corrA || this.cB !== sc.corrB) this.prepare(sc.road, sc.corrA, sc.corrB); },
@@ -151,14 +151,14 @@ const HwyFx = {
     };
   },
   /** 휴게소 주차장 · 영업소 광장의 조명 기둥 — 밤에는 바닥에 빛이 고인다 */
-  yardLights(site, t) {
+  yardLights(site, t, mode) {        // mode 1: 기둥만 · 2: 불빛만
     if (!this.road.hg) return;
     const corr = site.corr, o = this.outer(corr, site.s), lit = this.sc.timeOfDay === 'day' ? 0 : this.sc.timeOfDay === 'dusk' ? 0.5 : 1;
     const at = t === 'rest' ? [18, 58] : [this.TOLL.vRoad * 0.30, this.TOLL.vRoad * 0.62], ss = t === 'rest' ? [-150, -90, -30, 30, 90, 150] : [-30, 30];
     for (const ds of ss) for (const v of at) {
-      const p = this.P(corr, o.s + ds, o.u + v, o.dz), d = Math.hypot(p[0] - Render.cx, p[1] - Render.cy, p[2] - Render.cz); if (d > 1500 || Render.depth(p[0], p[1], p[2]) < -20) continue;
-      if (d < 700) { Scene.box(this.ctx, p[0], p[1], p[2] - 0.8, 0, 0.22, 0.22, 11.8, 0, '#8d9095', 1, d, false); Scene.box(this.ctx, p[0], p[1], p[2] + 11, 0, 1.5, 1.5, 0.25, 0, '#c9ccd0', 1, d, false); }
-      if (!lit) continue;
+      const p = this.P(corr, o.s + ds, o.u + v, o.dz), d = Render.distTo([p[0], p[1], p[2]]); if (d > 1500 || Render.depth(p[0], p[1], p[2]) < -20) continue;
+      if (d < 700 && mode !== 2) { Scene.box(this.ctx, p[0], p[1], p[2] - 0.8, 0, 0.22, 0.22, 11.8, 0, '#8d9095', 1, d, false); Scene.box(this.ctx, p[0], p[1], p[2] + 11, 0, 1.5, 1.5, 0.25, 0, '#c9ccd0', 1, d, false); }
+      if (!lit || mode === 1) continue;
       Render.glow(p[0], p[1], p[2] + 10.8, clamp(420 / d, 1.6, 34) * Render.H / 720, '#fff0cc', '#fff0cc55', 0.95 * lit);
       const R = 27, z = p[2] + 0.25; Render.pool([p[0] - R, p[1] - R, z], [p[0] + R, p[1] - R, z], [p[0] + R, p[1] + R, z], [p[0] - R, p[1] + R, z], '#ffe2ae', 0.55 * lit);
     }
@@ -176,9 +176,14 @@ const HwyFx = {
   /* ---------- 그리기 ---------- */
   draw(ctx, sc) {
     this.sync(sc);
-    const night = sc.timeOfDay === 'night', dusk = sc.timeOfDay === 'dusk';
+    const night = sc.timeOfDay === 'night', dusk = sc.timeOfDay === 'dusk', day = !night && !dusk;
     this.bright = night ? 0.62 : dusk ? 0.8 : 1;       // 반사지 — 밤에도 전조등에 꽤 밝다
     this.ctx = ctx; this.sc = sc; this._crossDone = new Set();
+    if (Render.gpuFog) {        // 시설은 구워 둔 조각이 그린다 — 여기서는 움직이는 것 · 밤 불빛만
+      for (const G of this.jx || []) if (Math.hypot(G.cx - Render.cx, G.cy - Render.cy) < 3200) this.drawCross(G);
+      if (!day) for (const site of this.sites) if (site.inf.type !== 'jct' && Math.abs(site.corr.roadS(site.s) - sc.sCam) < 2200) this.yardLights(site, site.inf.type, 2);
+      return;
+    }
     for (const site of this.sites) {
       const corr = site.corr;
       const sr = corr.roadS(site.s), d0 = Math.abs(sr - sc.sCam);
@@ -193,10 +198,33 @@ const HwyFx = {
       }
     }
   },
+  /** 기록 시작 — 시설 코드가 보는 장면 값을 맞춘다 */
+  recBegin(sc) { this.ctx = Render.ctx; this.sc = sc; this.bright = sc.timeOfDay === 'night' ? 0.62 : sc.timeOfDay === 'dusk' ? 0.8 : 1; this._crossDone = new Set(); },
+  /** 구워 둘 조각들 — { key, c 가운데, r 반지름, lod: [[이 거리까지, 표현 거리]…], build(D) } */
+  staticItems() {
+    const out = [];
+    for (const site of this.sites) {
+      const corr = site.corr, t = site.inf.type, id = `${corr.dir}:${Math.round(site.s)}`;
+      this.signList(site, t).forEach(([s, fn], i) => { const p = this.P(corr, s, 6, 5); out.push({ key: `sg${id}:${i}`, c: p, r: 16, far: t === 'rest' ? 1500 : 1500, lod: [[1e9, 150]], build: fn }); });
+      if (t === 'jct') continue;
+      const o = this.outer(corr, site.s), c = this.P(corr, o.s, o.u + (t === 'rest' ? 40 : 150), 0);
+      out.push({ key: 'st' + id, c, r: t === 'rest' ? 300 : 560, lod: [[620, 200], [1e9, 1000]], build: (D) => { if (D < 700) this.yardLights(site, t, 1); if (t === 'rest') this.restArea(site); else this.tollPlaza(site); } });
+    }
+    for (const G of this.jx || []) {
+      for (let t = Math.floor(G.t0 / 400) * 400; t < G.t1; t += 400) {
+        const a = Math.max(t, G.t0), b = Math.min(t + 400, G.t1); if (b - a < 1) continue;
+        const m = this.W(G, (a + b) / 2, 0); out.push({ key: `jx${G.key}:${t}`, c: [m[0], m[1], this.zX(G, (a + b) / 2)], r: 225, lod: [[330, 200], [1e9, 1000]], build: () => this.crossRoad(G, a, b) });
+      }
+      G.dirs.forEach((D, i) => {
+        const c = this.W(G, D.sg * 180, D.sg * 180); out.push({ key: `jr${G.key}:${i}`, c: [c[0], c[1], G.z0 + 5], r: 520, lod: [[420, 200], [1e9, 1000]], build: () => this.jctRamps(D) });
+      });
+    }
+    return out;
+  },
   /** 그 자리가 지금 그릴 만큼 가깝고 앞에 있나 */
   /** 카메라에서 그 자리까지 거리 (앞뒤 상관없이) — 넓게 퍼진 시설은 조각마다 따로 가린다 */
   dist(corr, s, u, lim) {
-    const p = this.P(corr, s, u, 3), d = Math.hypot(p[0] - Render.cx, p[1] - Render.cy, p[2] - Render.cz);
+    const p = this.P(corr, s, u, 3), d = Render.distTo([p[0], p[1], p[2]]);
     return d < lim ? Math.max(1, Render.depth(p[0], p[1], p[2])) : -1;
   },
   near(corr, s, lim) {
@@ -205,27 +233,33 @@ const HwyFx = {
   },
 
   /* ----- 표지판 ----- */
-  signs(site, t) {
+  signs(site, t) { for (const [, fn] of this.signList(site, t)) fn(); },
+  /** 표지 하나하나 — [자리 s, 그리기] */
+  signList(site, t) {
+    const out = [];
     const corr = site.corr, S = site.s, inf = site.inf, ex = S - 320;     // 감속차로 시작 = 출구
     for (const D of [2000, 1000, 500, 0]) {
       const s = ex - D;
       if (s < site.prevEnd || s < 60 || this.inTunnel(corr, s)) continue;
       const dist = D >= 1000 ? D / 1000 + 'km' : D ? D + 'm' : null;
-      if (D < 1000) this.roadside(site, s, dist);
-      else if (t === 'jct') this.gantry(site, s, dist);
-      else this.overhead(site, s, dist, t === 'rest' && D === 2000 ? site.nextRest : null);
+      out.push([s, () => {
+        if (D < 1000) this.roadside(site, s, dist);
+        else if (t === 'jct') this.gantry(site, s, dist);
+        else this.overhead(site, s, dist, t === 'rest' && D === 2000 ? site.nextRest : null);
+      }]);
     }
     // 갈림목 코 — 램프가 본선에서 4.5 m 넘게 벌어진 곳
     let tg = 60;
     for (; tg < 300; tg += 5) if (corr.rampLat(tg) - corr.rampHalf(tg) - (RoadStd.shL + RoadStd.laneW * corr.nLane + RoadStd.shR * 0.5) > 4.5) break;
     const ug = (corr.rampLat(tg) - corr.rampHalf(tg) + RoadStd.shL + RoadStd.laneW * corr.nLane) / 2 + 1.2;
-    const d = this.near(corr, S + tg, 1400);
-    if (d >= 0) {
+    out.push([S + tg, () => {
+      const d = this.near(corr, S + tg, 1400); if (d < 0) return;
       const key = `${t}g:${t === 'jct' ? inf.route : ''}`;
       const make = () => (t === 'rest' ? this.texGore('휴게소', SIGN.blue) : t === 'jct' ? this.texGoreJct(inf) : this.texGore('출구', SIGN.green));
       this.posts(corr, S + tg + 0.3, [ug - 0.8, ug + 0.8], 1.0 + 2.0, 0.12, d);
       this.panel(corr, S + tg, ug, 1.0, 3.0, 2.0, key, make, d);
-    }
+    }]);
+    return out;
   },
   /** 본판 열쇠 · 그림 */
   mainKey(site, dist) { return `${site.inf.type}m:${site.name}:${dist || '0'}`; },
@@ -331,7 +365,7 @@ const HwyFx = {
       const seg = Math.hypot(b.x - a.x, b.y - a.y); run += seg;
       const depth = Render.depth(a.x, a.y, a.z);
       if (depth < -60 || depth > Render.drawDist + 300) continue;
-      d = Math.max(1, Math.hypot(a.x - Render.cx, a.y - Render.cy, a.z - Render.cz));   // 안개는 이 조각까지의 거리로
+      d = Math.max(1, Render.distTo([a.x, a.y, a.z]));   // 안개는 이 조각까지의 거리로
       const asph = Scene.haze(night ? '#2c2c30' : '#4b4c50', d), bar = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
       const surf = o.surf ? Scene.haze(o.surf(i), d) : asph;
       Scene.quad(this.side(a, -wl), this.side(b, -wl), this.side(b, wr), this.side(a, wr), surf);
@@ -789,7 +823,10 @@ const HwyFx = {
     const d0 = Math.hypot(G.cx - Render.cx, G.cy - Render.cy); if (d0 > 3200) return;
     this.crossRoad(G);
     for (const D of G.dirs) this.jctRamps(D);
-    // 배경 차
+    this.drawCross(G);
+  },
+  /** 건너는 길의 배경 차 */
+  drawCross(G) {
     const T = this.sc.time || performance.now() / 1000, span = G.t1 - G.t0;
     for (const v of G.cars) {
       const q = v.jx, s = ((q.ph + q.v0 * T) % span + span) % span, t = q.side > 0 ? G.t1 - s : G.t0 + s;
@@ -801,7 +838,7 @@ const HwyFx = {
     }
   },
   /** 건너는 고속도로 — 노면 · 노면 표시 · 중앙분리대 · 방호 · 교량(거더 · 교각) · 성토 */
-  crossRoad(G) {
+  crossRoad(G, ta0, tb0) {
     const X = this.JX, night = this.sc.timeOfDay === 'night', ctx = this.ctx;
     const A = G.dirs.find((D) => D.sg > 0), B = G.dirs.find((D) => D.sg < 0);
     const a3 = (side, t) => { const D = side > 0 ? A : B; return D ? this.jxLane3(D, side * t) : 0; };
@@ -809,12 +846,13 @@ const HwyFx = {
     const attached = (side, t) => { const D = side > 0 ? A : B; if (!D) return false; const tl = side * t; return (tl < D.loop.pts[D.nArc].tl + 4 && tl > D.mE - 2) || (tl > D.xE - 60 && tl < D.xS + 2); };
     const P3 = (t, w, dz) => { const p = this.W(G, t, w); return [p[0], p[1], this.zX(G, t) + (dz || 0)]; };
     const stations = [];
-    for (let t = G.t0; t < G.t1; t += Math.abs(t) < 260 ? 5 : Math.abs(t) < 800 ? 20 : 40) stations.push(t);
-    stations.push(G.t1);
-    let run = 0;
+    const T0 = ta0 == null ? G.t0 : ta0, T1 = tb0 == null ? G.t1 : tb0, cs = Render.rec && Render.rec.D > 500 ? 20 : 5;
+    for (let t = T0; t < T1; t += Math.abs(t) < 260 ? cs : 20) stations.push(t);
+    stations.push(T1);
+    let run = T0 - G.t0;
     for (let i = 0; i + 1 < stations.length; i++) {
       const ta = stations[i], tb = stations[i + 1], tm = (ta + tb) / 2;
-      const pm = P3(tm, 0), d = Math.max(1, Math.hypot(pm[0] - Render.cx, pm[1] - Render.cy, pm[2] - Render.cz));
+      const pm = P3(tm, 0), d = Math.max(1, Render.distTo([pm[0], pm[1], pm[2]]));
       run += tb - ta;
       const dep = Render.depth(pm[0], pm[1], pm[2]); if (dep < -40 || dep > Render.drawDist + 200) continue;
       const asph = Scene.haze(night ? '#2c2c30' : '#4b4c50', d), shoulder = Scene.haze(night ? '#323236' : '#55565a', d);
@@ -895,7 +933,7 @@ const HwyFx = {
         if (!zone(p)) { prev = null; continue; }
         const tl = p.tl, wr = p.wl - 1.8, w0 = X.L1 + 2 * X.LW + 0.08;
         if (prev && Math.abs(prev.tl - tl) > 0.5) {
-          const dist = Math.max(1, Math.hypot(p.x - Render.cx, p.y - Render.cy, p.z - Render.cz));
+          const dist = Math.max(1, Render.distTo([p.x, p.y, p.z]));
           if (dist < 700) {
             const white = Scene.haze('#eceee6', dist);
             const L = (tt, ww) => { const q = this.W(G, sg * tt, sg * ww); return [q[0], q[1], this.zX(G, sg * tt) + 0.04]; };

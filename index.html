@@ -296,6 +296,8 @@ button.primary{background:#1e4d38;border-color:var(--acc);color:#d7f5e6;font-wei
             <div class="hint">우천 시 희망속도 −10%, 희망 차두시간 +15%, 마찰계수 저하.</div></div>
           <div class="fld"><label>시간대</label>
             <select data-cfg="timeOfDay" data-live="1"><option value="day">주간</option><option value="dusk">황혼</option><option value="night">야간</option></select></div>
+          <div class="fld"><label>그림 품질</label>
+            <select data-cfg="detail" data-live="1"><option value="auto">자동 (느리면 낮춤)</option><option value="2">높음</option><option value="1">보통</option><option value="0">가벼움</option></select></div>
           <div class="fld chk" style="align-items:flex-start">
             <input type="checkbox" id="cbGfx" data-cfg="gfx" data-live="1">
             <div><label for="cbGfx">그래픽 향상 (셰이더)</label>
@@ -491,6 +493,7 @@ button.primary{background:#1e4d38;border-color:var(--acc);color:#d7f5e6;font-wei
 <script src="js/traffic.js"></script>
 <script src="js/render.js"></script>
 <script src="js/terrain.js"></script>
+<script src="js/hwstatic.js"></script>
 <script src="js/hwyfx.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>

@@ -110,9 +110,18 @@ const Render = {
      WebGL 이 없거나 문맥을 잃으면 예전 캔버스 2D 경로로 그대로 돈다.
      ===================================================================== */
   layer: 0,            // 노면 위 표시(차선·그림자 등) 층 — 같은 면 위에서 깜빡이지 않게 카메라 쪽으로 당긴다
+  /** GPU 없이 도는 브라우저인가 — 계단 제거(4 배 표본)는 만들 때만 정할 수 있어 미리 알아본다 */
+  probe() {
+    try {
+      const g = document.createElement('canvas').getContext('webgl'), x = g && g.getExtension('WEBGL_debug_renderer_info'), r = x ? String(g.getParameter(x.UNMASKED_RENDERER_WEBGL)) : '';
+      const l = g && g.getExtension('WEBGL_lose_context'); if (l) l.loseContext();
+      return /swiftshader|llvmpipe|software|basic render/i.test(r);
+    } catch (e) { return false; }
+  },
   initGL(canvas) {
     let gl = null;
-    try { gl = canvas.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true, depth: true }); } catch (e) { gl = null; }
+    this.sw = this.probe();
+    try { gl = canvas.getContext('webgl', { alpha: true, antialias: !this.sw, premultipliedAlpha: true, depth: true }); } catch (e) { gl = null; }
     if (!gl) return false;
     const sh = (type, src) => {
       const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o);
@@ -181,8 +190,9 @@ const Render = {
     const n = this._n;
     if (n < 3) return;
     const ax = this._ax, ay = this._ay, az = this._az;
-    let front = false;
-    for (let i = 0; i < n; i++) if (az[i] > 0.25) { front = true; break; }
+    const rec = this.rec;
+    let front = !!rec;
+    if (!rec) for (let i = 0; i < n; i++) if (az[i] > 0.25) { front = true; break; }
     if (!front) return;                              // 통째로 카메라 뒤 — GPU 까지 보낼 필요 없다
     const col = this.color(style);
     let a = Math.round(col[3] * this.ctx.globalAlpha);
@@ -190,7 +200,8 @@ const Render = {
     if (this.grain && a > 252) a = 252;              // 노면 표시 — 셰이더가 이 값에만 아스팔트 잔결 · 물기를 입힌다 (차 지붕에 얼룩이 지지 않게)
     const b = a < 250 ? this.bTr : this.bOp;
     this._grow(b, (n - 2) * 3);
-    const k = 1 - this.layer * 0.0025;              // 층마다 시선 방향으로 0.25 % 당긴다 (화면 위치는 그대로)
+    if (rec && a >= 250) a = 200 + this.layer * 8 + (this.grain ? 4 : 0);      // 기록 중 — 층은 셰이더가 푼다 (hwstatic.js)
+    const k = rec ? 1 : 1 - this.layer * 0.0025;              // 층마다 시선 방향으로 0.25 % 당긴다 (화면 위치는 그대로)
     for (let i = 1; i < n - 1; i++) {
       this._vert(b, ax[0] * k, ay[0] * k, az[0] * k, col, a);
       this._vert(b, ax[i] * k, ay[i] * k, az[i] * k, col, a);
@@ -202,14 +213,20 @@ const Render = {
     if (this.pHwy) return this.pHwy;
     const dv = this.gl.getExtension('OES_standard_derivatives');
     const VS = 'attribute vec3 p;attribute vec4 c;uniform vec2 f;uniform vec2 d;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec3 oW;varying vec4 v;varying vec3 c0;varying vec3 w;void main(){v=c;c0=p;w=oW+cR*p.x+cU*p.y+cF*p.z;gl_Position=vec4(p.x*f.x,p.y*f.y,d.x*p.z+d.y,p.z);}';
-    this.pHwy = this._prog(HwyTerra.lite ? HwyTerra.fogVS(VS, 'c0') : VS, (dv ? '#extension GL_OES_standard_derivatives : enable\n' : '') + (HwyTerra.lite ? '#define LITE\n#define LITEF\n' : '') + HW_GLSL.head + 'varying vec4 v;varying vec3 c0;varying vec3 w;uniform sampler2D N;uniform float wet;uniform vec4 cs;' + HW_GLSL.sky + HW_GLSL.cloud +
-      'void main(){vec3 col=v.rgb*(1.0-0.32*(1.0-cloudS(w.xy)));float D=length(c0);' +
-      (dv ? 'if(D<' + (HwyTerra.lite ? '60' : '220') + '.0){vec3 nn=normalize(cross(dFdx(w),dFdy(w)));float up=smoothstep(0.96,0.995,abs(nn.z))*step(v.a,0.995)*step(0.985,v.a);float g=(texture2D(N,w.xy/1.7).x-0.5)*0.30*clamp(1.0-D/45.0,0.0,1.0)+(texture2D(N,w.xy/9.0).y-0.5)*0.20*clamp(1.0-D/220.0,0.0,1.0)+(texture2D(N,w.xy/47.0).z-0.5)*0.10;col*=1.0+g*up;' +
-        'if(wet>0.0){float pud=smoothstep(0.52,0.70,texture2D(N,w.xy/11.0).w)*up;vec3 e=c0/D;float ce=clamp(-dot(e,cUp),0.0,1.0);col=mix(col*(1.0-0.25*up),skyCol(e+cUp*2.0*ce),up*(0.06+0.55*pow(1.0-ce,5.0))*(0.35+0.65*pud));}}' : '') +
-      'gl_FragColor=vec4(fogged(lit2(col,c0),c0)*v.a,v.a);}');
+    this.pHwy = this._prog(HwyTerra.lite ? HwyTerra.fogVS(VS, 'c0') : VS, this.hwyFS());
     this.pTexF = this._prog('attribute vec3 p;attribute vec2 q;uniform vec2 f;uniform vec2 d;varying vec2 w;varying vec3 c0;void main(){w=q;c0=p;gl_Position=vec4(p.x*f.x,p.y*f.y,d.x*p.z+d.y,p.z);}',
       HW_GLSL.head + 'varying vec2 w;varying vec3 c0;uniform sampler2D t;uniform float k;' + HW_GLSL.sky + 'void main(){vec4 c=texture2D(t,w);gl_FragColor=vec4(fogged(c.rgb*k,c0),1.0);}');
     return this.pHwy;
+  },
+  /** 도로 다각형의 조각 셰이더 — 매 프레임 올리는 것(차)과 구워 둔 것(hwstatic.js)이 같이 쓴다 */
+  hwyFS() {
+    if (HwyTerra.eco) return HW_GLSL.head + 'varying vec4 v;varying vec4 fgV;void main(){gl_FragColor=vec4(mix(v.rgb,fgV.rgb,fgV.a)*v.a,v.a);}';
+    const dv = this.gl.getExtension('OES_standard_derivatives');
+    return (dv ? '#extension GL_OES_standard_derivatives : enable\n' : '') + (HwyTerra.lite ? '#define LITE\n#define LITEF\n' : '') + HW_GLSL.head + 'varying vec4 v;varying vec3 c0;varying vec3 w;uniform sampler2D N;uniform float wet;uniform vec4 cs;' + HW_GLSL.sky + HW_GLSL.cloud +
+      'void main(){vec3 col=v.rgb*(1.0-0.32*(1.0-cloudS(w.xy)));float D=length(c0);' +
+      (dv ? 'if(D<' + (HwyTerra.lite ? '60' : '220') + '.0){vec3 nn=normalize(cross(dFdx(w),dFdy(w)));float up=smoothstep(0.96,0.995,abs(nn.z))*step(v.a,0.995)*step(0.985,v.a);float g=(texture2D(N,w.xy/1.7).x-0.5)*0.30*clamp(1.0-D/45.0,0.0,1.0)+(texture2D(N,w.xy/9.0).y-0.5)*0.20*clamp(1.0-D/220.0,0.0,1.0)+(texture2D(N,w.xy/47.0).z-0.5)*0.10;col*=1.0+g*up;' +
+        'if(wet>0.0){float pud=smoothstep(0.52,0.70,texture2D(N,w.xy/11.0).w)*up;vec3 e=c0/D;float ce=clamp(-dot(e,cUp),0.0,1.0);col=mix(col*(1.0-0.25*up),skyCol(e+cUp*2.0*ce),up*(0.06+0.55*pow(1.0-ce,5.0))*(0.35+0.65*pud));}}' : '') +
+      'gl_FragColor=vec4(fogged(lit2(col,c0),c0)*v.a,v.a);}';
   },
   /** 카메라 좌표의 점 하나 */
   camPt(x, y, z) {
@@ -218,6 +235,7 @@ const Render = {
   },
   /** 화면 크기가 고정된 표시(시선유도표 반사지·먼 미등·방향지시등). GL 에서는 깊이 판정을 받는다 */
   mark(x, y, z, wPx, hPx, style) {
+    if (this.rec) { const k = 720 / this.H; this.rec.marks.push([x, y, z, wPx * k, hPx * k, style]); return; }
     if (!this.gl) {
       const q = this.point(x, y, z); if (!q) return;
       this.ctx.fillStyle = style; this.ctx.fillRect(q.x - wPx / 2, q.y - hPx / 2, wPx, hPx);
@@ -262,12 +280,35 @@ const Render = {
    * 같은 key 의 그림은 한 번만 만들어 올린다. GL 이면 깊이 판정을 받고, 아니면 2D 로 비스듬히 그린다(가림 없음).
    */
   texQuad(key, make, P, bright) {
+    if (this.rec) { this.rec.tex.push({ key, make, P }); return; }
     /* ★ 뒤에서는 그리지 않는다 — 뒷판이 글씨 바로 뒤에 있어 먼 거리에서는 깊이가 겹쳐 글씨가 비쳤다.
        앞면 법선 = (왼아래→오른아래) × (왼아래→왼위) — 판을 마주 보는 쪽을 가리킨다 */
     const ax = P[1][0] - P[0][0], ay = P[1][1] - P[0][1], az = P[1][2] - P[0][2];
     const bx = P[3][0] - P[0][0], by = P[3][1] - P[0][1], bz = P[3][2] - P[0][2];
     if ((ay * bz - az * by) * (this.cx - P[0][0]) + (az * bx - ax * bz) * (this.cy - P[0][1]) + (ax * by - ay * bx) * (this.cz - P[0][2]) <= 0) return;
     if (!this.gl) return this.texQuad2D(key, make, P);
+    this.texGet(key, make);
+    const C = P.map((q) => this.camPt(q[0], q[1], q[2]));
+    if (C.some((c) => c[2] < 0.3)) return;
+    let Q = this.texQ.get(key);
+    if (!Q) { Q = { p: new Float32Array(18 * 8), q: new Float32Array(12 * 8), n: 0 }; this.texQ.set(key, Q); }
+    if ((Q.n + 6) * 3 > Q.p.length) { const p2 = new Float32Array(Q.p.length * 2); p2.set(Q.p); Q.p = p2; const q2 = new Float32Array(Q.q.length * 2); q2.set(Q.q); Q.q = q2; }
+    const UV = [[0, 1], [1, 1], [1, 0], [0, 0]];
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      const c = C[i], j = Q.n++;
+      Q.p[j * 3] = c[0]; Q.p[j * 3 + 1] = c[1]; Q.p[j * 3 + 2] = c[2];
+      Q.q[j * 2] = UV[i][0]; Q.q[j * 2 + 1] = UV[i][1];
+    }
+    Q.k = bright == null ? 1 : bright;
+  },
+  /** 그림 붙인 사각형의 그림을 모두 버린다 — 글꼴이 늦게 읽히면 다시 그리게 */
+  texDrop() {
+    if (this.gl && this.texCache) for (const o of this.texCache.values()) if (o.tex) this.gl.deleteTexture(o.tex);
+    if (this.texCache) this.texCache.clear(); if (this.texQ) this.texQ.clear();
+  },
+  /** 2D 캔버스로 — 세 꼭짓점으로 맞춘 아핀 변환 (원근은 근사) */
+  /** 그림 한 장 — 없으면 make() 로 그려 올린다 */
+  texGet(key, make) {
     const gl = this.gl;
     let T = this.texCache.get(key);
     if (!T) {
@@ -289,25 +330,8 @@ const Render = {
       if (this.texCache.size > 120) { for (const [k, o] of this.texCache) { gl.deleteTexture(o.tex); this.texCache.delete(k); this.texQ.delete(k); break; } }
       this.texCache.set(key, T);
     }
-    const C = P.map((q) => this.camPt(q[0], q[1], q[2]));
-    if (C.some((c) => c[2] < 0.3)) return;
-    let Q = this.texQ.get(key);
-    if (!Q) { Q = { p: new Float32Array(18 * 8), q: new Float32Array(12 * 8), n: 0 }; this.texQ.set(key, Q); }
-    if ((Q.n + 6) * 3 > Q.p.length) { const p2 = new Float32Array(Q.p.length * 2); p2.set(Q.p); Q.p = p2; const q2 = new Float32Array(Q.q.length * 2); q2.set(Q.q); Q.q = q2; }
-    const UV = [[0, 1], [1, 1], [1, 0], [0, 0]];
-    for (const i of [0, 1, 2, 0, 2, 3]) {
-      const c = C[i], j = Q.n++;
-      Q.p[j * 3] = c[0]; Q.p[j * 3 + 1] = c[1]; Q.p[j * 3 + 2] = c[2];
-      Q.q[j * 2] = UV[i][0]; Q.q[j * 2 + 1] = UV[i][1];
-    }
-    Q.k = bright == null ? 1 : bright;
+    return T;
   },
-  /** 그림 붙인 사각형의 그림을 모두 버린다 — 글꼴이 늦게 읽히면 다시 그리게 */
-  texDrop() {
-    if (this.gl && this.texCache) for (const o of this.texCache.values()) if (o.tex) this.gl.deleteTexture(o.tex);
-    if (this.texCache) this.texCache.clear(); if (this.texQ) this.texQ.clear();
-  },
-  /** 2D 캔버스로 — 세 꼭짓점으로 맞춘 아핀 변환 (원근은 근사) */
   texQuad2D(key, make, P) {
     if (!this.texCache) this.texCache = new Map();
     let T = this.texCache.get(key);
@@ -486,7 +510,7 @@ const Render = {
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
     const n = 0.25, F = this.gpuFog ? 14000 : 9000;
-    if (this.preFlush) this.preFlush(gl, n, F);      // 고정 메쉬(주차장 구조물 등)를 먼저 — 같은 깊이 버퍼를 쓴다
+    if (this.preFlush && !this.gpuFog) this.preFlush(gl, n, F);      // 고정 메쉬(주차장 구조물 등)를 먼저 — 같은 깊이 버퍼를 쓴다
     const draw = (prog, b, withQ) => {
       if (!b.n) return;
       gl.useProgram(prog);
@@ -528,6 +552,8 @@ const Render = {
     gl.disable(gl.BLEND);
     draw(this.gpuFog ? this.hwyProgs() : T ? this.pSolidFx : this.pSolid, this.bOp, false);
     draw(this.gpuFog ? this.hwyProgs() : this.pSolid, this.bMk, false);
+    // ★ 고속도로 — 차 · 도로를 먼저, 땅을 가까운 것부터, 하늘을 맨 뒤에. 가려질 픽셀을 셈하지 않아 느린 GPU 에서 크게 빨라진다
+    if (this.gpuFog) { HwStatic.draw(gl, n, F); if (this.preFlush) this.preFlush(gl, n, F); }
     // 표지판 글씨 — 불투명, 깊이 판정
     if (this.texQ && this.texQ.size) {
       const P = this.gpuFog ? this.pTexF : this.pTex;
@@ -563,6 +589,8 @@ const Render = {
     if (T) this.postProcess(T);
   },
   /** 한 점의 화면 좌표 (뒤쪽이면 null) */
+  /** 카메라에서 점까지의 거리 (기록 중이면 그 조각을 보는 거리) */
+  distTo(p) { return this.rec ? this.rec.D : Math.hypot(p[0] - this.cx, p[1] - this.cy, p[2] - this.cz); },
   point(x, y, z) {
     const dx = x - this.cx, dy = y - this.cy, dz = z - this.cz;
     const cz = dx * this.fx + dy * this.fy + dz * this.fz;
@@ -573,6 +601,7 @@ const Render = {
     return { x: this.W / 2 + cxx * iz, y: this.H / 2 - cyy * iz, z: cz, s: iz };
   },
   depth(x, y, z) {
+    if (this.rec) return this.rec.D;
     return (x - this.cx) * this.fx + (y - this.cy) * this.fy + (z - this.cz) * this.fz;
   },
 
@@ -613,7 +642,7 @@ const Scene = {
     if (typeof HwyFx !== 'undefined' && sc.road.ics) HwyFx.sync(sc);
     if (G) { HwyTerra.attach(sc.road, sc.corrA, sc.corrB); HwyTerra.setEnv(sc); Render.preFlush = (gl, n, F) => HwyTerra.draw(gl, n, F); }
     else Render.preFlush = null;
-    this.corridor(ctx, sc);
+    if (G) { HwStatic.pick(sc); this.traffic(ctx, sc); } else this.corridor(ctx, sc);
     if (typeof HwyFx !== 'undefined' && sc.road.ics && !sc.inTunnel) HwyFx.draw(ctx, sc);     // 표지판 · 휴게소 · 영업소 · 분기점 연결로
     if (Render.gl) Render.glFlush();
     this.overlay(ctx, W, H, sc);
@@ -958,6 +987,22 @@ const Scene = {
     if (this.lateVeh.length) {
       this.lateVeh.sort((p, q) => q.d - p.d);
       for (const e of this.lateVeh) this.vehicle(ctx, e.v, e.corr, sc);
+    }
+  },
+
+  /** 차만 — 도로는 구워 둔 조각이 그리고, 앞뒤는 깊이 버퍼가 가린다 */
+  traffic(ctx, sc) {
+    const s0 = sc.spectate ? sc.sCam - sc.specR : sc.sCam - 90, s1 = sc.sCam + (sc.spectate ? sc.specR : Render.drawDist);
+    const one = (corr, v) => {
+      if (!(v.rampT > 0)) { const s = corr.roadS(v.s); if (s < s0 || s > s1) return; }
+      this.vehicle(ctx, v, corr, sc);
+    };
+    for (const corr of [sc.corrA, sc.corrB]) {
+      if (!corr) continue;
+      for (const arr of corr.lanes) for (const v of arr) one(corr, v);
+      for (const r of corr.onRamps) for (const v of r.queue) one(corr, v);
+      for (const o of corr.offRamps) for (const v of o.out) one(corr, v);
+      for (const inc of corr.incidents) if (inc.veh && inc.lane < 0) one(corr, inc.veh);
     }
   },
 
@@ -1554,7 +1599,8 @@ const Scene = {
       if (Math.floor(a.sRoad / 25) !== Math.floor(b.sRoad / 25)) {
         const lp = this.pt(a, ga.c, RoadStd.tunnelH - 0.35);
         const dz = Render.depth(lp[0], lp[1], lp[2]);
-        if (dz > 0.3) Render.glow(lp[0], lp[1], lp[2], clamp(220 / Math.max(dz, 2), 2, 42) * Render.H / 720, '#fff6d0', '#ffeaa066', 0.9);
+        if (Render.rec) Render.rec.lamps.push([lp[0], lp[1], lp[2], 220, 2, 42, '#fff6d0']);
+        else if (dz > 0.3) Render.glow(lp[0], lp[1], lp[2], clamp(220 / Math.max(dz, 2), 2, 42) * Render.H / 720, '#fff6d0', '#ffeaa066', 0.9);
       }
     }
     if (a.st !== 2 && b.st === 2) this.portal(ctx, b, dist);
@@ -1882,7 +1928,7 @@ const Scene = {
       if (skipTop && f.n[2] === 1) continue;
       const q = c[f.idx[0]];
       const dx = q[0] - Render.cx, dy = q[1] - Render.cy, dz = q[2] - Render.cz;
-      if (dx * f.n[0] + dy * f.n[1] + dz * f.n[2] > 0) continue;   // 뒷면
+      if (!Render.rec && dx * f.n[0] + dy * f.n[1] + dz * f.n[2] > 0) continue;   // 뒷면
       const cen = f.idx.reduce((t, i) => t + Render.depth(c[i][0], c[i][1], c[i][2]), 0) / 4;
       vis.push({ f, cen });
     }
