@@ -16,7 +16,7 @@ const { chromium } = require('playwright');
         const mesh = (x, y) => { const fx = x / h, fy = y / h, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j; const a = g(i, j), b = g(i + 1, j), c = g(i, j + 1), d = g(i + 1, j + 1);
           return ((i + j) & 1) ? (u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v)) : (u > v ? a + (b - a) * u + (d - b) * v : a + (d - c) * u + (c - a) * v); };
         const N = {}, W = {}, chk = (k, x, y, z) => { const e = mesh(x, y) - z; const q = N[k] || (N[k] = [0, 0]); q[0]++; if (e > 0) { q[1]++; if (!W[k] || e > W[k][0]) W[k] = [+e.toFixed(1), Math.round(x), Math.round(y)]; } };
-        for (let i = 0; i < rd.n; i += 5) { if (hg.dT[i] > -3) continue; const H = rd.H[i]; for (const u of [-hg.edge[1][i], -hg.edge[1][i] / 2, hg.edge[0][i] / 2, hg.edge[0][i]]) if (Math.abs(u) > hg.med[i]) { const q = { e: rd.e[i] }; chk('main', rd.X[i] + Math.sin(H) * u, rd.Y[i] - Math.cos(H) * u, rd.z[i] + rd.crossZ(q, u)); } }
+        for (let i = 0; i < rd.n; i += 5) { if (hg.dT[i] > -3) continue; const H = rd.H[i]; for (const u of [-hg.edge[1][i], -hg.edge[1][i] / 2, hg.edge[0][i] / 2, hg.edge[0][i]]) if (Math.abs(u) > hg.med[i]) { const q = { e: rd.e[i], med: hg.med[i] }; chk('main', rd.X[i] + Math.sin(H) * u, rd.Y[i] - Math.cos(H) * u, rd.z[i] + rd.crossZ(q, u)); } }
         for (const site of HwyFx.sites) {
           const c = site.corr, o = HwyFx.outer(c, site.s), t = site.inf.type;
           if (t === 'rest') for (let a = -228; a <= 228; a += 6) for (const u of [o.u + 8, o.u + 30, o.u + 55, o.u + 77]) { const p = HwyFx.P(c, o.s + a, u, o.dz + 0.05); chk('rest', p[0], p[1], p[2]); }

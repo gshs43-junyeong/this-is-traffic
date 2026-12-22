@@ -727,6 +727,8 @@ class Road {
   /** 노면 횡단경사 (u 위치의 고도 보정량) */
   crossZ(g, u) {
     const cs = Math.abs(g.e) >= RoadStd.crown ? g.e : (-RoadStd.crown * sgn(u || 1));
-    return u * cs;
+    // ★ 차도 바깥(램프 · 시설)은 갓길 끝 높이에서 평평하게 — 경사를 끝없이 늘이면 본선 램프와 연결로 · 영업소가 0.5 ~ 0.9 m 어긋났다
+    const m = (g.med || 1.6) + 18.4;
+    return clamp(u, -m, m) * cs;
   }
 }

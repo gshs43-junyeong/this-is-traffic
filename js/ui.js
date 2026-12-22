@@ -115,7 +115,8 @@ const UI = {
     this.el.gradeV.style.color = Math.abs(grade) > 2.5 ? '#e0a63a' : '';
     this.el.curveV.textContent = isFinite(R) ? 'R ' + fmt0(R) + 'm' : '직선';
     const si = app.road.structInfo(c.roadS(fs));
-    this.el.structV.textContent = si ? si.name : (c.auxAt(fs) ? '부가차로' : '토공');
+    const br = si && si.type === 'bridge' && typeof HwyBridge !== 'undefined' ? HwyBridge.structAt(this.app.road, c.roadS(fs)) : null;
+    this.el.structV.textContent = si ? si.name + (br && br.main ? ' · ' + HwyBridge.NAME[br.kind] : '') : (c.auxAt(fs) ? '부가차로' : '토공');
     this.el.structV.className = 'v ' + (si ? (si.type === 'tunnel' ? 'tun' : 'brg') : '');
     const ic = c.nextIC(fs);
     this.el.nextIC.textContent = ic ? ic.name + '  ' + distStr(ic.s - fs) : '—';

@@ -38,12 +38,12 @@ class HwyGround {
         this.edge[k][i] = this.med[i] + RoadStd.shL + RoadStd.laneW * (nl + aux) + shW[i];
       }
       if (!c) return;
-      const put = (s0, on) => { for (let t = 0; t <= c.rampLen; t += ds) {
+      const put = (s0, on, end) => { for (let t = 0; t <= (end || c.rampLen); t += ds) {
         const s = c.roadS(on ? s0 - t : s0 + t), i = clamp(Math.round(s / ds), 0, n - 1), h = c.rampHalf(t), u = c.rampLat(t) + this.med[i];
         this.rIn[k][i] = u - h - 1.0; this.rOut[k][i] = u + h + 1.6; this.rDz[k][i] = c.rampDz(t);
       } };
       for (const r of c.onRamps) put(r.s, true);
-      for (const o of c.offRamps) put(o.s, false);
+      for (const o of c.offRamps) put(o.s, false, o.jct ? JCT_LOOP_T : 0);          // 분기점은 고리로 갈라지는 자리까지만 — 없는 램프의 둑이 풀밭에 남았다
     });
     this.nF = makeNoise2D(new RNG((road.seed * 53 + 777) >>> 0)); this.nM = makeNoise2D(new RNG((road.seed * 97 + 31) >>> 0));
     this.mt = 90 + 2.6 * road.tcfg.relief;
@@ -89,7 +89,7 @@ class HwyGround {
   /** 노면 높이 (받침의 기준) — 본선은 횡단경사, 램프 쪽은 그 높이차까지 */
   deckZ(q) {
     const rd = this.rd, i = q.i, k = q.k, sg = k ? -1 : 1, g = this._g || (this._g = { e: 0 });
-    g.e = rd.e[i];
+    g.e = rd.e[i]; g.med = this.med[i];
     const E = this.edge[k][i], R = this.rOut[k][i], a = Math.min(q.au, q.Eo);
     // 본선 ↔ 램프 사이는 램프 높이로 매끄럽게
     const dz = R > E && a > E ? this.rDz[k][i] * clamp((a - E) / Math.max(1, this.rIn[k][i] - E), 0, 1) : 0;
@@ -125,7 +125,7 @@ class HwyGround {
     for (const b of rd.benches || []) {
       if (q.k !== b.k || au < q.Eo - 1) continue;
       const w = (1 - smoothstep((au - this.med[i] - b.u1 - (berm || 3)) / 32)) * (1 - smoothstep((Math.abs(i * this.ds - b.s) - b.ha - (berm || 3)) / 32));
-      if (w > 0) return lerp(Math.min(z, ah), rd.z[i] + rd.crossZ(this._g, q.k ? -20 : 20) + b.dz, w);
+      if (w > 0) return lerp(Math.min(z, ah), rd.z[i] + rd.crossZ(this._g, q.k ? -99 : 99) + b.dz, w);
     }
     return au > q.Eo - 3 ? Math.min(z, ah) : z;            // 본선 성토가 연결로를 덮지 않게
   }
@@ -195,7 +195,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       const VS = 'attribute vec3 p;attribute vec4 nr;attribute vec4 m;attribute vec2 b;uniform vec3 o;uniform vec3 oW;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;' +
         'varying vec3 c;varying vec3 n;varying vec3 w;varying vec4 k;varying vec2 q;' +
         'void main(){vec3 r=p+o;c=vec3(dot(r,cR),dot(r,cU),dot(r,cF));n=nr.xyz;w=p+oW;k=m;q=b*8.0;gl_Position=vec4(c.x*f.x,c.y*f.y,d.x*c.z+d.y,c.z);}';
-      const FS = HW_GLSL.head + 'varying vec3 c;varying vec3 n;varying vec3 w;varying vec4 k;varying vec2 q;uniform sampler2D N;uniform vec3 sun;uniform vec3 sunC;uniform vec3 ambC;uniform vec3 cUpS;uniform float wet;uniform float tm;uniform float wz;uniform vec4 cs;' + HW_GLSL.sky + HW_GLSL.cloud + 'vec3 tw;\n#ifdef LITE\nvec4 T3(float s){return texture2D(N,(tw.z>0.5?w.xy:tw.x>tw.y?w.yz:w.xz)/s);}\n#else\nvec4 T3(float s){vec4 r=texture2D(N,w.xy/s)*tw.z;if(tw.z<0.99)r+=texture2D(N,w.yz/s)*tw.x+texture2D(N,w.xz/s)*tw.y;return r;}\n#endif\n' +
+      const FS = HW_GLSL.head + 'varying vec3 c;varying vec3 n;varying vec3 w;varying vec4 k;varying vec2 q;uniform sampler2D N;uniform vec3 sun;uniform vec3 sunC;uniform vec3 ambC;uniform vec3 cUpS;uniform float wet;uniform float tm;uniform float wz;uniform vec4 ct;uniform vec4 cs;' + HW_GLSL.sky + HW_GLSL.cloud + 'vec3 tw;\n#ifdef LITE\nvec4 T3(float s){return texture2D(N,(tw.z>0.5?w.xy:tw.x>tw.y?w.yz:w.xz)/s);}\n#else\nvec4 T3(float s){vec4 r=texture2D(N,w.xy/s)*tw.z;if(tw.z<0.99)r+=texture2D(N,w.yz/s)*tw.x+texture2D(N,w.xz/s)*tw.y;return r;}\n#endif\n' +
         'void main(){if(dot(q,q)<1.0)discard;float D=length(c);' +
         'tw=abs(normalize(n));tw=pow(tw,vec3(5.0));tw/=tw.x+tw.y+tw.z;vec4 a=T3(7.3),b=T3(61.0),e=texture2D(N,w.xy/530.0+0.37);' +
         'vec3 nn=normalize(n);float nr=clamp(1.0-D/260.0,0.0,1.0);' +
@@ -214,6 +214,9 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
         'al=mix(al,mix(vec3(0.44,0.42,0.30),g,0.55),k.x*(1.0-rk)*0.75);' +
         // 물가 — 젖은 모래 · 자갈 띠
         'float sh=smoothstep(2.6+b.x*1.6,0.5,w.z-wz);al=mix(al,mix(vec3(0.47,0.43,0.33),vec3(0.27,0.25,0.20),smoothstep(0.9,0.1,w.z-wz))*(0.85+0.3*a.y),sh*0.85*(1.0-k.w));' +
+        // 시가지 — 구획 · 길 · 보도 (skyline.js 와 같은 격자). 가장 가까운 도시만 격자를 긋고 나머지는 회색으로
+        'float ub=k.y<0.34?clamp(k.y*3.36,0.0,1.0):0.0;if(ub>0.02){vec2 cq=mat2(ct.z,-ct.w,ct.w,ct.z)*(w.xy-ct.xy),bk=vec2(108.0,84.0),cf=fract(cq/bk)*bk,e2=min(cf,bk-cf);float ed=min(e2.x,e2.y),aa=0.4+D*0.002;vec3 lot=mix(vec3(0.46,0.45,0.42),vec3(0.36,0.42,0.26),step(0.55,fract(sin(dot(floor(cq/bk),vec2(12.99,78.23)))*4375.85))*0.8)*(0.88+0.24*a.y);vec3 rc=vec3(0.25,0.25,0.26);' +
+        'vec3 uc=mix(rc,vec3(0.56,0.55,0.52),smoothstep(6.6-aa,6.6+aa,ed));uc=mix(uc,lot,smoothstep(9.0-aa,9.0+aa,ed));float ln=smoothstep(0.25+aa*0.3,0.1,abs(ed-0.0))*(1.0-smoothstep(150.0,500.0,D));uc=mix(uc,vec3(0.72,0.6,0.28),ln*0.8);uc=mix(uc,vec3(0.42,0.42,0.39),smoothstep(1200.0,2600.0,D));al=mix(al,uc,smoothstep(0.25,0.55,ub));}' +
         // 멀리서 길 — 가까이는 실제 노면이 덮는다
         'al=mix(al,vec3(0.27,0.27,0.28),k.w*smoothstep(500.0,900.0,D));' +
         'float df=max(dot(nn,sun),0.0);float up=0.5+0.5*nn.z;vec3 L=ambC*(0.45+0.55*up)+sunC*cloudS(w.xy)*df*(1.0-0.28*fo*(1.0-t2.w));' +
@@ -269,11 +272,11 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     this.ibF = this.indexBuf(gl, 32); this.ibE = this.indexBuf(gl, 16);
   },
   /** 가벼움 등급의 땅 색 0 ~ 255 — 셰이더가 하던 셈을 구울 때 한 번 (빛 값 E 가 바뀌면 다시 굽는다) */
-  ecoCol(x, y, z, nx, ny, nz, cut, fo) {
+  ecoCol(x, y, z, nx, ny, nz, cut, fo, ub) {
     const E = this.E, sm = (a, b, v) => smoothstep((v - a) / (b - a)), C = this._ec || (this._ec = [0, 0, 0]);
     const e = 0.5 + 0.25 * (Math.sin(x * 0.011 + Math.sin(y * 0.007) * 2) + Math.sin(y * 0.013 + x * 0.004)), f = sm(0.25, 0.62, fo), rk = sm(0.20, 0.34, 1 - nz) * lerp(0.45, 1, cut), sh = 0.8 * sm(3.2, 0.6, z - this.rd.waterZ), mo = this.sw ? 0.86 + 0.28 * ihash(Math.round(x / 8) * 7919 + Math.round(y / 8) * 104729) : 1;
     const G0 = [0.32, 0.39, 0.18], G1 = [0.45, 0.47, 0.26], FO = [0.17, 0.27, 0.11], RO = [0.48, 0.44, 0.38], VE = [0.39, 0.41, 0.25], SH = [0.36, 0.33, 0.26], df = Math.max(0, nx * E.W[0] + ny * E.W[1] + nz * E.W[2]);
-    for (let k = 0; k < 3; k++) { let c = lerp(lerp(G0[k], G1[k], e), FO[k], f); c = lerp(c, RO[k], rk); c = lerp(c, VE[k], cut * (1 - rk) * 0.6); c = lerp(c, SH[k], sh); C[k] = clamp(c * mo * (E.amb[k] * (0.72 + 0.28 * nz) + E.sun[k] * df), 0, 1) * 255; }
+    for (let k = 0; k < 3; k++) { let c = lerp(lerp(G0[k], G1[k], e), FO[k], f); c = lerp(c, RO[k], rk); c = lerp(c, VE[k], cut * (1 - rk) * 0.6); c = lerp(c, SH[k], sh); if (ub) c = lerp(c, 0.40, ub * 0.75); C[k] = clamp(c * mo * (E.amb[k] * (0.72 + 0.28 * nz) + E.sun[k] * df), 0, 1) * 255; }
     return C;
   },
   /** 이음매 없는 잡음 그림 256² × 네 갈래 */
@@ -343,6 +346,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       const nearR = au < 250, cut = nearR ? smoothstep((Math.abs(z - Tn) - 0.4) / 2) : 0;
       const occ = rd.occupied && rd.occupied(x, y);
       const fo = z < rd.waterZ + 0.3 || occ ? 0 : hg.forest(x, y, z) * (nearR ? smoothstep((au - q.Eo - 9) / 14) : 1) * (1 - cut);
+      const ub = rd.cities && z > rd.waterZ + 1 ? HwyCity.w(rd, x, y) * (1 - cut) * (au < q.Eo + 34 || rd.occupied0(x, y, 16) ? 0 : 1) : 0;      // 길 · 시설 곁은 풀밭으로 비운다
       const rdw = nearR && au < q.Eo && au > hg.med[q.i] - 0.5 && hg.dT[q.i] < 0 || rd.onAux && rd.onAux(x, y) ? 1 : 0;
       // 굴 타원 좌표 — 갱구 둘레만 (그 밖은 멀리 던져 둔다)
       // ★ 기본값은 (0, −1) — 받침(qy < 0)과 이으면 원점을 지나지 않는다. (1, 1) 이면 보간 중간이 굴 안으로 들어가 땅에 가로 틈이 났다
@@ -350,8 +354,8 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       if (nearR && hg.dT[q.i] > -40) { const m = hg.med[q.i], E = hg.edge[q.k][q.i], G = Scene.boreGeom(m - 1.1, E + 1.1); qx = (au - G.c) / (G.A + 0.45) / 8; qy = (z - hg.deckZ(q) - G.zc) / (G.B + 0.45) / 8; bore = true;
         // 갱문 앞 받침은 도려내지 않는다 — 길 옆 땅에 구멍이 났다. 타원 바로 아래로 내려 두면 갱구 벽부터 뚫린다
         if (hg.dT[q.i] <= 0.5 && Math.hypot(qx, qy) < 0.131) qy = -Math.sqrt(Math.max(0, 0.0172 - qx * qx)); }
-      if (eco) { const C = this.ecoCol(x, y, z, nx / l, ny / l, 1 / l, cut, fo); this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, C[0], C[1], C[2], rdw * 255, qx, qy); }
-      else this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, cut * 255, 0, fo * 255, rdw * 255, qx, qy);
+      if (eco) { const C = this.ecoCol(x, y, z, nx / l, ny / l, 1 / l, cut, fo, ub); this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, C[0], C[1], C[2], rdw * 255, qx, qy); }
+      else this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, cut * 255, ub * 76, fo * 255, rdw * 255, qx, qy);
     }
     // 치맛단
     const drop = h * 1.2 + 1;
@@ -420,7 +424,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     this.vgTodo = false;
     for (let s = 0; s < rd.n - 1; s += per) {
       const e = Math.min(rd.n - 1, s + per), Q = [], ox = rd.X[s], oy = rd.Y[s], oz = Math.round(rd.z[s]), g = {};
-      const at = (i, k, a, dz) => { const h = rd.H[i], sg = k ? -1 : 1, u = sg * a; g.e = rd.e[i]; return [rd.X[i] + Math.sin(h) * u - ox, rd.Y[i] - Math.cos(h) * u - oy, rd.z[i] + rd.crossZ(g, u) + dz - oz]; };
+      const at = (i, k, a, dz) => { const h = rd.H[i], sg = k ? -1 : 1, u = sg * a; g.e = rd.e[i]; g.med = hg.med[i]; return [rd.X[i] + Math.sin(h) * u - ox, rd.Y[i] - Math.cos(h) * u - oy, rd.z[i] + rd.crossZ(g, u) + dz - oz]; };
       const quad = (i, j, k, a0, a1, z0, z1, b0, b1, y0, y1) => { const p = [at(i, k, a0, z0), at(j, k, b0, y0), at(j, k, b1, y1), at(i, k, a1, z1)]; Q.push(p); };
       for (let i = s; i < e; i += st) {
         const j = Math.min(e, i + st), tun = hg.dT[i] > 0 && hg.dT[j] > 0, br = hg.dB[i] > 0 || hg.dB[j] > 0;
@@ -498,6 +502,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       this.uniEnv(P); gl.uniform1i(U('N'), 0); gl.uniform2f(U('f'), R.focal / (W / 2), R.focal / (H / 2)); gl.uniform2f(U('d'), (F + n) / (F - n), -2 * F * n / (F - n));
       gl.uniform3f(U('cR'), R.rx, R.ry, R.rz); gl.uniform3f(U('cU'), R.ux, R.uy, R.uz); gl.uniform3f(U('cF'), R.fx, R.fy, R.fz);
       if (U('wet')) gl.uniform1f(U('wet'), E.wet); if (U('tm')) gl.uniform1f(U('tm'), E.time % 4000); if (U('eye')) gl.uniform3f(U('eye'), R.cx, R.cy, R.cz); if (U('wz')) gl.uniform1f(U('wz'), this.rd.waterZ);
+      if (U('ct')) { let c = null, b = 1e18; for (const q of this.rd.cities || []) { const d = Math.hypot(q.x - R.cx, q.y - R.cy); if (d < b) { b = d; c = q; } } if (c) gl.uniform4f(U('ct'), c.x, c.y, c.c, c.sn); }
       off(A); const uo = U('o'), uw = U('oW');
       for (const c of list) fn(c, (b, x, y, z) => {
         gl.uniform3f(uo, x - R.cx, y - R.cy, z - R.cz); if (uw) gl.uniform3f(uw, x, y, z);

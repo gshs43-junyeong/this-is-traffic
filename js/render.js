@@ -553,7 +553,7 @@ const Render = {
     draw(this.gpuFog ? this.hwyProgs() : T ? this.pSolidFx : this.pSolid, this.bOp, false);
     draw(this.gpuFog ? this.hwyProgs() : this.pSolid, this.bMk, false);
     // ★ 고속도로 — 차 · 도로를 먼저, 땅을 가까운 것부터, 하늘을 맨 뒤에. 가려질 픽셀을 셈하지 않아 느린 GPU 에서 크게 빨라진다
-    if (this.gpuFog) { HwStatic.draw(gl, n, F); if (this.preFlush) this.preFlush(gl, n, F); }
+    if (this.gpuFog) { HwStatic.draw(gl, n, F); HwyCity.draw(gl, n, F, Scene.sc); if (this.preFlush) this.preFlush(gl, n, F); }
     // 표지판 글씨 — 불투명, 깊이 판정
     if (this.texQ && this.texQ.size) {
       const P = this.gpuFog ? this.pTexF : this.pTex;
@@ -640,7 +640,7 @@ const Scene = {
     if (Render.gl) { ctx.clearRect(0, 0, W, H); Render.glBegin(); }
     if (!G) { this.sky(skyCtx, W, H, pal, sc); if (!sc.inTunnel) this.hills(skyCtx, W, H, pal, sc); }
     if (typeof HwyFx !== 'undefined' && sc.road.ics) HwyFx.sync(sc);
-    if (G) { HwyTerra.attach(sc.road, sc.corrA, sc.corrB); HwyTerra.setEnv(sc); Render.preFlush = (gl, n, F) => HwyTerra.draw(gl, n, F); }
+    if (G) { HwyTerra.attach(sc.road, sc.corrA, sc.corrB); HwyBridge.plan(sc.road); HwyTerra.setEnv(sc); HwyCity.sync(sc.road, sc.timeOfDay + sc.weather); Render.preFlush = (gl, n, F) => HwyTerra.draw(gl, n, F); }
     else Render.preFlush = null;
     if (G) { HwStatic.pick(sc); this.traffic(ctx, sc); } else this.corridor(ctx, sc);
     if (typeof HwyFx !== 'undefined' && sc.road.ics && !sc.inTunnel) HwyFx.draw(ctx, sc);     // 표지판 · 휴게소 · 영업소 · 분기점 연결로
@@ -1461,6 +1461,7 @@ const Scene = {
     if (this.G) {      // 상행 · 하행 다리 — 차도가 벌어진 곳은 두 다리가 따로 선다. 상자 거더 · 코핑 · 교각은 땅까지
       const dk = this.haze('#77746d', dist), web = this.haze('#96928a', dist), wide = a.med > 2.6 || b.med > 2.6, cross = Math.floor(a.sRoad / 40) !== Math.floor(b.sRoad / 40);
       const sec = cross ? this.section((Math.floor(a.sRoad / 40) + 1) * 40) : null;
+      const brk = typeof HwyBridge !== 'undefined' ? HwyBridge.structAt(this.road, (a.sRoad + b.sRoad) / 2) : null;
       for (const sg of [1, -1]) {
         const O = (q) => sg > 0 ? q.aSh + 0.6 : q.bSh - 0.6, I = (q) => wide ? sg * (q.med - 0.62) : 0;
         const o0 = O(a), o1 = O(b), i0 = I(a), i1 = I(b), wo0 = o0 - sg * 2.6, wo1 = o1 - sg * 2.6, wi0 = wide ? i0 + sg * 2.2 : 0, wi1 = wide ? i1 + sg * 2.2 : 0;
@@ -1473,11 +1474,9 @@ const Scene = {
           this.quad(this.pt(a, i0, -1.1), this.pt(b, i1, -1.1), this.pt(b, wi1, -1.2), this.pt(a, wi0, -1.2), dk);
           this.quad(this.pt(a, wi0, -1.2), this.pt(b, wi1, -1.2), this.pt(b, wi1 + sg, -2.9), this.pt(a, wi0 + sg, -2.9), web);
         }
-        if (!sec) continue;
-        const oS = O(sec), iS = wide ? I(sec) : sg * 1.2, mid = (oS + iS) / 2, wd = Math.abs(oS - iS), hd = sec.g.hdg, p = this.pt(sec, mid, 0), gz = this.road.hg.z(p[0], p[1]), top = p[2] - 4.5;
-        if (top - gz < 0.6) continue;
-        this.box(ctx, p[0], p[1], gz - 1, hd, 2.4, Math.min(5, wd * 0.34), top - gz + 1.1, 0, '#a5a199', 1, dist, true);
-        this.box(ctx, p[0], p[1], top, hd, 2.8, wd * 0.74, 1.6, 0, '#aeaaa1', 1, dist, true);
+        if (!sec || (brk && HwyBridge.inMain(brk, sec.sRoad, 6))) continue;          // 주경간 안에는 교각이 없다
+        const oS = O(sec), iS = wide ? I(sec) : sg * 1.2, w0 = Math.min(oS, iS), w1 = Math.max(oS, iS), wd = w1 - w0;
+        HwyFx.pierSet((w) => this.pt(sec, w, 0), [w0 + wd * 0.27, w0 + wd * 0.73], this.pt(sec, (w0 + w1) / 2, 0)[2] - 2.9, sec.g.hdg, 2.2, 'main', dist, '#a9a59d');
       }
       return;
     }

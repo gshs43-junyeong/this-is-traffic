@@ -99,6 +99,7 @@ const HwyFx = {
       }
     }
     rd.pads = pads;
+    HwyCity.plan(rd, this.sites, (x, y) => rd._terr0(x, y));
     /* 덧길 표본 — 64 m 칸으로 찾는다. 길마다 가장 가까운 표본 하나 */
     rd.auxPts = [];
     const H = new Map(), put = (id, x, y, z, h, dx, dy) => {
@@ -123,16 +124,19 @@ const HwyFx = {
       return out;
     };
     /** 건너는 길 둘레에서는 원경 산줄기를 재운다 (0 = 없음 · 1 = 그대로) */
-    rd.quiet = (x, y) => { let k = 1; for (const G of this.jx || []) { const [t, w] = this.TW(G, x, y), e = Math.max(0, t - G.t1, G.t0 - t); k = Math.min(k, smoothstep((Math.hypot(w, e) - 90) / 800)); } return k; };
+    rd.quiet = (x, y) => { let k = 1; for (const G of this.jx || []) { const [t, w] = this.TW(G, x, y), e = Math.max(0, t - G.t1, G.t0 - t); k = Math.min(k, smoothstep((Math.hypot(w, e) - 90) / 800)); }
+      for (const c of rd.cities) k = Math.min(k, smoothstep((Math.hypot(x - c.x, y - c.y) / c.R - 1.05) / 1.1)); return k; };
     rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && q.z - q.T < 7) return true; return false; };
+    rd.auxAt = aux;
     /** 시설 · 덧길이 앉은 자리인가 (나무 · 숲을 두지 않는다) */
-    rd.occupied = (x, y, m) => {
+    rd.occupied = (x, y, m) => HwyCity.w(rd, x, y) > 0.3 || rd.occupied0(x, y, m);
+    rd.occupied0 = (x, y, m) => {
       for (const p of rd.pads) { const dx = x - p.x, dy = y - p.y; if (Math.abs(dx * p.fx + dy * p.fy) - p.ha < (m || 0) && Math.abs(-dx * p.fy + dy * p.fx) - p.hc < (m || 0)) return true; }
       for (const [q, lat] of aux(x, y)) if (lat < q.h + 5 + (m || 0)) return true;
       return false;
     };
     rd.terrain = (x, y, berm) => {
-      let z = rd._terr0(x, y);
+      let z = HwyCity.grade(rd, x, y, rd._terr0(x, y));
       for (const p of rd.pads) {
         const dx = x - p.x, dy = y - p.y, a = Math.abs(dx * p.fx + dy * p.fy) - p.ha, b = Math.abs(-dx * p.fy + dy * p.fx) - p.hc;
         if (a > 35 || b > 35) continue;
@@ -169,7 +173,7 @@ const HwyFx = {
   P(corr, s, u, dz) {
     const rd = this.road, g = rd.at(corr.roadS(clamp(s, 0, corr.L)));
     const uu = corr.toRoadU(s, u), nx = Math.sin(g.hdg), ny = -Math.cos(g.hdg);
-    return [g.x + nx * uu, g.y + ny * uu, g.z + rd.crossZ(g, clamp(uu, -20, 20)) + (dz || 0)];
+    return [g.x + nx * uu, g.y + ny * uu, g.z + rd.crossZ(g, uu) + (dz || 0)];
   },
   inTunnel(corr, s) { return this.road.structAt(corr.roadS(clamp(s, 0, corr.L))) === 2; },
 
@@ -209,6 +213,11 @@ const HwyFx = {
       if (t === 'jct') continue;
       const o = this.outer(corr, site.s), c = this.P(corr, o.s, o.u + (t === 'rest' ? 40 : 150), 0);
       out.push({ key: 'st' + id, c, r: t === 'rest' ? 300 : 560, lod: [[620, 200], [1e9, 1000]], build: (D) => { if (D < 700) this.yardLights(site, t, 1); if (t === 'rest') this.restArea(site); else this.tollPlaza(site); } });
+    }
+    for (const st of this.road.structs) {
+      if (st.type !== 'bridge' || !st.main) continue;
+      const g = this.road.at((st.main[0] + st.main[1]) / 2), L = st.main[1] - st.main[0];
+      out.push({ key: 'br' + Math.round(st.s0), c: [g.x, g.y, g.z + 10], r: L / 2 + (st.side || 0) + 60, lod: [[140, 60], [480, 300], [1e9, 1000]], build: (D) => HwyBridge.build(this.road, st, D) });
     }
     for (const G of this.jx || []) {
       for (let t = Math.floor(G.t0 / 400) * 400; t < G.t1; t += 400) {
@@ -357,6 +366,35 @@ const HwyFx = {
     Render.grain = !!Render.gpuFog;
     try { return this.stripIn(pts, wl, wr, o, d); } finally { Render.grain = false; }
   },
+  /** (x, y) 에 지름 r 의 기둥을 세워도 되나 — top 아래로 지나는 길(본선 · 덧길 · 시설 터)을 건드리지 않아야 한다. own: 이 기둥이 받치는 길 */
+  clearAt(x, y, r, top, own) {
+    const rd = this.road, hg = rd.hg;
+    if (hg && own !== 'main') { const q = hg.proj(x, y); if (q.au < q.Eo + r + 0.8 && hg.dT[q.i] < 0 && rd.z[q.i] < top - 1) return false; }
+    if (rd.auxAt) for (const [q, lat] of rd.auxAt(x, y)) if (q.id !== own && lat < q.h + r + 0.8 && q.z < top - 1) return false;
+    for (const p of rd.pads || []) { const dx = x - p.x, dy = y - p.y; if (Math.abs(dx * p.fx + dy * p.fy) < p.ha + r && Math.abs(-dx * p.fy + dy * p.fx) < p.hc + r && p.z < top - 1) return false; }
+    return true;
+  },
+  /** 한 줄의 교각 — at(w): 가로 w 자리의 세계 점, ws: 바라는 기둥 자리들. 막힌 기둥은 안쪽이면 빼고 바깥이면 길 밖까지 벌려 세운 뒤 코핑으로 잇는다 */
+  pierSet(at, ws, top, hdg, size, own, d, color) {
+    const lo = ws[0], hi = ws[ws.length - 1], out = [], r = size * 0.7, gnd = (p) => this.ground(p[0], p[1]);
+    const c = at((lo + hi) / 2); if (top - gnd(c) < 1.2) return;
+    const ok = (w) => { const p = at(w); return this.clearAt(p[0], p[1], r, top, own); };
+    for (const w of ws) if (ok(w)) out.push(w);
+    if (out.length < ws.length) {
+      const go = (w, sg) => { for (let k = 0; k <= 26; k += 0.5) if (ok(w + sg * k)) return w + sg * k; return null; };
+      if (ws.length === 1) { out.length = 0; const a = go(lo - 3, -1), b = go(hi + 3, 1); if (a == null || b == null) return; out.push(a, b); }
+      else { if (!out.includes(lo)) { const a = go(lo, -1); if (a == null) return; out.unshift(a); } if (!out.includes(hi)) { const b = go(hi, 1); if (b == null) return; out.push(b); } }
+    }
+    const L = Math.min(...out), R = Math.max(...out), one = R - L < 0.1, cap = 1.4, col = color || '#b9b6ad';
+    for (const w of out) {
+      const p = at(w), g = Math.min(gnd(p), top - 0.5);
+      if (this.pierLog) this.pierLog.push([p[0], p[1], size / 2, top, own]);
+      Scene.box(this.ctx || Render.ctx, p[0], p[1], g - 1, hdg, size, size, top - cap - g + 1, 0, col, 1, d, true);
+    }
+    { const m = at((L + R) / 2); Scene.box(this.ctx || Render.ctx, m[0], m[1], top - cap, hdg, size * 1.15, one ? 5.2 : R - L + size * 1.4, cap, 0, col, 1, d, false); }
+  },
+  /** 연결로 한 점의 왼쪽 · 오른쪽 포장 끝 — h: 차로 반폭, sr: 오른쪽 길어깨 */
+  wL(p) { return p.h + RAMP_SH_IN; }, wR(p) { return p.h + p.sr; },
   stripIn(pts, wl, wr, o, d) {
     const ctx = this.ctx, night = this.sc.timeOfDay === 'night', pierC = '#b9b6ad';
     let run = 0;
@@ -366,20 +404,23 @@ const HwyFx = {
       const depth = Render.depth(a.x, a.y, a.z);
       if (depth < -60 || depth > Render.drawDist + 300) continue;
       d = Math.max(1, Render.distTo([a.x, a.y, a.z]));   // 안개는 이 조각까지의 거리로
-      const asph = Scene.haze(night ? '#2c2c30' : '#4b4c50', d), bar = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
+      const asph = Scene.roadTone(run, d), bar = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
       const surf = o.surf ? Scene.haze(o.surf(i), d) : asph;
-      Scene.quad(this.side(a, -wl), this.side(b, -wl), this.side(b, wr), this.side(a, wr), surf);
-      for (let mk = 0; mk < (o.marks || []).length; mk++) {
-        const [off, w, col, dash] = o.marks[mk];
-        if (dash && (Math.floor(run / dash) % 2)) continue;
-        if (o.markSkip && o.markSkip(i, mk)) continue;
-        const c = Scene.haze(col, d);
-        Scene.quad(this.side(a, off - w / 2, 0.03), this.side(b, off - w / 2, 0.03), this.side(b, off + w / 2, 0.03), this.side(a, off + w / 2, 0.03), c);
+      const la = -this.wL(a), lb = -this.wL(b), ra = this.wR(a), rb = this.wR(b);
+      Scene.quad(this.side(a, la), this.side(b, lb), this.side(b, rb), this.side(a, ra), surf);
+      // 양쪽 가장자리선 — 본선 램프와 같은 자리(차로 끝에서 0.22 m 안) · 같은 흰색이라 이어서 보인다
+      Render.layer = 2;
+      const white = Scene.haze(night ? '#eceade' : '#f2f2ec', d), up = (p) => 0.03 + (p.z3 ? 0.04 : 0);
+      if (d < 900) for (const sd of [-1, 1]) {
+        if (o.markSkip && o.markSkip(i, sd)) continue;
+        const oa = sd * (a.h - 0.22), ob = sd * (b.h - 0.22);
+        Scene.quad(this.side(a, oa - 0.09, up(a)), this.side(b, ob - 0.09, up(b)), this.side(b, ob + 0.09, up(b)), this.side(a, oa + 0.09, up(a)), white);
       }
+      Render.layer = 0;
       const forced = o.bridge && o.bridge(i);
-      if (forced) Scene.quad(this.side(a, -wl, -1.8), this.side(b, -wl, -1.8), this.side(b, wr, -1.8), this.side(a, wr, -1.8), Scene.haze('#8f8c84', d));
-      for (const [k, off] of [[0, -wl], [1, wr]]) {
-        const e0 = this.side(a, off), e1 = this.side(b, off);
+      if (forced) Scene.quad(this.side(a, la, -1.8), this.side(b, lb, -1.8), this.side(b, rb, -1.8), this.side(a, ra, -1.8), Scene.haze('#8f8c84', d));
+      for (const [k, off, ofb] of [[0, la, lb], [1, ra, rb]]) {
+        const e0 = this.side(a, off), e1 = this.side(b, ofb);
         const g0 = this.ground(e0[0], e0[1]), g1 = this.ground(e1[0], e1[1]);
         const h = Math.min(a.z - g0, b.z - g1);
         if (h > 2.6 || forced) {      // 교량 — 거더 옆면 (두께 1.8 m)
@@ -395,20 +436,9 @@ const HwyFx = {
           Scene.quad(e0, e1, [e1[0], e1[1], e1[2] + 1.0], [e0[0], e0[1], e0[2] + 1.0], bar);
         }
       }
-      // 교각 — 땅에서 높이 뜬 곳에만
+      // 교각 — 땅에서 높이 뜬 곳에만. 밑에 다른 길이 있으면 그 밖으로 벌려 문형으로 (pierSet)
       const pe = o.pierEvery || 3;
-      if (i % pe === 1) {
-        const gz = this.ground(a.x, a.y);
-        if (a.z - gz > 3 && !(o.noPier && o.noPier(i))) {
-          const hd = Math.atan2(a.dy, a.dx);
-          for (const off of o.piers || [0]) {
-            const q = this.side(a, off);
-            Scene.box(ctx, q[0], q[1], gz, hd, 1.8, 1.8, a.z - 1.5 - gz, 0, pierC, 1, d, true);
-          }
-          const c = this.side(a, (wr - wl) / 2);
-          Scene.box(ctx, c[0], c[1], a.z - 2.6, hd + Math.PI / 2, wl + wr - 1, 1.6, 1.1, 0, pierC, 1, d, false);
-        }
-      }
+      if (i % pe === 1 && !(o.noPier && o.noPier(i))) this.pierSet((w) => this.side(a, w), [0.3], a.z - 1.8, Math.atan2(a.dy, a.dx), 1.5, o.id, d, pierC);
     }
   },
 
@@ -704,8 +734,8 @@ const HwyFx = {
     };
     const zAtL = (tl) => this.zX(G, sg * tl);
     const D = { corr, S, name: site.name, sg, G };
-    const mk = (pts) => {           // [tl, wl, z] → { x, y, z, dx, dy } + 누적 길이
-      const out = pts.map(([tl, wl, z]) => { const p = Wl(tl, wl); return { x: p[0], y: p[1], z, tl, wl, dx: 0, dy: 0 }; });
+    const mk = (pts) => {           // [tl, wl, z, 반폭, 오른쪽 길어깨] → { x, y, z, h, sr, dx, dy } + 누적 길이
+      const out = pts.map(([tl, wl, z, h, sr]) => { const p = Wl(tl, wl); return { x: p[0], y: p[1], z, tl, wl, h: h || 3.3, sr: sr || 1.6, dx: 0, dy: 0 }; });
       const len = [0];
       for (let i = 0; i < out.length; i++) {
         const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
@@ -723,13 +753,13 @@ const HwyFx = {
     let zM = zAtL(t0 + RL);
     for (let k = 0; k <= nArc; k++) {
       const ph = ph0 + (1.5 * Math.PI - ph0) * k / nArc;
-      loop.push([t0 + RL * (-Math.cos(ph) + Math.cos(ph0)), w0 + RL * (Math.sin(ph) - Math.sin(ph0)), b0[2] + (zM - b0[2]) * smoothstep(k / nArc)]);
+      loop.push([t0 + RL * (-Math.cos(ph) + Math.cos(ph0)), w0 + RL * (Math.sin(ph) - Math.sin(ph0)), b0[2] + (zM - b0[2]) * smoothstep(k / nArc), corr.rampHalf(TB + RL * (1.5 * Math.PI - ph0) * k / nArc)]);
     }
     const tA = loop[loop.length - 1][0];
-    D.mS = tA - 15; D.mE = tA - 85;                   // 합류 — 붙어 달리다(15 m) 70 m 에 걸쳐 3 차로로
+    D.mS = tA - 15; D.mE = tA - 115;                  // 합류 — 붙어 달리다(15 m) 100 m 에 걸쳐 3 차로로
     for (let tl = tA - 5; tl > -X.RUN; tl -= (tl > D.mE - 40 ? 5 : 20)) {
       const k = smoothstep((D.mS - tl) / (D.mS - D.mE));
-      loop.push([tl, X.C + (lane3 - X.C) * k, zAtL(tl) - (tl > D.mE ? 0.03 : 0)]);
+      loop.push([tl, X.C + (lane3 - X.C) * k, zAtL(tl) - (tl > D.mE ? 0.03 : 0), lerp(3.3, 2.02, k), lerp(1.6, 2.58, k)]);
     }
     // ★ 땅 위로 — 사이를 직선으로 이으면 언덕에 묻힌다. 땅 + 0.5 m 아래로 내려가지 않게 하고 경사 6 % 로 다듬는다
     /* ★ 땅 위로 — 양 끝을 직선(종단)으로 이으면 사이의 언덕에 묻힌다. 땅 + 0.5 m 까지 올리되, 양 끝에서 6 % 로
@@ -758,11 +788,11 @@ const HwyFx = {
     const o0 = this.P(corr, S + RAMP_LEN, corr.rampLat(RAMP_LEN), corr.rampDz(RAMP_LEN));
     const tO = corr.rampLat(RAMP_LEN) + medAt(S + RAMP_LEN), wO = RAMP_LEN;
     const R2 = Math.min(X.R2, wO - X.C - 25), tD = tO + R2;
-    D.xS = tD + 90; D.xE = tD + 20;                   // 갈라짐 — 3 차로에서 70 m 에 걸쳐 빠져나와 50 m 붙어 달린다(tD+20 → tD)
+    D.xS = tD + 120; D.xE = tD + 20;                  // 갈라짐 — 3 차로에서 100 m 에 걸쳐 빠져나와 50 m 붙어 달린다(tD+20 → tD)
     const out = [];
     for (let tl = X.RUN; tl > tD; tl -= (tl > D.xS + 40 ? 20 : 5)) {
       const k = smoothstep((D.xS - tl) / (D.xS - D.xE));
-      out.push([tl, lane3 + (X.C - lane3) * k, zAtL(tl) - (tl < D.xS ? 0.03 : 0)]);
+      out.push([tl, lane3 + (X.C - lane3) * k, zAtL(tl) - (tl < D.xS ? 0.03 : 0), lerp(2.02, 3.3, k), lerp(2.58, 1.6, k)]);
     }
     const zD = zAtL(tD), nA = 70, arcL = R2 * Math.PI / 2, strL = Math.max(0, wO - (X.C + R2));
     for (let k = 0; k <= nA; k++) {
@@ -849,29 +879,30 @@ const HwyFx = {
     const T0 = ta0 == null ? G.t0 : ta0, T1 = tb0 == null ? G.t1 : tb0, cs = Render.rec && Render.rec.D > 500 ? 20 : 5;
     for (let t = T0; t < T1; t += Math.abs(t) < 260 ? cs : 20) stations.push(t);
     stations.push(T1);
-    let run = T0 - G.t0;
     for (let i = 0; i + 1 < stations.length; i++) {
       const ta = stations[i], tb = stations[i + 1], tm = (ta + tb) / 2;
       const pm = P3(tm, 0), d = Math.max(1, Render.distTo([pm[0], pm[1], pm[2]]));
-      run += tb - ta;
       const dep = Render.depth(pm[0], pm[1], pm[2]); if (dep < -40 || dep > Render.drawDist + 200) continue;
-      const asph = Scene.haze(night ? '#2c2c30' : '#4b4c50', d), shoulder = Scene.haze(night ? '#323236' : '#55565a', d);
-      const white = Scene.haze('#eceee6', d), yellow = Scene.haze('#e2b93b', d), conc = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
+      const asph = Scene.roadTone(ta, d), shoulder = Scene.haze(shade(Scene.pal.road, 0.86), d);
+      const white = Scene.haze(night ? '#eceade' : '#f2f2ec', d), conc = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
       const Q = (t0, t1, w0, w1, dz, col) => Scene.quad(P3(t0, w0, dz), P3(t1, w0, dz), P3(t1, w1, dz), P3(t0, w1, dz), col);
       const ga = Math.max(this.ground(...this.W(G, tm, -14)), this.ground(...this.W(G, tm, 14)));
       const zr = this.zX(G, tm), isBr = Math.abs(tm) < X.BR || zr - ga > 7;
       for (const side of [1, -1]) {
         const a = a3(side, tm), E = this.jxEdge(a), eL = X.L1 + X.LW * (2 + a);
+        Render.grain = !!Render.gpuFog;
         Q(ta, tb, side * 0.6, side * eL, 0, asph);
-        Q(ta, tb, side * eL, side * E, 0, shoulder);
+        Q(ta, tb, side * eL, side * E, 0, attached(side, tm) ? asph : shoulder);       // 연결로가 붙는 곳은 같은 아스팔트로 — 색 띠가 끊겨 보였다
+        Render.grain = false;
+        Render.layer = 2;
         if (d < 900) {
-          Q(ta, tb, side * (X.L1 - 0.22), side * (X.L1 - 0.08), 0.03, yellow);                        // 안쪽 가장자리 — 황색
-          const dash = (w, wid, on, per) => { if ((((side > 0 ? -run : run) % per) + per) % per < on) Q(ta, tb, side * (w - wid / 2), side * (w + wid / 2), 0.03, white); };
+          Q(ta, tb, side * (X.L1 - 0.22), side * (X.L1 - 0.08), 0.03, white);                         // 안쪽 가장자리
+          const dash = (w, wid, on, per) => { for (let k = Math.floor(ta / per); k * per < tb; k++) { const p = Math.max(ta, k * per), q = Math.min(tb, k * per + on); if (q > p) Q(p, q, side * (w - wid / 2), side * (w + wid / 2), 0.03, white); } };      // 자리로 끊는다 — 단면 간격으로 끊으면 먼 데서 실선이 됐다
           dash(X.L1 + X.LW, 0.15, 8, 20);
           if (a) { const D = side > 0 ? A : B, tl = side * tm, nearX = D && (Math.abs(tl - D.mE) < 220 || Math.abs(tl - D.xS) < 300); dash(X.L1 + 2 * X.LW, nearX ? 0.3 : 0.15, nearX ? 3 : 8, nearX ? 6 : 20); }
-          else Q(ta, tb, side * (eL + 0.08), side * (eL + 0.23), 0.03, white);
-          if (a) Q(ta, tb, side * (eL + 0.08), side * (eL + 0.23), 0.03, white);
+          Q(ta, tb, side * (eL - 0.09), side * (eL + 0.09), 0.03, white);
         }
+        Render.layer = 0;
         // 바깥 — 교량이면 콘크리트 난간 · 거더, 아니면 성토 비탈과 높은 곳만 가드레일
         const e0 = P3(ta, side * E), e1 = P3(tb, side * E);
         if (isBr) {
@@ -900,12 +931,7 @@ const HwyFx = {
         // 바닥판 아랫면 · 교각 (본선 차로 위에는 세우지 않는다)
         const Ea = this.jxEdge(a3(1, tm)), Eb = this.jxEdge(a3(-1, tm));
         Q(ta, tb, -Eb, Ea, -1.8, deck);
-        const pier = (tp) => Math.abs(tp) > 30 && Math.floor(ta / 32) !== Math.floor(tb / 32);
-        if (pier(tm)) {
-          const gz = this.ground(...this.W(G, ta, 0)), hd = Math.atan2(G.fy, G.fx);
-          for (const w of [-(Eb - 4), 0, Ea - 4]) { const q = P3(ta, w); Scene.box(ctx, q[0], q[1], Math.min(gz, q[2] - 2), hd, 1.8, 1.8, q[2] - 1.8 - Math.min(gz, q[2] - 2), 0, '#b9b6ad', 1, d, true); }
-          const c = P3(ta, (Ea - Eb) / 2); Scene.box(ctx, c[0], c[1], c[2] - 3.0, hd, Ea + Eb - 2, 1.8, 1.2, 0, '#b9b6ad', 1, d, false);
-        }
+        if (Math.abs(ta) > 24 && Math.floor(ta / 32) !== Math.floor(tb / 32)) this.pierSet((w) => P3(ta, w), [-(Eb - 4), 0, Ea - 4], this.zX(G, ta) - 1.8, Math.atan2(G.fy, G.fx), 1.8, 'x' + this.jx.indexOf(G), d, '#b9b6ad');
       }
     }
   },
@@ -913,6 +939,9 @@ const HwyFx = {
   jctRamps(D) {
     const X = this.JX, G = D.G, sg = D.sg, lane3 = X.L1 + X.LW * 2.5;
     const loopPts = D.loop.pts.slice(0, D.loopEnd + 1), onPts = D.onP.pts.slice(Math.max(0, D.onStart - 1));
+    // 본선 램프와 만나는 두 끝은 4 m 겹친다 — 단면 방향이 조금 달라 쐐기 틈이 났다
+    const ext = (p, k) => Object.assign({}, p, { x: p.x + p.dx * k, y: p.y + p.dy * k, z: p.z - 0.015 });
+    loopPts.unshift(ext(loopPts[0], -4)); onPts.push(ext(onPts[onPts.length - 1], 4));
     // 건너는 길에 붙어 달리는 구간 — 고리는 원호 다음, 바깥 연결로는 원호 앞
     const tD = D.xE - 20;
     for (let i = 0; i < D.loop.pts.length; i++) D.loop.pts[i].z3 = i >= D.nArc && D.loop.pts[i].tl > D.mE - 2;
@@ -920,31 +949,31 @@ const HwyFx = {
     const zone = (p) => p.z3;
     const under = (p) => Math.abs(p.tl) < X.BR && Math.abs(p.wl) < 22;      // 건너는 길 곁에서 본선 · 진출로 위를 지나는 곳
     const opt = (pts) => ({
-      marks: [[-1.8, 0.15, '#e2b93b'], [1.85, 0.15, '#eceee6']], markSkip: (i, k) => k === 0 && zone(pts[i]),
       par: [1, 1], parSkip: (i, k) => k === 0 && zone(pts[i]), noFill: (i) => zone(pts[i]), bridge: (i) => under(pts[i]),
-      piers: [1.1], pierEvery: 2,
+      pierEvery: 3,
     });
-    this.strip(loopPts, 2.4, 4.6, opt(loopPts), 0);
-    this.strip(onPts, 2.4, 4.6, opt(onPts), 0);
+    const gi = this.jx.indexOf(G) + '' + G.dirs.indexOf(D);
+    this.strip(loopPts, 0, 0, Object.assign(opt(loopPts), { id: 'l' + gi }), 0);
+    this.strip(onPts, 0, 0, Object.assign(opt(onPts), { id: 'o' + gi }), 0);
     // 합류 · 분류부 — 연결로 왼쪽 가장자리(흰 실선)와 그 사이 빗금
     const gore = (pts) => {
       let prev = null;
       for (const p of pts) {
         if (!zone(p)) { prev = null; continue; }
-        const tl = p.tl, wr = p.wl - 1.8, w0 = X.L1 + 2 * X.LW + 0.08;
+        const tl = p.tl, wr = p.wl - p.h + 0.22, w0 = X.L1 + 2 * X.LW;
         if (prev && Math.abs(prev.tl - tl) > 0.5) {
           const dist = Math.max(1, Render.distTo([p.x, p.y, p.z]));
           if (dist < 700) {
-            const white = Scene.haze('#eceee6', dist);
-            const L = (tt, ww) => { const q = this.W(G, sg * tt, sg * ww); return [q[0], q[1], this.zX(G, sg * tt) + 0.04]; };
-            const pw = prev.wl - 1.8;
-            if (pw - w0 > 0.15 || wr - w0 > 0.15) {
-              Scene.quad(L(prev.tl, pw - 0.15), L(tl, wr - 0.15), L(tl, wr), L(prev.tl, pw), white);
+            const white = Scene.haze('#f2f2ec', dist);
+            const L = (tt, ww) => { const q = this.W(G, sg * tt, sg * ww); return [q[0], q[1], this.zX(G, sg * tt) + 0.05]; };
+            if (wr - w0 > 0.15) {
+              Render.layer = 2;
               // 빗금 — 4 m 마다 비스듬히
               if (Math.floor(prev.tl / 4) !== Math.floor(tl / 4) && wr - w0 > 0.6) {
                 const tm = Math.round(tl / 4) * 4;
                 Scene.quad(L(tm, w0 + 0.1), L(tm + 0.35, w0 + 0.1), L(tm + 0.35 + (wr - w0) * 0.8, wr - 0.2), L(tm + (wr - w0) * 0.8, wr - 0.2), white);
               }
+              Render.layer = 0;
             }
           }
         }
@@ -998,7 +1027,7 @@ const HwyFx = {
     const G = this.P(corr, o.s + 160, o.u + 22, z0);
     for (const [da, du] of [[-10, -6], [10, -6], [-10, 6], [10, 6]]) { const p = this.P(corr, o.s + 160 + da, o.u + 22 + du, z0); Scene.box(ctx, p[0], p[1], p[2], g.hdg, 0.6, 0.6, 5.2, 0, '#e6e6e0', 1, d, false); }
     Scene.box(ctx, G[0], G[1], G[2] + 5.2, g.hdg, 30, 20, 0.9, 0, '#eeeeea', 1, d, false);
-    Scene.box(ctx, G[0], G[1], G[2] + 5.2, g.hdg, 30.4, 20.4, 0.35, 0.55, '#c8231c', 1, d, false);
+    Scene.box(ctx, G[0], G[1], G[2] + 5.2, g.hdg, 30.4, 20.4, 0.35, 0.45, '#c8231c', 1, d, false);
     for (const da of [-8, 0, 8]) for (const du of [-3, 3]) { const p = this.P(corr, o.s + 160 + da, o.u + 22 + du, z0); Scene.box(ctx, p[0], p[1], p[2], g.hdg, 1.0, 0.6, 1.7, 0, '#dcdcd6', 1, d, false); }
     // 기둥 간판 — 본선에서 보이는 높은 청색 판
     const pu = o.u - 4, ps = o.s - 260;
