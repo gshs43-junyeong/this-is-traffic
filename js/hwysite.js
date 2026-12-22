@@ -455,11 +455,11 @@ Object.assign(HwyFx, {
     // 램프에서 갈라져 접속로에 붙는 곡선 둘
     this.strip(X.arcOff, 0, 0, { noPier: () => true }, d); this.strip(X.arcOn, 0, 0, { noPier: () => true }, d);
     // 접속로 — 요금소 앞뒤로 넓어진다
-    const vE = vr - hw, vs = [vS]; for (let v = Math.ceil(vS / 5) * 5; v < vE; v += 5) if (v > vS + 0.5) vs.push(v); vs.push(vE);
+    const vE = vr - hw, vs = [vS]; for (let v = Math.ceil(vS / 5) * 5; v < vE; v += 5) if (v > vS + 0.5) vs.push(v); vs.push(vE); if (!vs.includes(vE - 13)) vs.push(vE - 13); vs.sort((p, q) => p - q);
     Render.grain = !!Render.gpuFog;
     for (let i = 0; i + 1 < vs.length; i++) Q([[-G.half(vs[i], -1), vs[i]], [-G.half(vs[i + 1], -1), vs[i + 1]], [G.half(vs[i + 1], 1), vs[i + 1]], [G.half(vs[i], 1), vs[i]]], asph);
     Render.grain = false;
-    for (const sd of [-1, 1]) this.skirt(F, vs.map((v) => [sd * G.half(v, sd), v, sd, 0]), d);
+    for (const sd of [-1, 1]) this.skirt(F, vs.filter((v) => v <= vE - 13).map((v) => [sd * G.half(v, sd), v, sd, 0]), d);
     { const w0 = G.half(T.v0 - 27, -1), w1 = G.half(T.v0 - 27, 1); Q([[-w0, T.v0 - 27], [-w0, T.v0 + 27], [w1, T.v0 + 27], [w1, T.v0 - 27]], conc, 1); }     // 콘크리트 포장
     // 노면 표시
     const path = (fq, v0, v1, w, col, dash, step) => { step = step || 2; for (let v = v0; v < v1 - 0.01; v += step) { const b = Math.min(v1, v + step); if (dash && ((v - v0) % (dash * 2)) >= dash) continue; line(fq(v), v, fq(b), b, w, col); } };
@@ -555,9 +555,9 @@ Object.assign(HwyFx, {
     const F = { P: (a, v, z) => F0.P(a, v, (z || 0) + nat.z(a)), H: F0.H }, line = (a0, v0, a1, v1, w, col) => this.stroke(F, a0, v0, a1, v1, w, col, d), Q = (pts, col) => Scene.quad(...pts.map((p) => F.P(p[0], p[1], p[2])), Scene.haze(col, d));
     this.strip(nat.path.pts, 0, 0, { markSkip: () => true, par: [1, 1], pierEvery: 3, id: site.natId }, d);
     Render.grain = !!Render.gpuFog;
-    for (const sd of [-1, 1]) for (let k = 0; k < 7; k++) {      // 모서리 부채꼴
+    for (const sd of [-1, 1]) for (let k = 0; k < 7; k++) {      // 모서리 — 곡선과 국도 사이만
       const p = (j) => { const t = Math.PI / 2 * j / 7; return [sd * (h + R - R * Math.cos(t)), vE - R + R * Math.sin(t)]; }, A = p(k), B = p(k + 1);
-      Q([[sd * h, vE - R], A, B, [sd * h, vE]], asph); Q([[sd * h, vE], B, [B[0], vE], [A[0], vE]], asph);
+      Q([A, B, [B[0], vE], [A[0], vE]], asph);
     }
     Render.grain = false;
     const S = []; for (let a = -E0; a <= E1; a += 10) S.push([a, vr + hw, 0, 1]); this.skirt(F, S, d);
