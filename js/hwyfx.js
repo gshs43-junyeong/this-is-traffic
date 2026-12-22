@@ -84,13 +84,14 @@ const HwyFx = {
   levelPads() {
     const rd = this.road;
     if (!rd._terr0) rd._terr0 = rd.terrain.bind(rd);
-    const pads = [];
+    const pads = []; rd.benches = [];
     for (const site of this.sites) {
       const t = site.inf.type; if (t === 'jct') continue;
       const corr = site.corr, o = this.outer(corr, site.s);
       // 휴게소: 주차장 · 건물 / 영업소: 접속로 · 요금소 광장 · 사무실, 그리고 일반국도 띠
       const z = this.P(corr, o.s, o.u, o.dz)[2] - 0.7;
       const boxes = t === 'rest' ? [[o.u - 6, o.u + 84, 250]] : [[o.u - 6, o.u + this.TOLL.vRoad - 4, 70], [o.u + this.TOLL.vRoad - 14, o.u + this.TOLL.vRoad + 14, 540]];
+      if (t === 'rest') rd.benches.push({ k: corr.dir > 0 ? 0 : 1, s: corr.roadS(o.s), ha: 232, u1: o.u + 80, dz: o.dz - 0.7 });
       for (const [u0, u1, ha] of boxes) {
         const c = this.P(corr, o.s, (u0 + u1) / 2, 0), f = this.P(corr, o.s + 1, (u0 + u1) / 2, 0);
         const fx = f[0] - c[0], fy = f[1] - c[1], L = Math.hypot(fx, fy) || 1;
@@ -98,8 +99,39 @@ const HwyFx = {
       }
     }
     rd.pads = pads;
-    const jx = this.jx || [];
-    rd.terrain = (x, y) => {
+    /* 덧길 표본 — 64 m 칸으로 찾는다. 길마다 가장 가까운 표본 하나 */
+    rd.auxPts = [];
+    const H = new Map(), put = (id, x, y, z, h, dx, dy) => {
+      rd.auxPts.push(x, y);
+      const q = { id, x, y, z, h, dx, dy, T: rd._terr0(x, y) };
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = (Math.floor(x / 64) + a) + ',' + (Math.floor(y / 64) + b); if (!H.has(k)) H.set(k, []); H.get(k).push(q); }
+    };
+    (this.jx || []).forEach((G, g) => {
+      for (let t = G.t0; t <= G.t1; t += 8) if (Math.abs(t) > this.JX.BR + 2) { const p = this.W(G, t, 0); put('x' + g, p[0], p[1], this.zX(G, t), 16, G.nx, G.ny); }
+      G.dirs.forEach((D, d) => [[D.loop.pts.slice(3, D.loopEnd), 'l'], [D.onP.pts.slice(D.onStart, -2), 'o']].forEach(([P, w]) => { for (let i = 0; i < P.length; i++) {
+        const p = P[i], n = P[i + 1] || p, m = Math.max(1, Math.ceil(Math.hypot(n.x - p.x, n.y - p.y) / 2.5));      // 2.5 m 마다 — 성기면 표본 사이에서 땅이 노면을 덮는다
+        if (Math.abs(p.tl) < this.JX.BR && Math.abs(p.wl) < 24) continue;
+        for (let k = 0; k < (n === p ? 1 : m); k++) { const f = k / m; put(w + g + d, lerp(p.x, n.x, f), lerp(p.y, n.y, f), lerp(p.z, n.z, f), 5, p.dx, p.dy); }
+      } }));
+    });
+    const none = [], aux = (x, y) => {
+      const L = H.get(Math.floor(x / 64) + ',' + Math.floor(y / 64)); if (!L) return none;
+      const best = new Map();
+      for (const q of L) { const d = (x - q.x) ** 2 + (y - q.y) ** 2, o = best.get(q.id); if (!o || d < o[1]) best.set(q.id, [q, d]); }
+      const out = [];
+      for (const [q, d] of best.values()) { const dx = x - q.x, dy = y - q.y, al = dx * q.dx + dy * q.dy, u = Math.abs(dx * q.dy - dy * q.dx); const lat = Math.abs(al) > 16 ? Math.sqrt(d) : u; if (lat < 60) out.push([q, lat]); }
+      return out;
+    };
+    /** 건너는 길 둘레에서는 원경 산줄기를 재운다 (0 = 없음 · 1 = 그대로) */
+    rd.quiet = (x, y) => { let k = 1; for (const G of this.jx || []) { const [t, w] = this.TW(G, x, y), e = Math.max(0, t - G.t1, G.t0 - t); k = Math.min(k, smoothstep((Math.hypot(w, e) - 90) / 800)); } return k; };
+    rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && q.z - q.T < 7) return true; return false; };
+    /** 시설 · 덧길이 앉은 자리인가 (나무 · 숲을 두지 않는다) */
+    rd.occupied = (x, y, m) => {
+      for (const p of rd.pads) { const dx = x - p.x, dy = y - p.y; if (Math.abs(dx * p.fx + dy * p.fy) - p.ha < (m || 0) && Math.abs(-dx * p.fy + dy * p.fx) - p.hc < (m || 0)) return true; }
+      for (const [q, lat] of aux(x, y)) if (lat < q.h + 5 + (m || 0)) return true;
+      return false;
+    };
+    rd.terrain = (x, y, berm) => {
       let z = rd._terr0(x, y);
       for (const p of rd.pads) {
         const dx = x - p.x, dy = y - p.y, a = Math.abs(dx * p.fx + dy * p.fy) - p.ha, b = Math.abs(-dx * p.fy + dy * p.fx) - p.hc;
@@ -107,16 +139,29 @@ const HwyFx = {
         const d = Math.hypot(Math.max(0, a), Math.max(0, b)), w = 1 - smoothstep(d / 35);
         z = z + (p.z - z) * w;
       }
-      // 분기점의 건너는 고속도로 — 노면보다 높은 땅은 깎는다(1 : 1.5 비탈). 본선 둘레(|t| < 90)는 본선 비탈 그대로
-      for (const G of jx) {
-        const dx = x - G.cx, dy = y - G.cy, t = dx * G.nx + dy * G.ny;
-        if (Math.abs(t) < 90 || Math.abs(t) > this.JX.LEN + 20) continue;
-        const w = Math.abs(dx * G.fx + dy * G.fy); if (w > 120) continue;
-        const k = smoothstep((Math.abs(t) - 90) / 40), cap = this.zX(G, t) - 0.35 + Math.max(0, w - 16.5) / 1.5;
-        if (z > cap) z = z + (cap - z) * k;
+      // 분기점의 건너는 길 · 연결로 — 땅깎기(1 : 1.3) · 낮은 흙쌓기(1 : 1.6). 7 m 넘게 뜨는 곳은 교량이라 땅을 두고 간다
+      // ★ 길마다 차례로 덮지 말 것 — 나중 길의 흙쌓기가 앞 길을 묻는다. 쌓기는 가장 높은 것, 깎기는 가장 낮은 것 하나로 모으고 깎기가 이긴다
+      let hi = 1e9, lo = -1e9;
+      for (const [q, lat] of aux(x, y)) {
+        const w = Math.max(0, lat - q.h - Math.max(2, (berm || 0) - 1)), zb = q.z - 0.5;
+        hi = Math.min(hi, zb + w / 1.3); lo = Math.max(lo, zb - w / 1.6 - 60 * smoothstep((q.z - q.T - 6) / 2));
       }
+      z = Math.min(Math.max(z, lo), hi); rd.auxHi = hi;
       return z;
     };
+  },
+  /** 휴게소 주차장 · 영업소 광장의 조명 기둥 — 밤에는 바닥에 빛이 고인다 */
+  yardLights(site, t) {
+    if (!this.road.hg) return;
+    const corr = site.corr, o = this.outer(corr, site.s), lit = this.sc.timeOfDay === 'day' ? 0 : this.sc.timeOfDay === 'dusk' ? 0.5 : 1;
+    const at = t === 'rest' ? [18, 58] : [this.TOLL.vRoad * 0.30, this.TOLL.vRoad * 0.62], ss = t === 'rest' ? [-150, -90, -30, 30, 90, 150] : [-30, 30];
+    for (const ds of ss) for (const v of at) {
+      const p = this.P(corr, o.s + ds, o.u + v, o.dz), d = Math.hypot(p[0] - Render.cx, p[1] - Render.cy, p[2] - Render.cz); if (d > 1500 || Render.depth(p[0], p[1], p[2]) < -20) continue;
+      if (d < 700) { Scene.box(this.ctx, p[0], p[1], p[2] - 0.8, 0, 0.22, 0.22, 11.8, 0, '#8d9095', 1, d, false); Scene.box(this.ctx, p[0], p[1], p[2] + 11, 0, 1.5, 1.5, 0.25, 0, '#c9ccd0', 1, d, false); }
+      if (!lit) continue;
+      Render.glow(p[0], p[1], p[2] + 10.8, clamp(420 / d, 1.6, 34) * Render.H / 720, '#fff0cc', '#fff0cc55', 0.95 * lit);
+      const R = 27, z = p[2] + 0.25; Render.pool([p[0] - R, p[1] - R, z], [p[0] + R, p[1] - R, z], [p[0] + R, p[1] + R, z], [p[0] - R, p[1] + R, z], '#ffe2ae', 0.55 * lit);
+    }
   },
   /** 차로 바깥 가장자리 (국소 횡거, 갓길 끝) */
   edgeU(corr, s) { return RoadStd.shL + RoadStd.laneW * (corr.nLane + corr.auxWidth(s)) + RoadStd.shR; },
@@ -141,6 +186,7 @@ const HwyFx = {
       const t = site.inf.type;
       this.signs(site, t);
       if (d0 < 2200) {
+        if (t !== 'jct') this.yardLights(site, t);
         if (t === 'rest') this.restArea(site);
         else if (t === 'jct') this.jct(site);
         else this.tollPlaza(site);
@@ -268,12 +314,16 @@ const HwyFx = {
   },
   /** 점 p 에서 진행 방향 오른쪽으로 off 만큼 */
   side(p, off, dz) { return [p.x + p.dy * off, p.y - p.dx * off, p.z + (dz || 0)]; },
-  ground(x, y) { return Math.max(this.road.terrain(x, y), this.road.waterZ); },
+  ground(x, y) { const rd = this.road; return rd.hg ? rd.hg.z(x, y) : Math.max(rd.terrain(x, y), rd.waterZ); },
   /**
    * 길 한 줄 — 노면(왼쪽 wl · 오른쪽 wr), 노면 표시, 난간, 그리고 땅과의 사이(성토 비탈 또는 교량 거더 · 교각).
    * o: { marks: [[off, w, color, dash]], par: [왼쪽, 오른쪽], parSkip(i, side), surf(i) 노면색, pierEvery }
    */
   strip(pts, wl, wr, o, d) {
+    Render.grain = !!Render.gpuFog;
+    try { return this.stripIn(pts, wl, wr, o, d); } finally { Render.grain = false; }
+  },
+  stripIn(pts, wl, wr, o, d) {
     const ctx = this.ctx, night = this.sc.timeOfDay === 'night', pierC = '#b9b6ad';
     let run = 0;
     for (let i = 0; i + 1 < pts.length; i++) {
@@ -300,7 +350,7 @@ const HwyFx = {
         const h = Math.min(a.z - g0, b.z - g1);
         if (h > 2.6 || forced) {      // 교량 — 거더 옆면 (두께 1.8 m)
           Scene.quad([e0[0], e0[1], e0[2] - 1.8], [e1[0], e1[1], e1[2] - 1.8], e1, e0, deck);
-        } else if ((a.z > g0 + 0.05 || b.z > g1 + 0.05) && !(o.noFill && o.noFill(i))) {   // 성토 — 1 : 1.5 비탈로 땅까지
+        } else if (!this.road.hg && (a.z > g0 + 0.05 || b.z > g1 + 0.05) && !(o.noFill && o.noFill(i))) {   // 성토 — 1 : 1.5 비탈로 땅까지
           const s = off < 0 ? -1 : 1, w0 = Math.max(0, a.z - g0) * 1.5 + 0.5, w1 = Math.max(0, b.z - g1) * 1.5 + 0.5;
           const f0 = this.side(a, off + s * w0), f1 = this.side(b, off + s * w1);
           f0[2] = this.ground(f0[0], f0[1]) - 0.2; f1[2] = this.ground(f1[0], f1[1]) - 0.2;
@@ -544,7 +594,7 @@ const HwyFx = {
      모의의 분기점 진출 · 진입 차(traffic.js JCT_*)는 rampT 를 이 길 위의 거리로 읽어 그대로 달린다(rampPose).
      건너는 길의 1 · 2 차로에는 배경 차가 차로마다 같은 속도로 다닌다 — 앞지르지 않으니 겹칠 일이 없다.
      좌표: 교차점(노즈의 본선 중심) 기준 t = 본선 오른쪽(n) 거리, w = 본선 진행(f) 거리. 국소(tl, wl) = 방향 부호 × (t, w). */
-  JX: { LEN: 1350, LW: 3.6, L1: 1.6, SHO: 2.8, C: 14.0, R2: 400, BR: 64 },
+  JX: { LEN: 4000, RUN: 1350, LW: 3.6, L1: 1.6, SHO: 2.8, C: 14.0, R2: 400, BR: 64 },
   /** w (한쪽 차도의 바깥쪽 거리) → 선 · 끝 */
   jxEdge(a) { return this.JX.L1 + this.JX.LW * (2 + a) + this.JX.SHO; },
   jctBuildAll() {
@@ -587,7 +637,15 @@ const HwyFx = {
       for (let i = 2; i < n - 2; i++) if (!bridge(ts[i])) z2[i] = (z[i - 2] + z[i - 1] + z[i] + z[i + 1] + z[i + 2]) / 5;
       z.set(z2);
     }
+    for (let i = 0; i < n; i++) z[i] = Math.max(z[i], rd.waterZ + 1.6);
     G.ts = ts; G.zs = z; G.ds = ds; G.gr = gr;
+    // 양쪽 팔 끝 — 휘어 돌아온 본선과 다시 만나기 전에 멈춘다
+    G.t0 = -X.LEN; G.t1 = X.LEN;
+    for (const sg of [1, -1]) for (let t = 600; t < X.LEN; t += 50) {
+      const p = this.W(G, sg * t, 0); let hit = false;
+      for (let i = 0; i < rd.n && !hit; i += 20) if (Math.abs(rd.X[i] - p[0]) < 220 && Math.abs(rd.Y[i] - p[1]) < 220) hit = true;
+      if (hit) { if (sg > 0) G.t1 = Math.max(600, t - 60); else G.t0 = -Math.max(600, t - 60); break; }
+    }
     return G;
   },
   /** (t, w) → 세계 [x, y] */
@@ -635,7 +693,7 @@ const HwyFx = {
     }
     const tA = loop[loop.length - 1][0];
     D.mS = tA - 15; D.mE = tA - 85;                   // 합류 — 붙어 달리다(15 m) 70 m 에 걸쳐 3 차로로
-    for (let tl = tA - 5; tl > -X.LEN; tl -= (tl > D.mE - 40 ? 5 : 20)) {
+    for (let tl = tA - 5; tl > -X.RUN; tl -= (tl > D.mE - 40 ? 5 : 20)) {
       const k = smoothstep((D.mS - tl) / (D.mS - D.mE));
       loop.push([tl, X.C + (lane3 - X.C) * k, zAtL(tl) - (tl > D.mE ? 0.03 : 0)]);
     }
@@ -651,6 +709,7 @@ const HwyFx = {
         const cap = Math.min(this.ground(q[0], q[1]) + 0.5, z0 + 0.06 * d[k], z1 + 0.06 * (Lt - d[k]));
         arr[i][2] = Math.max(arr[i][2], cap);
       }
+      for (let q = 0; q < 6; q++) { let pz = arr[from][2]; for (let i = from + 1; i < to; i++) { const z = arr[i][2]; arr[i][2] = (pz + z * 2 + arr[i + 1][2]) / 4; pz = z; } }      // 잔 땅 기복은 다듬는다
     };
     /* ★ 고리는 본선 노면 높이 아래로 내려가지 않는다 — 본선이 오르막인 쪽(반대 방향)에서는 고리가 갈라진 자리의
        노면 · 풀밭 밑으로 묻혀 난간만 본선 곁에 떠 보였다 */
@@ -667,7 +726,7 @@ const HwyFx = {
     const R2 = Math.min(X.R2, wO - X.C - 25), tD = tO + R2;
     D.xS = tD + 90; D.xE = tD + 20;                   // 갈라짐 — 3 차로에서 70 m 에 걸쳐 빠져나와 50 m 붙어 달린다(tD+20 → tD)
     const out = [];
-    for (let tl = X.LEN; tl > tD; tl -= (tl > D.xS + 40 ? 20 : 5)) {
+    for (let tl = X.RUN; tl > tD; tl -= (tl > D.xS + 40 ? 20 : 5)) {
       const k = smoothstep((D.xS - tl) / (D.xS - D.xE));
       out.push([tl, lane3 + (X.C - lane3) * k, zAtL(tl) - (tl < D.xS ? 0.03 : 0)]);
     }
@@ -711,7 +770,7 @@ const HwyFx = {
     const rng = new RNG(G.key * 31 + 7), cars = [], X = this.JX;
     const cfg = { limit: 100 };
     for (const side of [1, -1]) for (let lane = 0; lane < 2; lane++) {
-      const v0 = lane === 0 ? 27.5 : 24.0, span = 2 * X.LEN;
+      const v0 = lane === 0 ? 27.5 : 24.0, span = G.t1 - G.t0;
       let ph = rng.range(0, 60);
       while (ph < span) {
         const r = rng.next(), cls = r < 0.78 ? 'car' : r < 0.93 ? 'truck' : 'bus';
@@ -731,9 +790,9 @@ const HwyFx = {
     this.crossRoad(G);
     for (const D of G.dirs) this.jctRamps(D);
     // 배경 차
-    const T = this.sc.time || performance.now() / 1000, X = this.JX, span = 2 * X.LEN;
+    const T = this.sc.time || performance.now() / 1000, span = G.t1 - G.t0;
     for (const v of G.cars) {
-      const q = v.jx, s = ((q.ph + q.v0 * T) % span + span) % span, t = q.side > 0 ? X.LEN - s : -X.LEN + s;
+      const q = v.jx, s = ((q.ph + q.v0 * T) % span + span) % span, t = q.side > 0 ? G.t1 - s : G.t0 + s;
       const p = this.W(G, t, q.w), z = this.zX(G, t) + 0.03;
       const dep = Render.depth(p[0], p[1], z); if (dep < 1 || dep > Render.drawDist) continue;
       const h = Math.atan2(G.ny, G.nx) + (q.side > 0 ? Math.PI : 0);
@@ -750,8 +809,8 @@ const HwyFx = {
     const attached = (side, t) => { const D = side > 0 ? A : B; if (!D) return false; const tl = side * t; return (tl < D.loop.pts[D.nArc].tl + 4 && tl > D.mE - 2) || (tl > D.xE - 60 && tl < D.xS + 2); };
     const P3 = (t, w, dz) => { const p = this.W(G, t, w); return [p[0], p[1], this.zX(G, t) + (dz || 0)]; };
     const stations = [];
-    for (let t = -X.LEN; t < X.LEN; t += Math.abs(t) < 260 ? 5 : 20) stations.push(t);
-    stations.push(X.LEN);
+    for (let t = G.t0; t < G.t1; t += Math.abs(t) < 260 ? 5 : Math.abs(t) < 800 ? 20 : 40) stations.push(t);
+    stations.push(G.t1);
     let run = 0;
     for (let i = 0; i + 1 < stations.length; i++) {
       const ta = stations[i], tb = stations[i + 1], tm = (ta + tb) / 2;
@@ -782,7 +841,7 @@ const HwyFx = {
           if (!attached(side, tm)) { Scene.quad(e0, e1, [e1[0], e1[1], e1[2] + 1.0], [e0[0], e0[1], e0[2] + 1.0], conc); Scene.quad([e0[0], e0[1], e0[2] + 1.0], [e1[0], e1[1], e1[2] + 1.0], P3(tb, side * (E - 0.4), 1.0), P3(ta, side * (E - 0.4), 1.0), conc); }
         } else {
           const g0 = this.ground(e0[0], e0[1]), g1 = this.ground(e1[0], e1[1]);
-          if (e0[2] > g0 + 0.05 || e1[2] > g1 + 0.05) {
+          if (!this.road.hg && (e0[2] > g0 + 0.05 || e1[2] > g1 + 0.05)) {
             const w0 = Math.max(0, e0[2] - g0) * 1.5 + 0.6, w1 = Math.max(0, e1[2] - g1) * 1.5 + 0.6;
             const f0 = P3(ta, side * (E + w0)), f1 = P3(tb, side * (E + w1));
             f0[2] = this.ground(f0[0], f0[1]) - 0.2; f1[2] = this.ground(f1[0], f1[1]) - 0.2;

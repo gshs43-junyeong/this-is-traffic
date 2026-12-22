@@ -684,7 +684,8 @@ class Road {
       samp.push(this.terrain(this.X[i] + nx * off, this.Y[i] + ny * off));
     }
     samp.sort((a, b) => a - b);
-    this.waterZ = samp[Math.floor(samp.length * 0.08)];
+    let lo = 1e9; for (let i = 0; i < this.n; i++) if (this.z[i] < lo) lo = this.z[i];
+    this.waterZ = Math.min(samp[Math.floor(samp.length * 0.08)], lo - 1.8);       // ★ 가장 낮은 노면보다 아래 — 안 그러면 길이 호수에 잠긴다
   }
 
   /* ======================= 조회 ======================= */

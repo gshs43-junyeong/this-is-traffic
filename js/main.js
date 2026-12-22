@@ -91,14 +91,17 @@ const App = {
      낮춘다. 14 ms 아래로 여유가 생기면 천천히 되돌린다. 2 초마다 한 단계씩만 움직여
      화질이 깜빡이지 않게 한다. */
   adapt(raw) {
-    if (!(raw > 0) || raw > 0.25) return;                 // 탭 전환·일시정지 직후는 무시
+    // 탭 전환 · 일시정지 직후의 한 번은 무시하되, 잇달아 느리면 정말 느린 기기다 (예전에는 4 fps 아래에서 조절이 멈췄다)
+    if (!(raw > 0) || raw > 2) return;
+    if (raw > 0.25) { this.slowN = (this.slowN || 0) + 1; if (this.slowN < 3) return; } else this.slowN = 0;
     this.fMs = this.fMs ? this.fMs * 0.94 + raw * 1000 * 0.06 : raw * 1000;
     this.adaptT = (this.adaptT || 0) + raw;
     if (this.adaptT < 2) return;
     this.adaptT = 0;
     const q = Render.quality, res = this.res || 1;
     if (this.fMs > 25) {
-      if (q > 0.62) Render.quality = Math.max(0.6, q - 0.1);
+      if (this.fMs > 32 && Render.gpuFog && !HwyTerra.lite) { HwyTerra.setLite(true); this.fMs = 20; }      // 땅 셰이더를 간이로 — 한 번 내리면 되돌리지 않는다 (오락가락 방지)
+      else if (q > 0.62) Render.quality = Math.max(0.6, q - 0.1);
       else if (res > 0.62) { this.res = Math.max(0.6, res - 0.15); this.resize(); }
     } else if (this.fMs < 14) {
       if (res < 1) { this.res = Math.min(1, res + 0.1); this.resize(); }
@@ -381,7 +384,11 @@ const App = {
       if (Math.abs(lat) > lim) { const d = (Math.abs(lat) - lim) * sgn(lat); tx -= nx * d; ty -= ny * d; }
       tz = Math.min(tz, g.z + RoadStd.tunnelH - 1.4);
     } else {
-      tz = Math.max(tz, Math.max(rd.terrain(tx, ty), rd.waterZ) + 2.5);
+      const gnd = (x, y) => rd.hg ? rd.hg.z(x, y) : Math.max(rd.terrain(x, y), rd.waterZ);
+      tz = Math.max(tz, gnd(tx, ty) + 2.5);
+      // 초점까지 가는 시선을 산이 막으면 카메라를 들어 올린다 (화면이 언덕 뒷면으로 가득 찼다)
+      let up = 0; for (let k = 1; k < 10; k++) { const f = k / 10, z = lerp(tz, fz, f), h = gnd(lerp(tx, fx, f), lerp(ty, fy, f)) + 2; if (h > z) up = Math.max(up, (h - z) / (1 - f)); }
+      tz += Math.min(up, 160);
     }
     // 위치가 땅에 밀려 올라가도 시선은 늘 초점을 향한다
     const dx = fx - tx, dy = fy - ty, dz = fz - tz;
@@ -607,7 +614,7 @@ const App = {
        ★ 그대로 두면 터널 출구 근처에서 카메라가 산 안에 들어가 화면이 지형 면으로 뒤덮였다. */
     if (view !== 'cockpit') {
       if (c.structA && c.structA[c.jOf(sC)] === 2) tz = Math.min(tz, g.z + RoadStd.tunnelH - 1.4);
-      else tz = Math.max(tz, Math.max(rd.terrain(tx, ty), rd.waterZ) + 2.5);
+      else tz = Math.max(tz, (rd.hg ? rd.hg.z(tx, ty) : Math.max(rd.terrain(tx, ty), rd.waterZ)) + 1.6);
     }
     // 조향한 쪽을 조금 먼저 본다 — 굽이를 미리 읽게 되어 조작이 붙는다
     const look = (view === 'cockpit' ? 0.85 : 0.35) * p.eps + (view === 'high' ? 0 : 0.10 * (p.steer || 0));
