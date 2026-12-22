@@ -85,10 +85,12 @@ const MEM = { vRef: 70 * KMH, gain: 0.1, tauUp: 8, tauDown: 80 };   // 용량 �
 /* 차로 간 마찰 (Daganzo 2002; Jang & Cassidy 2012): 옆 차로가 막혀 있으면 빈 차로도 그보다 크게 빠르게 달리지 않는다.
    ★ 허용 차이는 옆 차로가 느릴수록 좁다 — 잘 달릴 때 dvFree, 거의 섰을 때 dvJam. 늘 40 km/h 로 두면 끝차로가
    15 km/h 로 기는 옆에서 1차로가 60 으로 지나가, 세 차로가 다 막히는 일이 없었다(혼잡 구간의 0~7 %). */
-const FRICTION = { dvFree: 40 * KMH, dvJam: 9 * KMH, v0: 15 * KMH, v1: 80 * KMH, look: 70, block: 30 * KMH };
-const frictionCap = (m) => m + lerp(FRICTION.dvJam, FRICTION.dvFree, clamp((m - FRICTION.v0) / (FRICTION.v1 - FRICTION.v0), 0, 1));
+const FRICTION = { dvFree: 40 * KMH, dvJam: 8 * KMH, v0: 40 * KMH, v1: 85 * KMH, far: 0.1, look: 70, block: 30 * KMH, head: 25 * KMH };
+/** 속도 m 으로 가는 흐름에서 d 차로 떨어진 차의 속도 상한 */
+const frictionCap = (m, d) => m + lerp(FRICTION.dvJam, FRICTION.dvFree, clamp((m - FRICTION.v0) / (FRICTION.v1 - FRICTION.v0), 0, 1)) * (1 + FRICTION.far * (d - 1));
 /* 합류 뒤 완화 — 끼어든 차와 그 뒤차는 좁은 간격을 받아들였다가 천천히 벌린다 (Laval & Leclercq 2008). 초 */
-const RELAX = { lane: 4, merge: 12 };
+const RELAX = { lane: 4, merge: 16 };
+const MERGE = { force: 0.3 };
 /* 램프 한 곳의 유입 상한 (한 차로, 대/시) */
 const RAMP_QMAX = 1500;
 const ON_GORE = RAMP_LEN * 2;
@@ -642,17 +644,23 @@ class Corridor {
   /** 이 차로 앞 400 m 안이 사고로 막혔는가 — 선 줄 옆을 지나는 차는 더 빨리 지나간다 (한 차로가 막힌 3차로의 남는 용량은 약 절반, HCM) */
   blockedAhead(lane, s) { for (const c of this.incidents) if (c.lane === lane && c.s > s - 20 && c.s - s < 400) return true; return false; }
 
-  /** 옆 주행차로 바로 앞 차에 맞춘 속도 상한 — 차로 간 마찰 (부가차로는 보지 않는다) */
+  flowV(l1, l2) { return Math.max(l1.v, l2.v); }
+  /** 다른 주행차로의 앞 흐름에 맞춘 속도 상한 — 차로 간 마찰 (부가차로는 보지 않는다).
+      ★ 바로 옆 차로만 보면 안 된다 — 한 차로 건널 때마다 허용 차이가 쌓여, 4 · 5 차로에서는 끝차로가 40 km/h 로
+      막혀도 1차로가 75~84 로 달렸다. 도로 폭 전체를 보고, 먼 차로일수록 조금만 더 봐준다. */
   updateFriction(v) {
     let m = Infinity;
     if (v.lane < this.nLane) {
-      for (const tl of [v.lane - 1, v.lane + 1]) {
-        if (tl < 0 || tl >= this.nLane) continue;
+      const ax = this.auxAt(v.s), head = ax && ax.type !== 'decel' && ax.s1 - v.s < ACCEL_LEN ? FRICTION.head : 0;      // 합류 구간 = 정체 머리
+      for (let tl = 0; tl < this.nLane; tl++) {
+        if (tl === v.lane) continue;
         // 앞쪽 두 대의 평균 — 한 대만 보면 정체 머리에서 막 출발한 화물차 하나가 옆 차로까지 붙잡는다
-        const arr = this.lanes[tl], k = this.seek(arr, v.s), l1 = arr[k], l2 = arr[k + 1];
+        const arr = this.lanes[tl], k = this.seek(arr, v.s), l1 = arr[k], l2 = arr[k + 1], d = Math.abs(tl - v.lane);
         if (!l1 || l1.obstacle || l1.s - v.s >= FRICTION.look) continue;
-        const w = l2 && !l2.obstacle && l2.s - v.s < FRICTION.look * 1.6 ? (l1.v + l2.v) / 2 : l1.v;
-        const cap = frictionCap(w) + (this.blockedAhead(tl, v.s) ? FRICTION.block : 0);
+        const pack = l2 && !l2.obstacle && l2.s - v.s < FRICTION.look * 1.6;
+        // 홀로 느린 차(오르막 화물차)는 흐름이 아니다 — 바로 옆 차로만 조심하고 크게 앞질러 간다
+        if (!pack && d > 1) continue;
+        const cap = (pack ? frictionCap(this.flowV(l1, l2), d) : l1.v + FRICTION.dvFree) + (this.blockedAhead(tl, v.s) ? FRICTION.block : head);
         if (cap < m) m = cap;
       }
     }
@@ -792,7 +800,7 @@ class Corridor {
       const mergeAux = cur === this.nLane ? this.auxAt(v.s) : null;
       const mergeLane = !!mergeAux && mergeAux.type !== 'decel' && mand.dir === dirLC;
       const followerYielding = !!foll && foll.yieldStamp === this.stepId && foll.yieldTo === v;
-      const forcedMerge = mergeLane && urg >= 0.65 && (!foll || followerYielding);
+      const forcedMerge = mergeLane && urg >= MERGE.force && (!foll || followerYielding);
       // 보통 차로변경은 간격을 지킨다. 합류차에 뒤차가 양보한 경우에는
       // 속도에 맞는 최소 여유만 확인하고, 정체된 가속차로 끝에서 막히지 않게 한다.
       // 일반 차로변경도 범퍼 사이 1.5 m + 속도 비례 여유는 둔다 (0.6 m 이면 정체 꼬리에서
@@ -801,6 +809,7 @@ class Corridor {
       const minBack = forcedMerge ? Math.max(2, foll ? foll.v * 0.25 : 0) : Math.max(1.5, foll ? foll.v * 0.45 : 0);
       if (lead && lead.s - v.s - lead.len < minFront) continue;
       if (foll && v.s - foll.s - v.len < minBack) continue;
+      if (this.ghostIn(tl, v, minFront, minBack)) continue;
 
       const aNew = this.mobilAccel(v, lead, v.s, v.v);
       const aNewF = foll && !foll.obstacle ? this.mobilAccel(foll, lead, foll.s, foll.v) : 0;
@@ -859,6 +868,17 @@ class Corridor {
     }
     v.blink = bestLane > cur ? 1 : -1;      // 기다리다 틈이 생겼다 — 이제 지시등을 켠다
     if (v.signalT <= 0) this.doLaneChange(v, bestLane, mand.dir === (bestLane > cur ? 1 : -1) ? mand.urg : 0);
+  }
+
+  /** 그 차로를 떠나는 중이지만 아직 몸이 걸쳐 있는 차가 들어갈 자리에 있는가.
+      ★ 차로 배열에서는 이미 빠졌으므로 따로 봐야 한다 — 안 보면 가운데 차로에서 나란히 겹치며 급제동했고,
+      양옆에서 들어오는 차로가 많은 5 차로에서 급제동이 3 차로의 네 배였다. */
+  ghostIn(lane, v, front, back) {
+    for (const g of this.ghosts) {
+      const x = g.v;
+      if (g.lane === lane && x !== v && x.alive && x.lcDur > 0 && x.lcT < 0.6 * x.lcDur && x.s > v.s - v.len - back && x.s - x.len < v.s + front) return true;
+    }
+    return false;
   }
 
   /** MOBIL 내부용 간이 IDM (잡음·동력한계 제외) */
@@ -1623,17 +1643,17 @@ class Corridor {
       let best = null;
       for (const p of was) { const d = z.head - p.head; if (d > -2200 && d < 800 && (best === null || Math.abs(d) < Math.abs(best))) best = d; }
       z.w = best === null ? NaN : best / 1000 / (240 / 3600);
-      z.kind = best === null || best > 400 ? 'new' : best < -400 ? 'moving' : 'fixed';
+      z.kind = best === null || best > 400 ? 'new' : best < -300 ? 'moving' : 'fixed';
       z.at = this.bottleneckAt(z.head);
       return z;
     });
   }
-  /** 정체 머리 가까이(상류 900 m ~ 하류 400 m)의 병목 이름 (없으면 '') */
+  /** 정체 머리 가까이의 병목 이름 (없으면 '') */
   bottleneckAt(s) {
     let best = '', bd = 1e9;
-    const see = (q, name) => { const d = s - q; if (d > -400 && d < 900 && Math.abs(d) < bd) { bd = Math.abs(d); best = name; } };
+    const see = (q, name, up = 400) => { const d = s - q; if (d > -up && d < 900 && Math.abs(d) < bd) { bd = Math.abs(d); best = name; } };
     for (const c of this.incidents) see(c.s, c.kind);
-    for (const r of this.onRamps) see(r.auxEnd, r.name + ' 합류부');
+    for (const r of this.onRamps) see(r.auxEnd - ACCEL_LEN / 2, r.name + ' 합류부', 600);      // 머리는 합류 구간 안에 선다
     for (const r of this.offRamps) see(r.s, r.name + ' 진출부');
     for (const a of this.aux) if (a.type === 'climb') see(a.s1, '오르막차로 끝');
     for (const st of this.road.structs) if (st.type === 'tunnel') see(this.dir > 0 ? st.s0 : this.L - st.s1, '터널 입구');

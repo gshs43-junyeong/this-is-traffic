@@ -8,6 +8,9 @@ const CASES = {
   합류1: { cfg: { seed: 1, length: 7500, demand: 1800, rampPct: 16.67, exitPct: 0 }, road: FLAT(IC), warm: 7, min: 14 },
   합류2: { cfg: { seed: 2, length: 7500, demand: 1800, rampPct: 16.67, exitPct: 0 }, road: FLAT(IC), warm: 7, min: 14 },
   합류3: { cfg: { seed: 3, length: 7500, demand: 1800, rampPct: 16.67, exitPct: 0 }, road: FLAT(IC), warm: 7, min: 14 },
+  사차로: { cfg: { seed: 1, length: 7500, lanes: 4, demand: 1950, rampPct: 15, exitPct: 0 }, road: FLAT(IC), warm: 7, min: 12 },
+  오차로: { cfg: { seed: 1, length: 7500, lanes: 5, demand: 1950, rampPct: 15, exitPct: 0 }, road: FLAT(IC), warm: 7, min: 12 },
+  오차로2: { cfg: { seed: 2, length: 7500, lanes: 5, demand: 1950, rampPct: 15, exitPct: 0 }, road: FLAT(IC), warm: 7, min: 12 },
   유령: { cfg: { length: 12000, demand: 1500 }, road: FLAT([]), warm: 2, min: 10, init: (c) => c.seedWideJam(9500, 1200) },
   사고: { cfg: { length: 7500, demand: 1500 }, road: FLAT([]), warm: 4, min: 8, init: (c) => { c.addIncident({ laneBlock: true, s: 5000, lane: 1 }); c.incidents[0].t = 1e9; } },
   한산: { cfg: { length: 14000, demand: 900, rampPct: 8, exitPct: 8 }, warm: 3, min: 8 },
@@ -46,6 +49,10 @@ function report() {
   ok(Z.length >= 15, `합류 끝에 정체가 붙어 있는 분 ${Z.length}/21`);
   ok(Z.filter((z) => z.kind === 'fixed').length / Z.length > 0.75, `그중 머리 고정 ${Math.round(Z.filter((z) => z.kind === 'fixed').length / Z.length * 100)} %`);
   ok(v[0] < 50 && v[0] < v[2] * 2.2, `정체 안 차로별 속도 ${v.map(Math.round).join(' / ')} km/h — 1차로도 막힌다`);
+  for (const [n, ks] of [['4차로', ['사차로']], ['5차로', ['오차로', '오차로2']]]) {
+    const Y = ks.flatMap((k) => R[k].jams.slice(-6).flat().filter((z) => Math.abs(z.head - MERGE_END) < 700)), u = (Y[0] ? Y[0].v : [NaN]).map((_, l) => mean(Y.map((z) => z.v[l])));
+    ok(Y.length >= ks.length * 5 && u[0] < 55 && u[0] < u[u.length - 1] * 1.7, `${n} 정체 안 차로별 속도 ${u.map(Math.round).join(' / ')} km/h — 1차로까지 막힌다`);
+  }
   const len = M.map((r) => Math.max(0, ...r.jams.slice(-3).flat().map((z) => z.head - z.tail)));
   ok(Math.min(...len) > 1500, `정체 길이 ${len.map((x) => (x / 1000).toFixed(1)).join(' · ')} km — 병목이 있는 동안 자란다`);
   const w = R.유령.jams.flat().filter((z) => z.kind === 'moving').map((z) => z.w);
