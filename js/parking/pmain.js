@@ -602,9 +602,9 @@ const PApp = {
       if (inR + outR > cap * 0.85) W.push(`입고 + 출고 ${inR + outR}대/시가 승강기 처리량(탑 ${nT}기 × 약 ${per}대/시 = ${cap}대/시)에 ${inR + outR > cap ? '넘칩니다' : '가깝습니다'} — 진입로 대기와 출고 대기가 길어지고, 줄이 넘치면 지나가는 차가 생깁니다. 가로를 늘려 탑을 더하면 줄어듭니다.`);
     } else {
       const lpr = $('#c_gate').value === 'lpr', two = +$('#c_lanes').value >= 2;
-      const exitCap = lpr ? (two ? 420 : 400) : (two ? 195 : 165);
-      if (outR > exitCap * 0.9) W.push(`나가는 차 ${outR}대/시가 출구 처리량(${lpr ? '번호판 인식' : '주차권 정산'} · 차단기 ${two ? 2 : 1}차로 약 ${exitCap}대/시)에 ${outR > exitCap ? '넘칩니다' : '가깝습니다'} — 출구 대기열이 안쪽 통로로 번져 들어오는 차까지 막습니다.${lpr ? '' : ' 번호판 인식으로 바꾸면 두 배 남짓이 됩니다.'}`);
-      if (inR > 300) W.push(`들어오는 차 ${inR}대/시 — 입구 바로 뒤 통로에서 주차하는 차가 길을 막아, 이 모형에서는 시간당 210~320대쯤에서 진입로에 줄이 섭니다. 병목이 차단기가 아니라 입구 뒤 통로라 차단기를 두 차로로 늘려도 거의 그대로이고, 진입 완충을 25 m 두면 늘어납니다(64×52 에서 329 → 411 대/시, 면은 9 % 줄어든다).`);
+      const exitCap = lpr ? (two ? 390 : 365) : (two ? 240 : 150);
+      if (outR > exitCap * 0.9) W.push(`나가는 차 ${outR}대/시가 출구 처리량(${lpr ? '번호판 인식' : '주차권 정산'} · 차단기 ${two ? 2 : 1}차로 약 ${exitCap}대/시)에 ${outR > exitCap ? '넘칩니다' : '가깝습니다'} — 출구 대기열이 안쪽 통로로 번져 들어오는 차까지 막습니다.${lpr ? '' : ' 차단기를 둘로 늘리거나 번호판 인식으로 바꾸면 늘어납니다.'}`);
+      if (inR > 300) W.push(`들어오는 차 ${inR}대/시 — 입구 바로 뒤 통로에서 주차하는 차가 길을 막아, 이 모형에서는 시간당 350~380대쯤에서 진입로에 줄이 섭니다. 병목이 차단기가 아니라 입구 뒤 통로라 차단기를 두 차로로 늘려도 거의 그대로입니다.`);
     }
     const el = $('#demWarn');
     el.innerHTML = W.join('<br>');
@@ -791,10 +791,10 @@ const PApp = {
         }
       }
       // 입구 · 출구
-      // 입구 안내판 — 빈자리 수 (찾는 차 몫은 뺀다) · 만차
+      // 입구 안내판 — 빈자리 수(왼쪽 위 간판 · 층별 합과 같다) · 만차
       const S = this.lastS || this.sim.summary(), freeN = S.open > 0 ? S.free : 0;
       const openG = this.cfg.fullGate === 'open';
-      for (const [ed, t] of [[G.gated.find((e) => e.kind === 'entry'), freeN ? `입구 · 빈자리 ${freeN}` : openG ? '입구 · 만차 (들여보냄)' : '입구 · 만차'], [G.gated.find((e) => e.kind === 'exit'), '출구']]) {
+      for (const [ed, t] of [[G.gated.find((e) => e.kind === 'entry'), freeN ? `입구 · 빈자리 ${freeN}${G.gated.some((e) => e.gate.hold) ? ' · 안이 붐벼 잠시 멈춤' : ''}` : openG ? '입구 · 만차 (들여보냄)' : '입구 · 만차'], [G.gated.find((e) => e.kind === 'exit'), '출구']]) {
         const q0 = ed.at(ed.gate.s - 6), q = Render.point(q0.x, q0.y, 2.6);
         if (!q) continue;
         ctx.fillStyle = '#10141bcc'; const w = ctx.measureText(t).width + 12;

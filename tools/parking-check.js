@@ -3,6 +3,7 @@
      node tools/parking-check.js                    (빠르게: 설정 15 가지 × 시드 1, 1 분 남짓)
      node tools/parking-check.js --long             (4 시간씩: 지하주차장 시드 12 · 나머지 시드 4)
      node tools/parking-check.js --long --part 1/3  (셋으로 나눠 따로 돌릴 때의 첫째 몫)
+     node tools/parking-check.js --only 기본,꼬불이   (그 설정만)
    설정마다 보는 것
      겹침   움직이는 차끼리 0.25 m 넘게 겹친 적이 있는 차의 비율 (2 % 넘으면 실패)
      조작   넣고 빼는 차가 세워 둔 차 · 기둥을 5 cm 넘게 파고든 횟수 (하나라도 있으면 실패)
@@ -107,7 +108,9 @@ function run(name, conf, seed, T) {
     `주차 중앙 ${String(Math.round(med(sim.st.search))).padStart(3)} s  출차 중앙 ${String(Math.round(med(sim.st.exitT))).padStart(3)} s  포기 ${S.gaveUp}  교착 풀기 ${jam}${e || ' ✓'}`);
 }
 const jobs = [];
+const only = arg('--only') && arg('--only').split(',');
 for (const [name, c] of Object.entries(confs)) {
+  if (only && !only.includes(name)) continue;
   if (!long) jobs.push([name, c, 1, 900]);
   else for (let s = 1; s <= (name === '지하 3층' ? 12 : 4); s++) jobs.push([name, c, s, 14400]);
 }

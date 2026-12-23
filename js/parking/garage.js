@@ -365,7 +365,7 @@ function layoutGarage(cfg, D, e) {
   const sC = addEdge('street', -1, p.X, p.Y, 0, null, () => 0, 12.5); link(sC, nSx, nS1);
   G.street = [sA, sB, sC];
   G.streetIn = sA; G.streetOut = sC;
-  const mkGate = (ed, x, kind) => { ed.gate = { s: ed.project(x, gateY).s, kind, busy: null, t: 0, open: null, lift: 0 }; };
+  const mkGate = (ed, x, kind, y) => { ed.gate = { s: ed.project(x, y == null ? gateY : y).s, kind, busy: null, t: 0, open: null, lift: 0 }; };
   const lanes = cfg.lanes === 2 && e > 0 ? 2 : 1;       // 가장자리 열이 없으면 순환로가 벽에 붙어 두 갈래로 벌릴 자리가 없다
   G.lanes = lanes; G.gated = [];
   const pE = filletPath([[xe + r, ys], [xe, ys], [xe, yb + r]], r);
@@ -392,7 +392,9 @@ function layoutGarage(cfg, D, e) {
       const q = filletPath([[x, ySp], [x + dx, ySp + 4 * sg], [x + dx, yJn - 4 * sg], [x, yJn]], 4);
       const l2 = addEdge(kind, gi, q.X, q.Y, 0, null, () => 0, 3.0); link(l2, ndS, ndJ);
       const post = addEdge(kind, gi, P.X, P.Y, s1, L, () => 0, 3.0); link(post, ndJ, n1);
-      mkGate(l1, x, kind === 'entry' ? 'in' : 'out'); mkGate(l2, x + dx, kind === 'entry' ? 'in' : 'out');
+      // 차단기는 갈라진 곳에서 차 한 대 + 벌어지는 길이만큼 안쪽에 — 가까우면 기다리는 차 꽁무니가 옆 차로 입구를 막아 한 줄이나 마찬가지였다
+      const gy = kind === 'entry' ? gateY + 1 : gateY - 3.5;
+      mkGate(l1, x, kind === 'entry' ? 'in' : 'out', gy); mkGate(l2, x + dx, kind === 'entry' ? 'in' : 'out', gy);
       G.gated.push(l1, l2);
       return { pre, l1, l2, post };
     };
@@ -646,21 +648,25 @@ function placeStalls(G) {
 
 /* ---------- 순환 고리 ---------- */
 /**
- * 층 안에서 한 바퀴 돌아 제자리로 오는 길들. 고리가 차로 꽉 차면 아무도 못 움직이므로(고리 교착),
- * 밖에서 들어오는 차는 고리에 빈자리가 하나는 남을 때만 들인다 — park.js ringFull.
+ * 한 바퀴 돌아 제자리로 오는 길들 — 층 안의 고리(순환로 + 통로)와 층을 오르내리는 고리(오르막 → 위층 → 내리막 → 아래층).
+ * 고리가 차로 꽉 차면 아무도 못 움직이므로(고리 교착), 밖에서 들어오는 차는 빈자리가 남을 때만 들인다 — park.js ringFull.
  */
 function findRings(G) {
   G.rings = [];
-  const seen = new Set();
+  const seen = new Set(), inside = (e) => e.kind === 'loop' || e.kind === 'aisle' || e.kind === 'rampA' || e.kind === 'rampB';
   for (const e0 of G.edges) {
-    if (e0.level < 0 || (e0.kind !== 'loop' && e0.kind !== 'aisle')) continue;
-    const prev = new Map([[e0.to, null]]), q = [e0.to]; let hit = false;
-    while (q.length && !hit) {
-      const u = q.shift();
-      for (const e of u.outs) if (e.level === e0.level && (e.kind === 'loop' || e.kind === 'aisle') && !prev.has(e.to)) { prev.set(e.to, e); q.push(e.to); if (e.to === e0.from) { hit = true; break; } }
+    if (!inside(e0)) continue;
+    const flat = e0.kind === 'loop' || e0.kind === 'aisle', ok = (e) => (flat ? e.level === e0.level && (e.kind === 'loop' || e.kind === 'aisle') : inside(e));
+    // 거리순으로 가장 짧은 되돌아오는 길 (다익스트라 — 노드가 적어 단순하게)
+    const dist = new Map([[e0.to, 0]]), prev = new Map(), open = [e0.to], done = new Set();
+    while (open.length) {
+      let bi = 0; for (let i = 1; i < open.length; i++) if (dist.get(open[i]) < dist.get(open[bi])) bi = i;
+      const u = open.splice(bi, 1)[0]; if (done.has(u)) continue; done.add(u);
+      if (u === e0.from || dist.get(u) > 420) break;
+      for (const e of u.outs) if (ok(e)) { const d = dist.get(u) + e.len; if (d < (dist.has(e.to) ? dist.get(e.to) : Infinity)) { dist.set(e.to, d); prev.set(e.to, e); open.push(e.to); } }
     }
-    if (!hit && e0.to !== e0.from) continue;
-    const L = [e0]; for (let u = e0.from; prev.get(u); u = prev.get(u).from) L.push(prev.get(u));
+    if (!done.has(e0.from) || (e0.from !== e0.to && !prev.has(e0.from))) continue;
+    const L = [e0]; for (let u = e0.from; u !== e0.to; u = prev.get(u).from) L.push(prev.get(u));
     const key = L.map((e) => e.id).sort((a, b) => a - b).join();
     if (seen.has(key)) continue; seen.add(key);
     const R = { edges: L, cap: Math.floor(L.reduce((a, e) => a + e.len, 0) / 6.6) };

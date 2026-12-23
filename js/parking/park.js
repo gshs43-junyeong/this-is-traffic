@@ -25,12 +25,12 @@ const PCLASS = [
 const PDT = 0.05;
 const V_MAN_F = 1.5, V_MAN_R = 1.0;
 
-let carSeq = 0;
 class PCar {
   constructor(sim, role, forceKey) {
     const rng = sim.rng;
     const c = forceKey ? PCLASS.find((k) => k.key === forceKey) : rng.weighted(PCLASS.map((k) => [k, k.share]));
-    this.id = ++carSeq; this.cls = c; this.role = role;
+    this.id = sim.seq = (sim.seq || 0) + 1;      // 모의마다 1 부터 — 번호로 정하는 버릇이 있어, 이어 세면 같은 시드가 다르게 흘러간다
+    this.cls = c; this.role = role;
     this.len = c.len; this.wid = c.wid; this.hei = c.hei;
     this.wb = this.len * 0.6; this.ohF = this.len * 0.2; this.ohR = this.len * 0.2;
     this.color = rng.weighted(CAR_COLORS);
@@ -322,7 +322,7 @@ class ParkSim {
     dist[nd.id] = 0;
     const open = [nd], done = this._dn || (this._dn = new Uint8Array(N)); done.fill(0);
     let best = null, bc = Infinity;
-    const lv0 = nd.level;
+    const lv0 = nd.level, lvF = this.vacancy().lv;
     while (open.length) {
       let bi = 0; for (let i = 1; i < open.length; i++) if (dist[open[i].id] < dist[open[bi].id]) bi = i;
       const u = open[bi]; open[bi] = open[open.length - 1]; open.pop();
@@ -341,6 +341,7 @@ class ParkSim {
           let c = dist[u.id] + Math.abs(dl) * 45 - Math.min(30, ed.stalls.length * 2);
           if (v.seen.has('f' + ed.id)) c -= 25;
           if (dl !== 0 && Math.sign(dl) !== v.pref) c += 350;
+          if (dl !== 0 && !lvF[ed.level]) c += 500;       // 경사로 앞의 층별 만차 표시를 본다 — 빈 면이 없는 층으로 오르내리는 차들이 두 층을 이은 고리를 메웠다
           c += jam * 10;
           if (c < bc) { bc = c; best = f; }
         }
@@ -396,7 +397,13 @@ class ParkSim {
       if (v.waitT > 45 || !v.stall || v.stall.next !== v) this.dropStall(v);
     }
     this.gateLogic(v, dt);
-    if (v.mode !== 'drive') return;
+    /* 차단기가 둘이면 갈라지는 목에서 짧은 줄로 바꿔 선다 — 멀리서 정한 차로를 고집하면 옆 차단기가 비어도 한 줄로 서서
+       차로를 늘린 보람이 없었다 */
+    const E = v.edge, two = E.two != null ? E.two : (E.two = E.to.outs.length > 1 && E.to.outs.every((e) => e.gate));
+    if (two && E.len - v.s < 7) {
+      const q = (e) => e.cars.length + (e.gate.busy ? 0.5 : 0), cur = v.route[v.ri + 1], b = E.to.outs.reduce((p, e) => (q(e) < q(p) ? e : p));
+      if (cur && b !== cur && q(b) < q(cur) - 0.4 && !v.res.includes(cur.to)) { v.route.length = v.ri + 1; v.route.push(b); v.path = null; this.planAhead(v); }
+    }
     if (v.inside && !v.leaving && !v.giveUp) this.parkLogic(v, dt);
     this.pose(v);
     // 갈림길에서 꺾기 전 방향지시등 (15 m 앞까지)
@@ -749,6 +756,8 @@ class ParkSim {
       g.t -= dt;
       if (g.t <= 0) {
         if (g.kind === 'in' && !this.admit(v)) { g.t = 1.0; g.full = true; return; }
+        if (g.kind === 'in' && this.crowded()) { g.t = 1.0; g.hold = true; return; }
+        g.hold = false;
         g.full = false;
         g.busy = null; g.open = v; g.lift = 0;
         this.passGate(v, g);
@@ -766,8 +775,8 @@ class ParkSim {
   /** 빈 면과 찾는 차를 종류별로 센다. 찾는 차는 앞으로 빈 면 하나씩을 가져갈 몫 */
   vacancy() {
     if (this._vc && this._vc.t === this.time) return this._vc;
-    const V = { t: this.time, free: { gen: 0, ev: 0, dis: 0, mini: 0 }, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, nHunt: 0, noseIn: 0 };
-    for (const s of this.G.stalls) if (s.state === 'free') { V.free[s.type || 'gen']++; V.nFree++; if (s.out === false && s.type === 'gen') V.noseIn++; }
+    const V = { t: this.time, free: { gen: 0, ev: 0, dis: 0, mini: 0 }, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, nHunt: 0, noseIn: 0, lv: this.G.levels.map(() => 0) };
+    for (const s of this.G.stalls) if (s.state === 'free') { V.free[s.type || 'gen']++; V.nFree++; V.lv[s.level]++; if (s.out === false && s.type === 'gen') V.noseIn++; }
     for (const v of this.act || []) if (v.inside && v.searching && !v.stall && v.mode === 'drive') { V.hunt[v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : 'gen']++; V.nHunt++; }
     /* 일반 차가 쓸 수 있는 면 — 전용 구획을 쓸 수 있는 차도 일반 면을 가져갈 수 있어, 전용 면이 모자란 몫은 일반 면에서 뺀다 */
     let gen = V.free.gen - V.hunt.gen;
@@ -786,6 +795,19 @@ class ParkSim {
     const V = this.vacancy(), k = v && (v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : null);
     if (v && !MV.canNoseIn(v)) return V.gen - V.noseIn > 0;      // 승합은 통로 끝의 전면주차 전용 면에 못 넣는다
     return V.gen > 0 || (!!k && V.free[k] - V.hunt[k] > 0);
+  }
+  /**
+   * 안의 통로가 차로 붐비는가 — 차로에 나와 있는 차가 줄 세울 수 있는 대수의 1/3 을 넘으면 차단기를 잠시 멈춘다.
+   * ★ 이것이 없으면 만차 직전에 찾는 차 50 여 대가 두 층의 순환로와 경사로를 이어 한 바퀴를 꽉 채우고, 아무도 못 움직인다
+   *   (아침 출근 뒤 한 시간에 포기 190 대). '들여보낸다' 정책은 붐비는 것을 보려는 것이라 절반까지 들인다.
+   */
+  crowded() {
+    const G = this.G;
+    if (!G.laneCap) G.laneCap = G.edges.reduce((a, e) => a + (e.level >= 0 && e.kind !== 'entry' && e.kind !== 'exit' && e.kind !== 'street' ? e.len : 0), 0) / 6.6;
+    let n = 0; for (const v of this.act) if (v.inside && v.mode !== 'parked') n++;
+    if (this.cfg.fullGate === 'open') return n > G.laneCap * 0.5;
+    const V = this.vacancy();
+    return n > G.laneCap * 0.33 || V.nHunt > 10 + V.free.gen * 0.4;      // 빈 면이 적을수록 찾는 데 오래 걸린다 — 찾는 차도 줄여 들인다
   }
   passGate(v, g) {
     if (g.kind === 'in') {
