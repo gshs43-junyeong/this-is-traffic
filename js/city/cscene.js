@@ -514,16 +514,15 @@ const CScene = {
         if (solidFrom < t1) strip(solidFrom, t1, fa, fb, wht, 3);
       }
     }
+    // 횡단보도 — 들어오는 쪽 · 나가는 쪽 구간이 제 몫 반쪽씩. ★ 나가는 반쪽은 '떠나온' 교차로를 보고 그린다 — 도착할 교차로를 보면 반대 끝이 막다른 길일 때 반쪽이 빈다
+    const zebra = (t0, t1) => { const w = L.outer(t0) + 0.2; for (let o = R.twoWay ? 0.3 : L.base - 0.1; o < w - 0.3; o += 1.0) strip(t0, t1, K(o), K(Math.min(o + 0.5, w)), wht, 4); };
+    if (cl.sw && (L.from.ctl === 'signal' || L.from.ctl === 'stop')) zebra(0.8, 4.6);
     // 연결로 · 고속 출입구 쪽 끝 — 정지선 · 횡단보도 · 화살표는 신호 · 일시정지 교차로에서만
     if (!ctl) return;
     const tS = L.len - CN.stopBack, left = R.twoWay ? 0 : L.base - 0.2, right = (t) => L.outer(t) + 0.1;
     if (cl.sw) {
       strip(tS, tS + 0.45, K(left || cl.med), (t) => right(t), wht, 1);
-      // 횡단보도 — 들어오는 쪽 · 나가는 쪽 구간이 제 몫 반쪽씩 그린다
-      const zebra = (Lk, t0, t1) => { const w = Lk.outer(t0) + 0.2, a0 = Lk.road.twoWay ? 0.3 : Lk.base - 0.1; for (let o = a0; o < w - 0.3; o += 1.0) { const oo = o; strip(t0, t1, K(oo), K(Math.min(oo + 0.5, w)), wht, 4); } };
-      zebra(L, L.len - 4.6, L.len - 0.8);
-      const leg = N.legs.find((g) => g.inLink === L);
-      if (leg && leg.outLink && R.twoWay) zebra(leg.outLink, 0.8, 4.6);
+      zebra(L.len - 4.6, L.len - 0.8);
     } else strip(L.len - 0.9, L.len - 0.45, K(left || cl.med), (t) => right(t), wht, 1);
     for (const ln of L.endLanes) {
       if (!ln.mv) continue;
