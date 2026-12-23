@@ -91,6 +91,10 @@ const frictionCap = (m, d) => m + lerp(FRICTION.dvJam, FRICTION.dvFree, clamp((m
 /* 합류 뒤 완화 — 끼어든 차와 그 뒤차는 좁은 간격을 받아들였다가 천천히 벌린다 (Laval & Leclercq 2008). 초 */
 const RELAX = { lane: 4, merge: 16 };
 const MERGE = { force: 0.3 };
+/* 사고차 뒤에 선 차 — squeeze 초 뒤부터는 뒤차가 3 m/s² 안쪽으로 줄이면 되는 틈에 밀고 들어가고, yield 초가 지나면 옆 차로가 끼워 준다 */
+/* 나갈 차가 한 차로를 옮기는 데 두는 거리 — 차로마다 near + span 앞에서 서두르기 시작해 near 에서 가장 절박하다 (m) */
+const EXIT = { near: 180, span: 550, force: 0.4 };
+const PASS = { squeeze: 8, yield: 40, brake: 3 };
 /* 램프 한 곳의 유입 상한 (한 차로, 대/시) */
 const RAMP_QMAX = 1500;
 const ON_GORE = RAMP_LEN * 2;
@@ -116,7 +120,7 @@ class Vehicle {
     // 희망속도: 개인차(표준편차 10%) x 제한속도 준수도
     const comp = clamp(rng.normal(1.08, 0.07), 0.90, 1.30);
     this.v0own = Math.max(15, p.v0 * clamp(rng.normal(1, 0.10), 0.75, 1.30));
-    this.v0lim = cfg.limit * KMH * comp;
+    this.comp = comp; this.v0lim = cfg.limit * KMH * comp;
     this.Tbase = Math.max(0.5, p.T * clamp(rng.normal(1, 0.12), 0.65, 1.5));
     this.aggr = clamp(rng.normal(1, 0.15), 0.6, 1.5);   // 공격성 — 가속·차로변경 성향
     this.sqrtAB = Math.sqrt(p.a * this.aggr * p.b);
@@ -197,7 +201,7 @@ class Corridor {
     this.stepId = 0;
     this.incidents = [];
     this.ghosts = [];          // 차로를 바꾸는 중이라 아직 원래 차로를 물고 있는 차
-    this.incidentTimer = this.rng.exp(3600 / Math.max(cfg.incidentRate, 1e-6));
+    this.incidentTimer = this.rng.exp(1);      // 남은 '사고 몫' — 발생률만큼 닳으므로 막대를 움직이면 그때부터 바로 먹는다
     this.stat = {
       exited: 0, vehSec: 0, delaySec: 0, distM: 0,
       byCls: { car: { n: 0, tt: 0, ff: 0 }, bus: { n: 0, tt: 0, ff: 0 }, truck: { n: 0, tt: 0, ff: 0 } },
@@ -454,6 +458,7 @@ class Corridor {
   /* =========================== 스텝 =========================== */
   step(dt, player) {
     this.time += dt;
+    if (this.limNow !== this.cfg.limit) this.applyLimit();
     this.updateFeaturePhantomJams();
     // 고정된 전체 구간을 계산한다. 플레이어가 멀어져도 차량과 정체파는 계속 남는다.
     if (this.filledTo == null) this.filledTo = this.L;
@@ -513,6 +518,16 @@ class Corridor {
     this.cull();
     this.updateIncidents(dt);
     if (this.dir > 0) this.sampleDetectors(dt);
+  }
+
+  /** 제한속도를 바꾸면 이미 달리는 차도 따른다 — 만들 때 값만 쓰면 40 km 노선이 다 물갈이될 때까지 옛 속도였다 */
+  applyLimit() {
+    this.limNow = this.cfg.limit;
+    const set = (v) => { if (v) v.v0lim = this.limNow * KMH * v.comp; };
+    for (const a of this.lanes) a.forEach(set);
+    for (const r of this.onRamps) r.queue.forEach(set);
+    for (const o of this.offRamps) o.out.forEach(set);
+    for (const q of this.upstreamVehicles) q.forEach(set);
   }
 
   /** IDM + 동력한계 + 종단경사 + 강제 감속요인 */
@@ -595,6 +610,21 @@ class Corridor {
           const aS = idmAccel(v.v, v0, tl.s - tl.len - s, v.v - tl.v, aMax, T * (0.6 - 0.3 * urg), s0 * 0.6, v.sqrtAB);
           const soft = aS < -3 ? -3 : aS;
           if (soft < acc) acc = soft;
+        }
+      }
+    }
+    /* 나갈 차도 옮겨 갈 차로의 앞차에 속도를 맞춰 그 뒤 틈으로 들어간다. ★ 제 속도로 줄 옆을 지나치기만 하면
+       '앞이 좁다 · 뒤가 좁다'를 되풀이하다 출구를 놓쳤다 */
+    if (v.lane < this.nLane - 1 && v.exitS - s < 3000 && !v.isPlayer) {
+      const urg = this.exitUrg(v);
+      if (urg > 0.1) {
+        const tarr = this.lanes[v.lane + 1];
+        let k = this.seek(tarr, s);
+        while (k < tarr.length && tarr[k].s - tarr[k].len < s + 1) k++;
+        const tl = tarr[k];
+        if (tl && !tl.obstacle) {
+          const aS = idmAccel(v.v, v0, tl.s - tl.len - s, v.v - tl.v, aMax, T * (0.6 - 0.3 * urg), s0 * 0.6, v.sqrtAB), lim = -0.8 - 1.7 * urg;
+          if (Math.max(aS, lim) < acc) acc = Math.max(aS, lim);
         }
       }
     }
@@ -686,17 +716,23 @@ class Corridor {
       // 램프 차량에게는 본선 뒤차가 실제로 간격을 열어 주도록 합류 우선권을 준다.
       this.requestYield(v, this.nLane - 1, urg, merge && urg > 0.20);
     }
+    // 나갈 차 — 한 차로 옆으로 옮길 틈을 뒤차가 열어 준다
+    for (const o of this.offRamps) for (let l = 0; l < this.nLane - 1; l++) {
+      const arr = this.lanes[l];
+      for (let i = this.seek(arr, o.s - 2200), e = this.seek(arr, o.s - 60); i < e; i++) {
+        const v = arr[i]; if (v.exitS !== o.s || v.obstacle) continue;
+        const urg = this.exitUrg(v);
+        if (urg > 0.35) this.requestYield(v, l + 1, urg, urg > 0.7);
+      }
+    }
     for (let n = 0; n < this.incidents.length; n++) {
       const inc = this.incidents[n];
       if (inc.lane < 0) continue;
       const arr = this.lanes[inc.lane];
-      const k0 = this.seek(arr, inc.s - 600), k1 = this.seek(arr, inc.s);
-      for (let i = k0; i < k1; i++) {
-        const v = arr[i]; if (v.obstacle) continue;
-        const urg = clamp(1 - (inc.s - v.s) / 500, 0, 1);
-        if (urg < 0.25) continue;
-        this.requestYield(v, this.awayLane(v), urg);
-      }
+      /* ★ 옆 차로의 양보는 사고차 바로 뒤에서 한참 기다린 한 대에게만. 줄 선 차마다 자리를 내주게 하면 옆 차로가 막힌 줄과
+         같은 속도로 기어, 남은 두 차로가 2,100~2,400 대/시밖에 못 보냈다(관측 약 2,900 — 3차로 용량의 절반) */
+      const v = arr[this.seek(arr, inc.s - 0.01) - 1];
+      if (v && !v.obstacle && inc.s - v.s < 60 && v.stuck > PASS.yield) this.requestYield(v, this.awayLane(v), 0.9, true);
     }
   }
   requestYield(v, tl, urg, priority) {
@@ -734,7 +770,7 @@ class Corridor {
     if (vNew < 0) { v.s += Math.max(0, -0.5 * v.v * v.v / v.a); v.v = 0; }
     else { v.s += (v.v + 0.5 * v.a * dt) * dt; v.v = vNew; }
     v.brake = v.a < -0.6 ? 1 : 0;
-    if (v.v < 1.5 && v.lane === this.nLane) v.stuck += dt; else v.stuck = 0;
+    if (v.v < 1.5) v.stuck += dt; else v.stuck = 0;
     v.relax = Math.max(0, v.relax - dt / v.relaxTau);
     {
       const x = 1 - v.v / MEM.vRef;
@@ -816,8 +852,11 @@ class Corridor {
       const aNewFn = foll && !foll.obstacle ? this.mobilAccel(foll, v, foll.s, foll.v) : 0;
 
       const bSafe = lerp(MOBIL.bSafe, 9.5, urg) * (foll && foll.p.heavy ? 0.8 : 1);
-      if (foll && !foll.obstacle && aNewFn < -bSafe && !followerYielding) continue;
-      if (foll && foll.obstacle) continue;
+      const squeeze = v.stuck > PASS.squeeze && mand.dir === dirLC && cur < this.nLane && foll && foll.v * foll.v / (2 * Math.max(0.5, v.s - foll.s - v.len - 1)) < PASS.brake;
+      if (foll && !foll.obstacle && aNewFn < -bSafe && !followerYielding && !squeeze) continue;
+      /* ★ 뒤의 사고차는 몸이 닿을 만큼 가까울 때만 막는다 — 거리를 안 보면 몇 km 뒤 사고차 때문에 아무도 그 차로로 못 들어가
+         하류가 끝까지 비고, 하류 옆 차로에 사고가 또 나면 빈 차로를 옆에 두고 줄이 통째로 멈췄다 */
+      if (foll && foll.obstacle && v.s - v.len - foll.s < 3) continue;
       if (lead && lead.obstacle && lead.s - v.s < 120) continue;   // 사고 차로로는 안 들어간다
 
       // 우측주행 원칙: 오른쪽으로 가면 유인, 왼쪽으로 가면 저항
@@ -837,7 +876,9 @@ class Corridor {
       const p = v.p.politeness;
       const gain = (aNew - aCur) + p * ((aNewFn - aNewF) + (aOldFn - aOldF)) - bias;
       const thr = MOBIL.dAth / v.aggr;
-      const acceptedGain = forcedMerge ? Math.max(gain, thr + 0.01) : gain;
+      // 나갈 차는 자리만 맞으면 들어간다 — 옮긴 뒤 앞차가 가까워 손해라는 셈에 막혀 나란히 달리다 출구를 지나쳤다
+      const forcedExit = isFinite(v.exitS) && cur < this.nLane && urg >= EXIT.force;
+      const acceptedGain = forcedMerge || forcedExit ? Math.max(gain, thr + 0.01) : gain;
       if (acceptedGain > thr && acceptedGain > bestGain) { bestGain = acceptedGain; bestLane = tl; }
     }
     /* ★ 해야 하는 차로변경(합류·유출)은 틈이 잠깐 사라져도 지시등을 끄지 않는다.
@@ -897,6 +938,11 @@ class Corridor {
     const min = v.p.heavy && !v.ruleBreaker ? this.heavyMinLane() : 0, l = v.lane - 1 >= min, r = v.lane + 1 < this.nLane;
     return l && (!r || v.id & 1) ? v.lane - 1 : r ? v.lane + 1 : Math.max(0, v.lane - 1);
   }
+  /** 나갈 차가 끝차로로 옮겨야 하는 절박도 — 남은 차로 수로 나눈 거리로 잰다 (차로가 많을수록 일찍 서두른다) */
+  exitUrg(v) {
+    const n = this.nLane - 1 - v.lane;
+    return n > 0 ? clamp(1 - ((v.exitS - v.s - 260) / n - EXIT.near) / EXIT.span, 0, 1) : 0;
+  }
   /** 강제 차로변경 필요성 — 방향과 절박도 */
   mandatory(v) {
     let dir = 0, urg = 0;
@@ -909,22 +955,23 @@ class Corridor {
       urg = clamp(1 - (end - v.s) / (merge ? 620 : 260), 0, 1);
       return { dir: -1, urg: Math.max(urg, 0.15) };
     }
-    // (b) 유출 예정
-    if (isFinite(v.exitS)) {
-      const d = v.exitS - v.s;
-      if (d > -30) {
-        const aux = this.auxAt(v.s);
-        const want = (aux && aux.type !== 'climb' && v.s > v.exitS - 320) ? this.nLane : this.nLane - 1;
-        if (v.lane < want) return { dir: 1, urg: clamp(1 - d / 1100, 0, 1) };
-        if (v.lane > want) return { dir: -1, urg: clamp(1 - d / 1100, 0, 1) };
-      }
-    }
-    // (c) 전방 차단 사고
+    // (b) 전방 차단 사고 — 나갈 차라도 막힌 차로부터 비킨다
     for (const inc of this.incidents) {
       if (inc.lane !== v.lane) continue;
       const d = inc.s - v.s;
       if (d > 0 && d < 700) {
         return { dir: this.awayLane(v) - v.lane, urg: clamp(1 - d / 500, 0, 1) };
+      }
+    }
+    // (c) 유출 예정
+    if (isFinite(v.exitS)) {
+      const d = v.exitS - v.s;
+      if (d > -30) {
+        if (v.lane < this.nLane - 1) return { dir: 1, urg: this.exitUrg(v) };
+        const aux = this.auxAt(v.s);
+        /* ★ 끝차로에 닿았으면 거기서 기다린다. 아무 뜻도 없는 차로 두면 앞 화물차를 추월하러 왼쪽으로 다시 나갔다가
+           출구를 지나쳤다(나가려던 차의 44 %) */
+        return { dir: 1, urg: aux && aux.type !== 'climb' && d < 320 ? clamp(1.2 - d / 400, 0.4, 1) : 0.35 };
       }
     }
     // (d) 지정차로제 위반 상태의 중차량
@@ -951,7 +998,7 @@ class Corridor {
     const arr = this.lanes[tl];
     arr.splice(this.seek(arr, v.s), 0, v);
     v.uT = this.laneU(tl);
-    const merge = fromLane === this.nLane;
+    const merge = fromLane === this.nLane || (urg > 0.2 && this.blockedAhead(fromLane, v.s));      // 사고를 비켜 끼는 것도 합류다 — 뒤차가 곧바로 간격을 되찾으려 서지 않는다
     v.relax = 1; v.relaxTau = merge ? RELAX.merge : RELAX.lane;
     if (merge) { const f = arr[arr.indexOf(v) - 1]; if (f && !f.obstacle) { f.relax = 1; f.relaxTau = RELAX.merge; } }
     v.lcCool = Math.max(1.6, (v.lcDur || 0) + 0.8);   // 옮겨 가는 도중에 또 바꾸지 않는다
@@ -966,10 +1013,11 @@ class Corridor {
     let q = c.demand * c.lanes;
     if (c.peak) {
       // 첨두 프로파일: 30분에 걸쳐 수요가 용량을 넘어섰다가 되돌아온다
-      const t = this.time / 60;
+      if (this.peakAt == null) this.peakAt = this.time;      // 켠 때부터 센다 — 모의 시작부터 세면 나중에 켰을 때 이미 지나간 첨두다
+      const t = (this.time - this.peakAt) / 60;
       const f = 0.62 + 0.55 * Math.exp(-Math.pow((t - 22) / 13, 2));
       q *= f;
-    }
+    } else this.peakAt = null;
     return q;
   }
 
@@ -998,7 +1046,7 @@ class Corridor {
     if (p0 <= 0) return;
     for (let i = 0; i < this.offRamps.length; i++) {
       const d = this.offRamps[i].s - v.s;
-      if (d < 480 || d > 1900) continue;
+      if (d < 480 || d > 1900 + 400 * Math.max(0, this.nLane - 3)) continue;
       if (v.exitSeen === this.offRamps[i].s) return;   // 이 램프는 이미 판단했다
       v.exitSeen = this.offRamps[i].s;
       if (this.rng.chance(Math.min(0.6, p0 * this.offRamps[i].size))) v.exitS = this.offRamps[i].s;
@@ -1427,9 +1475,9 @@ class Corridor {
 
   /* ---------- 사고·고장 ---------- */
   updateIncidents(dt) {
-    this.incidentTimer -= dt;
-    if (this.incidentTimer <= 0 && this.cfg.incidentRate > 0) {
-      this.incidentTimer = this.rng.exp(3600 / this.cfg.incidentRate);
+    this.incidentTimer -= dt * this.cfg.incidentRate / 3600;
+    if (this.incidentTimer <= 0) {
+      this.incidentTimer = this.rng.exp(1);
       this.addIncident();
     }
     for (let i = this.incidents.length - 1; i >= 0; i--) {
