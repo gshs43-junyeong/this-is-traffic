@@ -485,21 +485,23 @@ const CScene = {
       }
     };
     const K = (v) => () => v;
+    // ★ 중앙선 · 차로 경계는 정지선에서 멈추고 떠나온 쪽 횡단보도 뒤에서 시작한다 — 끝까지 그으면 횡단보도 위로 줄이 지나간다
+    const ctl = N.ctl === 'signal' || N.ctl === 'stop', ctl0 = L.from.ctl === 'signal' || L.from.ctl === 'stop';
+    const m0 = ctl0 && cl.sw ? Math.min(5, L.len / 2) : ext0, m1 = ctl ? Math.max(L.len - (cl.sw ? CN.stopBack : 0.9), L.len / 2) : ext1;
     // 중앙선 · 가장자리선
-    if (R.twoWay && !cl.fast) strip(ext0, ext1, K(cl.med - 0.2), K(cl.med - 0.06), yel, 4);
+    if (R.twoWay && !cl.fast) strip(m0, m1, K(cl.med - 0.2), K(cl.med - 0.06), yel, 4);
     if (cl.fast) {
       if (R.twoWay) strip(ext0, ext1, K(L.base - 0.75), K(L.base - 0.6), yel, 4);
       else strip(ext0, ext1, (t) => L.base + 0.05, (t) => L.base + 0.2, wht, 4);
       strip(ext0, ext1, (t) => L.outer(clamp(t, 0, L.len)) - 0.2, (t) => L.outer(clamp(t, 0, L.len)) - 0.05, wht, 4);
     }
     // 차로 경계 — 점선 (도시 3 m · 5 m, 고속 8 m · 12 m), 교차로 앞 30 m 와 회전 · 가감속 차로 옆은 실선
-    const ctl = N.ctl === 'signal' || N.ctl === 'stop';
     const dash = cl.fast ? [8, 12] : [3, 5];
     const byR = new Map(); for (const ln of L.lanes) { if (!byR.has(ln.r)) byR.set(ln.r, []); byR.get(ln.r).push(ln); }
     for (const [r, arr] of byR) {
       if (!byR.has(r - 1)) continue;
       for (const ln of arr) for (const pv of byR.get(r - 1)) {
-        const t0 = Math.max(ln.t0, pv.t0), t1 = Math.min(ln.t1, pv.t1);
+        const t0 = Math.max(ln.t0, pv.t0, m0), t1 = Math.min(ln.t1, pv.t1, m1);
         if (t1 - t0 < 2) continue;
         const off = (t) => { let a = L.base; for (const o of L.slots) if (o.r < r) a += R.cl.LW * o.p(t); return a; };
         const fa = (t) => off(t) - 0.075, fb = (t) => off(t) + 0.075;
