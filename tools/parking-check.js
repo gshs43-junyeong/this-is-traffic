@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 주차장 시뮬레이터 회귀 검사 — 브라우저 없이 계산만 돌린다.
-     node tools/parking-check.js                    (빠르게: 설정 16 가지 × 시드 1, 1 분 남짓)
+     node tools/parking-check.js                    (빠르게: 설정 17 가지 × 시드 1, 1 분 남짓)
      node tools/parking-check.js --long             (4 시간씩: 지하주차장 시드 12 · 나머지 시드 4)
      node tools/parking-check.js --long --part 1/3  (셋으로 나눠 따로 돌릴 때의 첫째 몫)
      node tools/parking-check.js --only 기본,꼬불이   (그 설정만)
@@ -10,6 +10,7 @@
      입차   만차 정책이 '막는다'일 때, 쓸 수 있는 빈 면이 하나도 없는데 들어온 차 (하나라도 있으면 실패)
      간판   빈자리 수와 층별 빈 면의 합이 다른 순간 (있으면 실패)
      교착   교착 풀기 횟수 (처리 한계를 넘긴 설정 말고는 0 이어야 한다)
+     출구   정산 출차 몰림에서 시간당 출차가 정산기 처리량에 가까운가
      배수   수요를 끊은 뒤 안의 차가 모두 빠지는가 (--long 에서는 돌린 뒤에)
    그리고 배치: 세로를 늘려도 면이 줄지 않는지, 경사로가 17 %(꼬불이 14 %) 이하인지. 하나라도 어긋나면 종료 코드 1. */
 'use strict';
@@ -32,6 +33,8 @@ const confs = {
   '출근 몰림': { inRate: 520, outRate: 60, initOcc: 0.7, over: 1 },
   '퇴근 몰림': { inRate: 40, outRate: 600, initOcc: 0.95, over: 1 },
   '업무시설 하루': { inRate: 300, outRate: 300, initOcc: 0.05, pattern: 'office' },
+  // 정산기 하나로 모두 나가려 한다 — 줄이 층마다 이어져도 출구가 비는 일은 없어야 한다(찜한 자리에 막혀 전체가 멈췄던 설정)
+  '정산 출차 몰림': { gate: 'ticket', inRate: 40, outRate: 1200, initOcc: 0.95, T: 1200, over: 1, minOut: 110, drain: 0 },
   '만차 직전': { initOcc: 0.8, inRate: 320, outRate: 10, T: 1800 },      // 찾는 차가 가장 많은 때 — 고리 교착이 나던 자리
   '만차': { initOcc: 0.98, inRate: 300, outRate: 60 },
   '만차 · 유도': { initOcc: 0.98, inRate: 300, outRate: 60, guide: true },
@@ -99,11 +102,12 @@ function run(name, conf, seed, T) {
   const S = sim.summary(), jam = S.unjam;
   // 배수 — 수요를 끊는다. 진입로에서 만차를 기다리는 차는 정상이므로 세지 않는다
   sim.tIn = sim.tOut = sim.tThru = sim.tThruE = Infinity; sim.pending = 0; sim.batch = 0;
-  for (let t = 0; t < 1500; t++) sim.step(1);
+  for (let t = 0; t < (conf.drain ?? 1500); t++) sim.step(1);
   const left = sim.cars.filter((v) => (v.mode === 'drive' || v.mode === 'man' || v.mode === 'mech') && v.inside && v.stopT > 90).length;
   const ov = 100 * hit.size / Math.max(1, cars.size);
   let e = '';
-  if (ov > 2) e += fail(' 겹침'); if (man) e += fail(' 조작 침범'); if (zero) e += fail(' 자리 없는 입차'); if (sign) e += fail(' 간판 수'); if (left) e += fail(' 안 빠진 차 ' + left);
+  if (ov > 2) e += fail(' 겹침'); if (man) e += fail(' 조작 침범'); if (zero) e += fail(' 자리 없는 입차'); if (sign) e += fail(' 간판 수'); if (left && conf.drain !== 0) e += fail(' 안 빠진 차 ' + left);
+  if (conf.minOut && !long && S.outN * 3600 / T < conf.minOut) e += fail(' 출구가 놀았다');
   if (jam > (conf.over ? 12 * T / 3600 : 0)) e += fail(' 교착');
   console.log(`${name.padEnd(11)} 시드${String(seed).padEnd(2)} ${(T / 3600).toFixed(2)}시간  면 ${String(S.total).padStart(4)}  입차 ${String(S.inN).padStart(4)}  출차 ${String(S.outN).padStart(4)}  겹침 ${ov.toFixed(1)}%  침범 ${man}  0면 입차 ${zero}  ` +
     `주차 중앙 ${String(Math.round(med(sim.st.search))).padStart(3)} s  출차 중앙 ${String(Math.round(med(sim.st.exitT))).padStart(3)} s  포기 ${S.gaveUp}  교착 풀기 ${jam}${e || ' ✓'}`);
@@ -112,6 +116,7 @@ const jobs = [];
 const only = arg('--only') && arg('--only').split(',');
 for (const [name, c] of Object.entries(confs)) {
   if (only && !only.includes(name)) continue;
+  if (long && c.drain === 0) continue;              // 짧게만 보는 설정 (다 빠지는 데 두 시간)
   if (!long) jobs.push([name, c, 1, c.T || 900]);
   else for (let s = 1; s <= (name === '지하 3층' ? 12 : 4); s++) jobs.push([name, c, s, 14400]);
 }

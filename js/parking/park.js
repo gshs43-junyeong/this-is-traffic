@@ -684,8 +684,9 @@ class ParkSim {
       // 다른 길에서 4 초 넘게 기다린 차가 있으면 줄지어 지나가지 않고 양보한다 (교대 합류)
       for (const [e, w] of L.wait) {
         if (w.v.zw !== m.nd || w.v.mode !== 'drive') { L.wait.delete(e); continue; }
-        // 자리가 모자라 못 든 차라도 나와 같은 곳으로 가면, 내가 들 자리가 생겼을 때 그 차도 들 수 있다
-        if (e !== m.ed && (w.v.zok || (!w.v.zring && w.v.zby !== v && this.after(w.v, m.nd) === this.after(v, m.nd))) && this.time - w.t > this.patience(m.nd, e) && this.time - w.t > waited && (v.v < 0.6 || m.stop > v.v * v.v / 3.2)) return false;
+        // 자리가 모자라 못 든 차라도 나와 같은 곳으로 가면, 내가 들 자리가 생겼을 때 그 차도 들 수 있다.
+        // ★ 출차할 차가 찜한 자리에 막힌 차는 빼야 한다 — 그 자리를 비워 줄 차가 바로 나일 수 있다 (층 전체가 영영 멈췄다)
+        if (e !== m.ed && (w.v.zok || (!w.v.zring && !(w.v.zby && w.v.zby.claim) && w.v.zby !== v && this.after(w.v, m.nd) === this.after(v, m.nd))) && this.time - w.t > this.patience(m.nd, e) && this.time - w.t > waited && (v.v < 0.6 || m.stop > v.v * v.v / 3.2)) return false;
       }
     }
     // 곁가지에서 들어가는 차는 본선 차가 2.8 초 안에 닿으면 기다린다. 3 초를 넘기면 끼어든다
