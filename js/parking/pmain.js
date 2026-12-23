@@ -618,7 +618,7 @@ const PApp = {
         $('#estOut').textContent = `기계식 주차타워 ${g.towers.length}기 (가로 ${fmt1(g.W)} m) · 탑마다 ${g.NL}단 × 2칸 · 총 ${g.stalls.length}면 · 높이 약 ${fmt1(g.levels[g.NL - 1].z + MK.pitch + 0.7)} m — 세로는 쓰지 않는다`;
         return;
       }
-      const g = buildGarage({ W, D, U, B, seed: 1, throat: +$('#c_throat').value, ramp: $('#c_ramp').value });
+      const g = buildGarage({ est: 1, lanes: +$('#c_lanes').value, W, D, U, B, seed: 1, throat: +$('#c_throat').value, ramp: $('#c_ramp').value });
       $('#estOut').textContent = `${g.levels[0].name}~${g.levels[g.NL - 1].name} (${g.NL}개 층) · 주차면 ${g.stalls.length}면 · 층당 약 ${Math.round(g.stalls.length / Math.max(1, g.levels.filter((l) => l.park).length))}면 · ` +
         (g.hx ? `꼬불이 탑 둘(상행 · 하행, 지름 ${fmt1(2 * g.hx.Rt)} m) · 내변반경 ${fmt1(g.hx.Ri)} m · 한 층 나선 ${fmt1(g.Lr)} m, 최대 경사 ${fmt1(g.grade * 100)} %` + (g.D > D ? ` — 꼬불이는 세로 ${g.D} m 로 늘려 짓는다` : '')
           : `경사로 ${fmt1(g.Lr)} m, 최대 경사 ${fmt1(g.grade * 100)} %`);

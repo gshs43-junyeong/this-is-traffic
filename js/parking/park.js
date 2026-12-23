@@ -132,6 +132,7 @@ class ParkSim {
       const v = new PCar(this, 'park', s.type === 'mini' ? 'mini' : s.out ? null : this.rng.pick(['sedan', 'suv', 'sedan']));
       if (s.type === 'dis') v.dis = true;
       if (s.type === 'ev') v.ev = true;
+      if (!this.kinds(v, s, true).length) continue;
       this.parkAt(v, s, this.rng.chance(this.cfg.revShare) ? 'out' : 'in');
       v.tPark = -this.rng.range(0, 3600);
       this.cars.push(v);
@@ -140,8 +141,7 @@ class ParkSim {
   /** 처음부터 서 있던 차를 면에 놓는다. nose: 'out' = 후면주차(머리가 통로 쪽), 'in' = 전면주차 */
   parkAt(v, s, nose) {
     const j = this.rng;
-    const inOk = s.in && MV.canNoseIn(v);
-    if (!s.out) nose = 'in'; else if (!inOk) nose = 'out';
+    nose = this.kinds(v, s, nose === 'out')[0] === 'revIn' ? 'out' : 'in';
     this.toWorld(s, j.range(-0.08, 0.08), MV.restY(v, nose) + j.range(-0.06, 0.06), nose === 'out' ? Math.PI / 2 : -Math.PI / 2, v);
     this.settle(v, s, nose);
   }
@@ -840,10 +840,15 @@ class ParkSim {
   }
   /** 이 차가 이 면에 넣을 수 있는 방법들 — 통로 끝 면은 한쪽으로만 들어간다 */
   kinds(v, s, rev) {
-    const K = [];
-    if (s.out) K.push('revIn');
-    if (s.in && MV.canNoseIn(v)) K.push('fwdIn');
-    return rev ? K : K.reverse();
+    const C = s.kc || (s.kc = {}), k = v.cls.key;
+    if (!C[k]) {
+      /* 조작이 끝나는(시작하는) 자세의 두 축이 곧은 차로 위에 놓여야 한다 — 모서리에 걸치면 차가 순간이동한다.
+         나올 때 옆이 찰 수도 있으니 좁은 궤적까지 되는 면만 쓴다 */
+      const ok = (P) => { const x = P.x1 || P.x0; return s.lo <= x + 0.1 && s.hi >= x + v.wb - 0.4; };
+      C[k] = [ok(MV.plan(v, 'outFwd', true)), MV.canNoseIn(v) && ok(MV.plan(v, 'outRev', true)) && ok(MV.plan(v, 'outRev', false))];
+    }
+    const [o, i] = C[k];
+    return o && i ? (rev ? ['revIn', 'fwdIn'] : ['fwdIn', 'revIn']) : o ? ['revIn'] : i ? ['fwdIn'] : [];
   }
   /** 머리가 쓸고 가는 쪽(하류) 이웃 면에 차가 있거나 들어올 예정이면 좁은 궤적으로 */
   tight(s) { const n = s.nb[1]; return !!n && n.state !== 'free'; }
@@ -1003,12 +1008,18 @@ class ParkSim {
 
   /* ---------- 조작 ---------- */
   startMan(v) {
-    const { P, dx } = v.plan;
-    v.man = { kind: P.kind, P, dx, u: 0, sp: 0, wait: this.rng.range(0.5, 1.1), ey: 0 };
+    // ★ 실제로 선 자세에서 시작한다 — 계획한 자리로 옮겨 놓으면 0.2 m 튄다
+    const { P } = v.plan, q = this.localOf(v.stall, v);
+    v.man = { kind: P.kind, P, dx: q.x - P.x0, u: 0, sp: 0, wait: this.rng.range(0.5, 1.1), ey: q.y - P.y0, eh: wrapPi(q.h - P.h0) };
     const i = v.edge.cars.indexOf(v); if (i >= 0) v.edge.cars.splice(i, 1);
     // 조작 자리와 겹치지 않는 합류점 예약은 놓는다
     for (let k = v.res.length - 1; k >= 0; k--) if (!v.zones.includes(v.res[k])) { this.free(v, v.res[k]); v.res.splice(k, 1); }
     v.zw = null; v.plan = null; v.mode = 'man'; v.searching = false; v.blink = v.stall.side;
+  }
+  /** 차의 뒤축 자세를 면 국소좌표로 */
+  localOf(s, v) {
+    const dx = v.x - v.c * v.wb / 2 - s.ox, dy = v.y - v.sn * v.wb / 2 - s.oy;
+    return { x: dx * s.ax + dy * s.ay, y: -(dx * s.nx + dy * s.ny), h: Math.atan2(-(v.c * s.nx + v.sn * s.ny), v.c * s.ax + v.sn * s.ay) };
   }
   /** 면 국소좌표의 뒤축 자세를 세계로 */
   toWorld(s, X, Y, th, v) {
@@ -1034,7 +1045,8 @@ class ParkSim {
     M.u = Math.min(stop, M.u + M.sp * dt);
     v.v = M.sp; v.brake = M.sp < 0.12 || tgt < M.sp;
     const q = MV.at(P, M.u);
-    this.toWorld(s, q.x + M.dx, q.y + M.ey * Math.max(0, 1 - M.u / 1.5), q.h, v);
+    const w = Math.max(0, 1 - M.u / 2.5);
+    this.toWorld(s, q.x + M.dx, q.y + M.ey * w, q.h + M.eh * w, v);
     if (v.fp) v.fp.from = Math.min(v.fp.n - 1, Math.floor(M.u / P.len * (v.fp.n - 1)));      // 지나온 자리는 돌려준다
     // 남은 궤적이 합류점의 충돌 구역을 벗어나면 바로 풀어 준다 — 끝날 때까지 쥐면 순환로가 20 초씩 선다
     if (v.res.length && (M.relT = (M.relT || 0) + dt) > 0.4) {
@@ -1086,8 +1098,7 @@ class ParkSim {
   }
   /** 출차 — 궤적이 쓸 자리가 비면 시작한다 */
   tryUnpark(v) {
-    const s = v.stall, P = this.outPlan(v), r = [v.x - v.c * v.wb / 2 - s.ox, v.y - v.sn * v.wb / 2 - s.oy];
-    const dx = r[0] * s.ax + r[1] * s.ay, y = -(r[0] * s.nx + r[1] * s.ny);
+    const s = v.stall, P = this.outPlan(v), r = this.localOf(s, v), dx = r.x, y = r.y;
     if (this.ringFull(s.ed, null) || !this.commit(v, s, P, dx, v.outW < 8)) {
       /* 12 초 넘게 못 나온 차는 나올 자리를 미리 찜한다 — 새로 오는 차는 그 앞에 서고, 안에 있던 차가 빠지면 나온다.
          줄이 선 통로에서도 실제 운전자는 나가려는 차 앞을 비워 준다. 25 초가 지나도 안 되면 풀고 다시 기다린다 */
@@ -1095,7 +1106,7 @@ class ParkSim {
       return;
     }
     v.tUnpark = this.time; v.outW = 0; v.rev = v.nose === 'in';
-    v.man = { kind: P.kind, P, dx, u: 0, sp: 0, wait: this.rng.range(0.8, 1.8), ey: y - P.y0 };
+    v.man = { kind: P.kind, P, dx, u: 0, sp: 0, wait: this.rng.range(0.8, 1.8), ey: y - P.y0, eh: wrapPi(r.h - P.h0) };
     v.mode = 'man'; v.searching = false;
   }
 
