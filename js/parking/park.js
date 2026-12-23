@@ -324,7 +324,7 @@ class ParkSim {
     dist[nd.id] = 0;
     const open = [nd], done = this._dn || (this._dn = new Uint8Array(N)); done.fill(0);
     let best = null, bc = Infinity;
-    const lv0 = nd.level, lvF = this.vacancy().lv;
+    const lv0 = nd.level, lvF = this.vacancy().lv, lvH = this.vacancy().hl;
     while (open.length) {
       let bi = 0; for (let i = 1; i < open.length; i++) if (dist[open[i].id] < dist[open[bi].id]) bi = i;
       const u = open[bi]; open[bi] = open[open.length - 1]; open.pop();
@@ -343,7 +343,7 @@ class ParkSim {
           let c = dist[u.id] + Math.abs(dl) * 45 - Math.min(30, ed.stalls.length * 2);
           if (v.seen.has('f' + ed.id)) c -= 25;
           if (dl !== 0 && Math.sign(dl) !== v.pref) c += 350;
-          if (dl !== 0 && !lvF[ed.level]) c += 500;       // 경사로 앞의 층별 만차 표시를 본다 — 빈 면이 없는 층으로 오르내리는 차들이 두 층을 이은 고리를 메웠다
+          if (dl !== 0 && lvF[ed.level] <= lvH[ed.level]) c += 500;       // 경사로 앞의 층별 표시를 본다 — 빈 면보다 찾는 차가 많은 층으로 몰리면 두 층을 이은 고리가 찬다
           c += jam * 10;
           if (c < bc) { bc = c; best = f; }
         }
@@ -787,10 +787,10 @@ class ParkSim {
     let F = this._vf;
     if (!F) {
       F = this._vf = { free: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, noseIn: 0, lv: this.G.levels.map(() => 0) };
-      for (const s of this.G.stalls) if (s.state === 'free') { F.free[s.type || 'gen']++; F.nFree++; F.lv[s.level]++; if (s.type === 'gen' && !this.kinds(VAN, s, true).length) F.noseIn++; }
+      for (const s of this.G.stalls) if (s.state === 'free') { F.free[s.type || 'gen']++; F.nFree++; if (s.type === 'gen') F.lv[s.level]++; if (s.type === 'gen' && !this.kinds(VAN, s, true).length) F.noseIn++; }
     }
-    const V = { t: this.time, free: F.free, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: F.nFree, nHunt: 0, noseIn: F.noseIn, lv: F.lv };
-    for (const v of this.act || []) if (v.inside && v.searching && !v.stall && v.mode === 'drive') { V.hunt[v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : 'gen']++; V.nHunt++; }
+    const V = { t: this.time, free: F.free, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: F.nFree, nHunt: 0, hl: F.lv.map(() => 0), noseIn: F.noseIn, lv: F.lv };
+    for (const v of this.act || []) if (v.inside && v.searching && !v.stall && v.mode === 'drive') { V.hunt[v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : 'gen']++; V.nHunt++; if (v.edge.level >= 0) V.hl[v.edge.level]++; }
     /* 일반 차가 쓸 수 있는 면 — 전용 구획을 쓸 수 있는 차도 일반 면을 가져갈 수 있어, 전용 면이 모자란 몫은 일반 면에서 뺀다 */
     let gen = V.free.gen - V.hunt.gen;
     for (const k of ['ev', 'dis', 'mini']) gen -= Math.max(0, V.hunt[k] - V.free[k]);
@@ -826,6 +826,10 @@ class ParkSim {
     if (g.kind === 'in') {
       v.inside = true; v.tGate = this.time; this.st.inN++;
       this.st.queueT.push(v.qW || 0);
+      // 입구의 층별 표시를 보고 가려던 쪽(위 · 아래)이 찾는 차 몫을 빼고 남은 면이 없으면 반대쪽으로 — 지하가 80 면 비었는데 위만 돌다 포기했다
+      const V = this.vacancy(), B = this.G.B | 0, room = [0, 0];
+      V.lv.forEach((n, l) => { room[l < B ? 0 : 1] += Math.max(0, n - V.hl[l]); });
+      if (B && this.G.U && room[v.pref > 0 ? 1 : 0] <= room[v.pref > 0 ? 0 : 1] * 0.35) v.pref = -v.pref;
       v.searching = true; this._vc = null;
       if (this.cfg.guide) this.assign(v);
       this.replan(v);

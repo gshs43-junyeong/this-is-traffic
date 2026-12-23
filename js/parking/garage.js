@@ -653,7 +653,14 @@ function placeStalls(G) {
  */
 function findRings(G) {
   G.rings = [];
-  const seen = new Set(), inside = (e) => e.kind === 'loop' || e.kind === 'aisle' || e.kind === 'rampA' || e.kind === 'rampB';
+  const seen = new Set(), add = (L) => {
+    const key = L.map((e) => e.id).sort((a, b) => a - b).join();
+    if (seen.has(key)) return; seen.add(key);
+    const R = { edges: L, cap: Math.floor(L.reduce((a, e) => a + e.len, 0) / 6.6) };
+    G.rings.push(R);
+    for (const e of L) (e.rings || (e.rings = [])).push(R);
+  };
+  const inside = (e) => e.kind === 'loop' || e.kind === 'aisle' || e.kind === 'rampA' || e.kind === 'rampB';
   for (const e0 of G.edges) {
     if (!inside(e0)) continue;
     const flat = e0.kind === 'loop' || e0.kind === 'aisle', ok = (e) => (flat ? e.level === e0.level && (e.kind === 'loop' || e.kind === 'aisle') : inside(e));
@@ -667,11 +674,23 @@ function findRings(G) {
     }
     if (!done.has(e0.from) || (e0.from !== e0.to && !prev.has(e0.from))) continue;
     const L = [e0]; for (let u = e0.from; u !== e0.to; u = prev.get(u).from) L.push(prev.get(u));
-    const key = L.map((e) => e.id).sort((a, b) => a - b).join();
-    if (seen.has(key)) continue; seen.add(key);
-    const R = { edges: L, cap: Math.floor(L.reduce((a, e) => a + e.len, 0) / 6.6) };
-    G.rings.push(R);
-    for (const e of L) (e.rings || (e.rings = [])).push(R);
+    add(L);
+  }
+  /* ★ 가장 짧은 고리만 보면 모자란다 — 위층을 지름길이 아니라 둘레로 도는 긴 고리가 꽉 차 두 층이 통째로 멈췄다(업무시설 아침).
+     경사로 한 쌍마다 두 층의 길(짧은 것부터 넷과 가장 긴 것)을 짝지어 모두 넣는다. 꼬불이는 층 출입이 탑 하나씩이라 위 것으로 된다 */
+  if (G.hx) return;
+  const ways = (from, to, lv) => {
+    const out = [], go = (u, L, len) => {
+      if (out.length > 60) return;
+      if (u === to && L.length) { out.push({ L: L.slice(), len }); return; }
+      for (const e of u.outs) if (e.level === lv && (e.kind === 'loop' || e.kind === 'aisle') && !L.some((x) => x === e || x.from === e.to)) { L.push(e); go(e.to, L, len + e.len); L.pop(); }
+    };
+    go(from, [], 0); out.sort((a, b) => a.len - b.len);
+    return out.length > 5 ? out.slice(0, 4).concat(out[out.length - 1]) : out;
+  };
+  for (const A of G.edges) if (A.kind === 'rampA') for (const B of G.edges) {
+    if (B.kind !== 'rampB' || B.from.level !== A.to.level || B.to.level !== A.from.level) continue;
+    for (const p of ways(A.to, B.from, A.to.level)) for (const q of ways(B.to, A.from, A.from.level)) add([A, ...p.L, B, ...q.L]);
   }
 }
 
