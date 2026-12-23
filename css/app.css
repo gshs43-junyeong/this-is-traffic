@@ -343,3 +343,36 @@ body.spec #keys { display: none !important; }
   body.park.drawer #flowBox, body.park.picked #flowBox { display: none; }
 }
 /* ===== 주차장 전용 끝 ===== */
+
+/* ================= 도시 편집기 — 작은 화면 · 넘친 수요 ================= */
+.city .row[hidden] { display: none; } .city #capMsg { margin: 9px 0 0; padding: 7px 9px; border-radius: 4px; background: var(--wash); border-left: 3px solid var(--slow); font-size: 13.5px; line-height: 1.4; }
+#editBar .efix { display: inline-flex; gap: 6px; } #eMore { display: none; } #eMore svg { width: 15px; height: 15px; margin-left: 2px; }
+#eTip { display: flex; align-items: center; gap: 10px; min-height: 22px; } #eStop { min-height: 30px; padding: 0 12px; font-size: 13px; border: 1px solid var(--rule); } #eStop[hidden] { display: none; }
+#propBox .hd { margin: 0 0 8px; } #propBox .hd .fold { all: unset; cursor: pointer; flex: 1; display: flex; align-items: center; gap: 6px; } #propBox .hd .fold:focus-visible { outline: 2px solid var(--lead); outline-offset: 2px; } #propBox .hd .fold svg { width: 16px; height: 16px; opacity: .7; }
+#propBox.min > :not(.hd) { display: none; } #propBox.min .hd { margin: 0; }
+@media (max-width: 760px), (max-height: 480px) {
+  #eMore { display: inline-flex; align-items: center; } #editBar:not(.more) .two { display: none; } #editBar .two { flex-wrap: wrap !important; }
+  #editBar .rowb:not(.two) { flex-wrap: wrap; } #editBar .seg [data-tool]:not(.on) .t { display: none; } #editBar .seg button { min-width: 42px; padding: 0 9px; } #editBar .efix { margin-left: auto; gap: 3px; } #editBar .efix button { min-width: 40px; padding: 0 8px; } #editBar .gap { display: none; } #editBar label { white-space: nowrap; } #eRoadOpt, #eBldOpt { order: 3; width: 100%; }
+  #eRoadOpt select { flex: 0 0 auto !important; padding: 0 6px; font-size: 15px; } #eRoadOpt #eCls { flex: 1 1 0 !important; min-width: 0; } #eRoadOpt input[type=number] { width: 50px; min-height: 42px; }
+  #eInfo { display: block; } #eInfo .sum { display: none; } #eTip { margin-top: 5px; } #eStop { min-height: 40px; }
+  #propBox .xs { min-width: 44px; min-height: 40px; } #propBox .hd .fold { min-height: 40px; } #propBox .ln button { min-width: 40px; min-height: 40px; } #propBox .pbtns button { min-height: 42px; }
+}
+@media (max-width: 380px) { #editBar .seg [data-tool] .t { display: none; } }
+@media (max-width: 760px) { #eRoadOpt { flex-wrap: nowrap !important; gap: 5px !important; } #eRoadOpt label { font-size: 12.5px !important; gap: 4px !important; } }
+@media (max-height: 480px) and (min-width: 761px) {
+  body.editing #editBar { padding: 5px 8px; } body.editing #editBar .rowb:not(.two) { flex-wrap: nowrap; } #eRoadOpt, #eBldOpt { order: 0; width: auto; } #eTip { margin-top: 3px; font-size: 12.5px; } #editBar .seg [data-tool] .t { display: none; } #editBar .efix button { font-size: 13px; }
+  #propBox { width: 300px; top: auto; bottom: calc(8px + var(--sab)); max-height: calc(100% - var(--eh, 90px) - 26px); z-index: 3; } body.editing #bar { left: calc(var(--edge) + var(--sal)); transform: none; }
+}
+/* ===== 고속도로 전용 (시작) ===== */
+#arrive { position: absolute; left: 50%; top: 34%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px; pointer-events: auto; border-left: 5px solid var(--lead); max-width: calc(100% - 28px); }
+body.spec #arrive { display: none; } #arrive.blue { border-left-color: #1f66c9; } #arrive b { font: 400 21px/1.2 'SignHangul', 'UI', sans-serif; } #arrive span { color: var(--mute); white-space: nowrap; } #arrive button { min-height: 44px; white-space: nowrap; background: var(--lead); color: var(--on-lead); }
+/* 자율주행 중에도 페달을 옅게 둔다 — 누르면 바로 넘겨받는다 */
+@media (max-width: 760px), (max-height: 480px), (hover: none) { body.hwy:not(.spec):not(.arrived) #pedals { display: block; } body.hwy:not(.manual) #pedals button { opacity: .5; } }
+@media (max-width: 760px) { #arrive { left: 14px; right: 14px; transform: none; flex-wrap: wrap; } #arrive button { margin-left: auto; } }
+/* 관전 막대 — 좁은 화면에서는 아래 단추 줄 바로 위로. 위에 두면 안내판 · 상태판 · 돌발 목록을 가렸다 */
+@media (min-width: 761px) and (max-width: 1040px), (min-width: 761px) and (max-height: 480px) {
+  .hwy #specBar { top: auto; bottom: calc(var(--dh, 74px) + var(--ck, 52px) + 14px); left: auto; right: calc(var(--edge) + var(--sar)); transform: none; } .hwy #specBar .lbl { display: none; }
+  body.hwy.spec #toast { top: auto !important; bottom: calc(var(--dh, 74px) + var(--ck, 52px) + 84px); }
+}
+@media (max-width: 760px) { .hwy #specBar .primary { order: -1; } .hwy #specBar, .hwy #dock { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 30px), #0003); mask-image: linear-gradient(90deg, #000 calc(100% - 30px), #0003); } }
+/* ===== 고속도로 전용 (끝) ===== */

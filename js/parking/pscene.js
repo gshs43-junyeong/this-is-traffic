@@ -620,7 +620,7 @@ const PScene = {
   initGL(gl) {
     const VS = 'attribute vec3 p;attribute vec4 c;uniform vec3 E;uniform vec3 R;uniform vec3 U;uniform vec3 F;uniform vec2 f;uniform vec2 d;uniform vec4 fog;varying vec4 v;varying vec4 g;' +
       'void main(){vec3 q=p-E;float x=dot(q,R),y=dot(q,U),z=dot(q,F);gl_Position=vec4(x*f.x,y*f.y,d.x*z+d.y,z);' +
-      'v=c;g=vec4(fog.rgb,(z-fog.w)/400.0);}';      // 안개 양은 화소마다 자른다 — 꼭짓점에서 자르면 넓은 땅에 밝은 쐐기가 생겼다
+      'v=c;g=vec4(fog.rgb,(z-fog.w)/max(400.0,fog.w));}';      // 안개 양은 화소마다 자른다 — 꼭짓점에서 자르면 넓은 땅에 밝은 쐐기가 생겼다
     const FS = 'precision mediump float;varying vec4 v;varying vec4 g;void main(){if(v.a<0.01)discard;gl_FragColor=vec4(mix(v.rgb,g.rgb,clamp(g.a,0.0,0.55))*v.a,v.a);}';
     const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
     const pr = gl.createProgram();

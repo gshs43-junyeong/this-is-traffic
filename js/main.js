@@ -37,10 +37,12 @@ const CFG_DEFAULT = {
 const WB = 2.75;                       // 축거 m
 const MU = { dry: 0.88, rain: 0.62 };  // 노면 마찰
 
+const DRIVE_KEY = new Set(['w', 'a', 's', 'd', ' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+
 const App = {
   cfg: Object.assign({}, CFG_DEFAULT),
   paused: false, dirty: false, frame: 0, simTime: 0, speedMul: 1,
-  auto: false, showMap: true,
+  auto: true, showMap: true,      // 자율주행으로 연다 — 손을 놓고 구경하면 내 차가 차로에 서서 정체를 만들었다. 첫 조작에 운전대를 넘긴다
 
   init() {
     this.cv = document.getElementById('view');
@@ -157,23 +159,30 @@ const App = {
     this.simTime += sec;
   },
 
-  makePlayer() {
-    const c = this.corrA;
-    const p = new Vehicle().init('car', c.rng, this.cfg);
+  makePlayer(s, v) {
+    const p = new Vehicle().init('car', this.corrA.rng, this.cfg);
     p.isPlayer = true;
     p.color = '#2f6fd0';      // 내 차 — 채도 있는 한 색으로 고정
-    p.auto = this.auto;       // 새 구간으로 넘어가도 자율주행·관전 상태를 잇는다
-    p.lane = p.laneT = c.nLane - 1;
-    p.s = 400; p.v = 80 * KMH;
-    p.u = p.uT = c.laneU(p.lane);
-    p.eps = 0; p.throttle = 0; p.brakeIn = 0; p.steer = 0;
-    p.t0 = this.simTime; p.s0enter = p.s;
-    p.offRoad = false; p.crashT = 0; p.dist = 0; p.driveT = 0;
-    for (let h = 0; h < HIST; h++) { p.hs[h] = p.s - p.v * (HIST - h) * DT; p.hv[h] = p.v; }
-    c.lanes[p.lane].splice(c.seek(c.lanes[p.lane], p.s), 0, p);
     this.player = p;
+    p.t0 = this.simTime; p.dist = 0; p.driveT = 0;
+    this.placePlayer(s || 400, v || 80 * KMH);
     this.cam = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
     this.camInit = false;
+  },
+  /** 내 차를 끝차로 s 자리에 놓는다. 그 자리의 차는 비킨다 (안 비키면 'R' 다섯 번에 한 번은 다른 차와 겹쳤다) */
+  placePlayer(s, v) {
+    const p = this.player, c = this.corrA;
+    c.dropPlayer(p); this.stop = null; UI.arrive(null);
+    p.lane = p.laneT = c.nLane - 1;
+    p.s = clamp(s, 100, c.L - 400); p.v = v; p.a = 0;
+    p.u = p.uT = c.laneU(p.lane);
+    p.eps = p.yawRel = 0; p.throttle = p.brakeIn = p.steer = 0; p.lcDur = 0; p.pendingLane = -1; p.signalT = p.blink = 0; p.lcCool = 0;
+    p.dz = p.rampT = 0; p.exitS = Infinity; p.s0enter = p.s; p.auto = this.auto; p.vAdj = Infinity; p.mem = 1; p.relax = 0;
+    p.offRoad = false; p.holdT = p.scrapeT = 0; p.hazard = false;
+    for (let h = 0; h < HIST; h++) { p.hs[h] = p.s - p.v * (HIST - h) * DT; p.hv[h] = p.v; }
+    const arr = c.lanes[p.lane];
+    for (let i = arr.length - 1; i >= 0; i--) { const o = arr[i], d = o.s - p.s; if (!o.obstacle && d > -14 && d < o.len + 12) { arr.splice(i, 1); o.alive = false; } }
+    arr.splice(c.seek(arr, p.s), 0, p);
   },
 
   markDirty() { this.dirty = true; const b = document.getElementById('btnRegen'); if (b) b.classList.add('warn'); },
@@ -181,7 +190,7 @@ const App = {
   applyLive(key) {
     if (key === 'detail' && this.cfg.detail !== 'auto') HwyTerra.setTier(+this.cfg.detail);
     if (key === 'weather') { this.corrA.rebuildCaps(); if (this.corrB) this.corrB.rebuildCaps(); }
-    if (key === 'lanes' || key === 'twoWay') this.rebuildTraffic();
+    if (key === 'lanes' || key === 'twoWay') { clearTimeout(this._laneT); this._laneT = setTimeout(() => this.rebuildTraffic(), 220); }      // 막대를 끄는 동안 칸마다 다시 짓지 않는다
     if (key === 'timeOfDay' || key === 'view') { /* 렌더러가 매 프레임 읽는다 */ }
     if (key === 'gfx') {
       if (!Render.gl) { UI.toast('그래픽 향상은 WebGL 이 켜져 있을 때만 쓸 수 있습니다', 3); return; }
@@ -191,50 +200,49 @@ const App = {
     }
   },
 
-  /** 도로는 그대로 두고 교통만 다시 세운다 — 차로 수를 즉시 바꿀 수 있다 */
+  /** 선형은 그대로 두고 교통과 도로 폭만 다시 세운다 — 차로 수를 바로 바꿀 수 있다 */
   rebuildTraffic() {
-    const c = this.cfg;
-    const keepS = this.player ? this.player.s : 400;
-    const keepV = this.player ? this.player.v : 80 * KMH;
+    const c = this.cfg, old = this.player, keep = old ? { s: old.s, v: old.v } : { s: 400, v: 80 * KMH };
+    if (old && this.onRamp()) keep.v = 80 * KMH;
     this.corrA = new Corridor(this.road, 1, c, (c.seed | 0) * 7 + 1);
     this.corrB = c.twoWay ? new Corridor(this.road, -1, c, (c.seed | 0) * 7 + 2) : null;
-    this.makePlayer();
-    this.player.s = clamp(keepS, 100, this.corrA.L - 400);
-    this.player.v = keepV;
-    const arr = this.corrA.lanes[this.player.lane];
-    const k = arr.indexOf(this.player); if (k >= 0) arr.splice(k, 1);
-    arr.splice(this.corrA.seek(arr, this.player.s), 0, this.player);
+    /* ★ 땅 · 다리 · 굴 입구 · 표지는 차로 수에 맞춰 구워 둔 것이다. 버리지 않으면 풀밭이 새 차로를 덮고 현수교 줄이 차로에 섰다 */
+    this.road.hg = null; HwStatic.road = null; HwyFx.road = null; HwyCity.rd = null;
     this.corrA.prefill(); if (this.corrB) this.corrB.prefill();
-    this.warm(25);
+    this.warm(25);                                     // 내 차 없이 돌린다 — 넣고 돌리면 그동안 600 m 앞으로 가 버렸다
+    this.makePlayer(keep.s, keep.v);
     this.corrA.seedFeaturePhantomJams(c.phantomSeed);
     if (this.corrB) this.corrB.seedFeaturePhantomJams(c.phantomSeed);
+    this.syncButtons();
   },
 
   /* ---------- 프리셋 ---------- */
   preset(name) {
     const c = this.cfg;
-    const set = (o) => { Object.assign(c, o); for (const inp of $$('[data-cfg]')) { const k = inp.dataset.cfg; if (inp.type === 'checkbox') inp.checked = !!c[k]; else inp.value = c[k]; const out = inp.parentElement.querySelector('.val'); if (out) out.textContent = UI.fmtCfg(k, c[k]); } };
+    // ★ 교통 · 날씨 값은 늘 기본에서 시작한다 — 앞 프리셋이 바꾼 비 · 정체 기억이 남아 '자유류'에 비가 왔다. 차로 수 · 차종 · 제한속도 · 지형은 고른 대로 둔다
+    const base = {}; if (!['plain', 'hill', 'mount'].includes(name)) for (const k of ['demand', 'rampPct', 'exitPct', 'incidentRate', 'peak', 'noise', 'reactionTime', 'phantomSeed', 'jamMemory', 'initJam', 'weather', 'timeOfDay']) base[k] = CFG_DEFAULT[k];
+    const set = (o) => { Object.assign(c, base, o); for (const inp of $$('[data-cfg]')) { const k = inp.dataset.cfg; if (inp.type === 'checkbox') inp.checked = !!c[k]; else inp.value = c[k]; const out = inp.parentElement.querySelector('.val'); if (out) out.textContent = UI.fmtCfg(k, c[k]); } };
     switch (name) {
       case 'free':
-        set({ demand: 900, rampPct: 8, incidentRate: 0, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
+        set({ demand: 900, rampPct: 8, exitPct: 8, incidentRate: 0 });
         this.rebuild(); UI.toast('자유류 — 수요 900대/시/차로', 3); return;
       case 'near':
-        set({ demand: 1700, rampPct: 12, incidentRate: 0, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
+        set({ demand: 1700, incidentRate: 0 });
         this.rebuild(); UI.toast('임계 상태 — 수요와 램프 합류로 작은 파동을 관찰', 4); return;
       case 'phantom':
-        set({ demand: 1950, rampPct: 0, incidentRate: 0, peak: false, noise: 1.6, reactionTime: 0.8, phantomSeed: true, jamMemory: 0.3, initJam: 800 });
+        set({ demand: 1950, rampPct: 0, exitPct: 0, incidentRate: 0, noise: 1.6, reactionTime: 0.8, phantomSeed: true, jamMemory: 0.3, initJam: 800 });
         this.rebuild(); UI.toast('유령정체 — 한 대의 가벼운 브레이크가 정지파로 자라 상류로 번진다', 4); return;
       case 'longjam':
-        set({ demand: 2100, rampPct: 10, incidentRate: 0, peak: false, noise: 1.3, reactionTime: 0.7, phantomSeed: true, jamMemory: 0.55, initJam: 1500 });
+        set({ demand: 2100, rampPct: 10, exitPct: 10, incidentRate: 0, noise: 1.3, reactionTime: 0.7, phantomSeed: true, jamMemory: 0.55, initJam: 1500 });
         this.rebuild(); UI.toast('긴 유령정체 — 빠져나가는 양이 들어오는 양보다 적어 정체가 길어진다', 4.5); return;
       case 'jam':
-        set({ demand: 2100, rampPct: 20, incidentRate: 0.4, peak: false, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
+        set({ demand: 2100, rampPct: 20, incidentRate: 0.4 });
         this.rebuild(); UI.toast('혼잡 — 과포화 유입과 합류 병목', 4); return;
       case 'peak':
-        set({ demand: 1650, rampPct: 16, incidentRate: 0.3, peak: true, noise: 1.0, reactionTime: 0.5, phantomSeed: false, jamMemory: 0.1, initJam: 0 });
+        set({ demand: 1650, rampPct: 16, incidentRate: 0.3, peak: true });
         this.rebuild(); UI.toast('첨두 — 수요가 용량을 넘었다가 되돌아온다', 4); return;
-      case 'rain': set({ weather: 'rain', timeOfDay: 'dusk', demand: 1600, phantomSeed: false }); UI.toast('우천 — 희망속도·차두시간이 나빠진다', 4); break;
-      case 'night': set({ timeOfDay: 'night', demand: 800, phantomSeed: false }); UI.toast('야간 — 통행량이 적다', 3); break;
+      case 'rain': set({ weather: 'rain', timeOfDay: 'dusk', demand: 1600 }); UI.toast('우천 — 희망속도·차두시간이 나빠진다', 4); break;
+      case 'night': set({ timeOfDay: 'night', demand: 800, rampPct: 8, exitPct: 8 }); UI.toast('야간 — 통행량이 적다', 3); break;
       case 'plain': set({ relief: 12, density: 20, ruggedness: 15 }); this.rebuild(); UI.toast('평야부 — 길게 뻗은 완만한 선형', 3.5); return;
       case 'hill': set({ relief: 45, density: 45, ruggedness: 40 }); this.rebuild(); UI.toast('구릉지 — 완만한 굽이와 짧은 터널', 3.5); return;
       case 'mount': set({ relief: 82, density: 72, ruggedness: 78 }); this.rebuild(); UI.toast('산악부 — 최소반경에 가까운 굽이, 긴 터널과 교량', 4); return;
@@ -254,7 +262,7 @@ const App = {
           this.spec.wasAuto = !this.spec.wasAuto;
           UI.toast('관전을 마치면 ' + (this.spec.wasAuto ? '자율주행' : '수동 운전') + '으로 돌아갑니다', 2.5); break;
         }
-        this.auto = !this.auto; this.player.auto = this.auto; UI.lent = false;
+        this.setAuto(!this.auto); UI.lent = false;
         UI.toast(this.auto ? '자율주행 — 이 차도 IDM·MOBIL 로 달린다' : '수동 운전', 2.5); break;
       case 'spectate':
         if (this.spec) this.exitSpectate();
@@ -275,6 +283,7 @@ const App = {
         }
         break;
       }
+      case 'leave': this.leaveStop(); break;
       case 'phantomjam': this.makeJam(Math.max(this.cfg.initJam, 1000), 1800); break;
       case 'map': this.showMap = !this.showMap; this.mapCv.classList.toggle('off', !this.showMap); break;
       case 'speed': this.speedMul = this.speedMul >= 4 ? 1 : this.speedMul * 2;
@@ -291,6 +300,19 @@ const App = {
     }
     this.syncButtons();
   },
+  /** 자율주행 중에 운전 글쇠 · 페달을 누르면 바로 넘겨받는다 */
+  takeWheel() {
+    if (!this.auto || this.spec || this.paused || UI.open || this.onRamp() || this.player.holdT > 0) return;
+    this.setAuto(false); UI.toast(Shell.phone() ? '직접 운전합니다 · 자율주행을 누르면 맡깁니다' : '직접 운전합니다 · P 를 누르면 자율주행', 2.8); this.syncButtons();
+  },
+  setAuto(on) {
+    const p = this.player; this.auto = p.auto = on;
+    p.lcDur = 0; p.pendingLane = -1; p.signalT = p.blink = 0; p.eps = 0;
+    // ★ 자율주행은 uT 를 따라간다 — 직접 몰던 자리를 그대로 두면 갓길 위로 계속 달렸다
+    if (on && p.lane >= 0 && !p.onRamp && !p.offRamp) p.uT = this.corrA.laneU(p.lane);
+  },
+  /** 내 차가 나들목 길 위인가 (나가는 길 · 도착 화면 · 들어오는 길) */
+  onRamp() { const p = this.player; return p.lane < 0 || !!(p.onRamp || p.offRamp || this.stop || this.corrA.playerAt); },
   syncButtons() {
     const on = (k, v) => { for (const b of $$(`#dock [data-act="${k}"]`)) b.classList.toggle('on', !!v); };
     on('auto', this.auto && !UI.lent); on('spectate', this.spec); on('pause', this.paused);
@@ -312,7 +334,7 @@ const App = {
         s, yawRel: fromCar ? 0.0 : 0.75, pitch: fromCar ? -0.22 : -0.42, dist: fromCar ? 45 : 90,
         wasAuto: this.auto,
       };
-      this.auto = true; this.player.auto = true;
+      this.setAuto(true);
       this.key = {}; this.specInit = false;
       UI.toast('관전 — 끌어서 돌리고, 아래 노선을 눌러 옮깁니다', 3.5);
     } else {
@@ -323,7 +345,7 @@ const App = {
   },
   exitSpectate() {
     if (!this.spec) return;
-    this.auto = this.spec.wasAuto; this.player.auto = this.auto;
+    this.setAuto(this.spec.wasAuto);
     this.spec = null; this.camInit = false; this.key = {};
     UI.toast('내 차로 돌아왔습니다', 1.8);
     this.syncButtons();
@@ -415,13 +437,40 @@ const App = {
   },
 
   resetPlayer() {
-    const p = this.player, c = this.corrA;
-    const arr = c.lanes[p.lane]; const k = arr.indexOf(p); if (k >= 0) arr.splice(k, 1);
-    p.s = 400; p.v = 80 * KMH; p.lane = p.laneT = c.nLane - 1;
-    p.u = p.uT = c.laneU(p.lane); p.eps = 0; p.crashT = 0; p.t0 = this.simTime; p.s0enter = p.s;
-    for (let h = 0; h < HIST; h++) { p.hs[h] = p.s - p.v * (HIST - h) * DT; p.hv[h] = p.v; }
-    c.lanes[p.lane].splice(c.seek(c.lanes[p.lane], p.s), 0, p);
+    this.placePlayer(400, 80 * KMH); this.player.t0 = this.simTime; this.camInit = false;
     UI.toast('시점으로 되돌렸습니다', 2);
+  },
+
+  /* ---------- 나들목 · 휴게소로 나가기 ----------
+     감속차로를 타고 노즈를 지나면 램프의 다른 차와 똑같이 길을 따라간다(traffic.js 진출 램프). 길 끝에서 도착 화면을 띄우고,
+     '다시 본선으로'를 누르면 같은 나들목의 진입 램프 줄에 서서 돌아온다. */
+  updateRide() {
+    const c = this.corrA, p = this.player, r = c.playerAt;
+    if (p.offRamp && p.offRamp.jct) { const q = HwyFx.rampPose(p, c); if (q && q.hide) { this.changeRoad(p.offRamp.name); return; } }
+    if (!r) return;
+    c.playerAt = null;
+    if (r.jct) { this.changeRoad(r.name); return; }
+    this.stop = r; this.key = {};
+    UI.arrive({ name: r.name, rest: /휴게소$/.test(r.name), km: p.dist / 1000, sec: this.simTime - p.t0 });
+  },
+  /** 도착 화면을 닫고 진입 램프로 돌아간다 */
+  leaveStop() {
+    if (!this.stop) return;
+    const c = this.corrA, r = c.onRamps[c.offRamps.indexOf(this.stop)];
+    this.stop = null; UI.arrive(null);
+    if (!r) { this.placePlayer(this.player.s, 80 * KMH); return; }
+    this.setAuto(true); this.syncButtons(); r.guest = this.player;
+    UI.toast('본선으로 돌아갑니다 · 합류까지 자율주행', 3);
+  },
+  /** 분기점에서 갈아타기 — 연결로는 저절로 달려 왔으므로 손을 놓고 있다. 새 노선에서도 자율주행이 이어 맡는다 */
+  changeRoad(name) { this.auto = true; this.nextRoad(name + '에서 갈아탔습니다'); },
+  /** 새 시드로 다음 노선을 이어 달린다 */
+  nextRoad(why) {
+    this.cfg.seed = (this.cfg.seed * 1103515245 + 12345) >>> 8;
+    const p = this.player, keep = { v: Math.max(p.v, 60 * KMH), dist: p.dist, t0: p.t0 };
+    this.rebuild();
+    this.player.v = keep.v; this.player.dist = keep.dist;
+    this.syncButtons(); UI.toast(why + ' · 새 노선 ' + fmt1(this.road.len / 1000) + 'km', 4);
   },
 
   /* ---------- 입력 ---------- */
@@ -432,7 +481,7 @@ const App = {
       if (e.target.closest && e.target.closest('select, input:not([type=checkbox])') && e.key !== 'Escape') return;   // 막대 · 고르기를 만지는 중
       Sound.arm();
       const k = e.key.toLowerCase();
-      this.key[k] = 1;
+      this.key[k] = 1; if (DRIVE_KEY.has(k)) this.takeWheel();
       if (k === 'v') this.action('spectate');
       else if (k === '[') this.action('specPrev');
       else if (k === ']') this.action('specNext');
@@ -454,7 +503,7 @@ const App = {
     // 화면 페달 · 조향 — 누르는 동안만 글쇠를 누른 것으로 친다
     for (const b of $$('[data-hold]')) {
       const k = b.dataset.hold, up = () => { this.key[k] = 0; b.classList.remove('hold'); };
-      b.addEventListener('pointerdown', (e) => { e.preventDefault(); Sound.arm(); this.key[k] = 1; b.classList.add('hold'); try { b.setPointerCapture(e.pointerId); } catch (_) { /* 이미 뗀 손가락 */ } });
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); Sound.arm(); this.key[k] = 1; this.takeWheel(); b.classList.add('hold'); try { b.setPointerCapture(e.pointerId); } catch (_) { /* 이미 뗀 손가락 */ } });
       b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('contextmenu', (e) => e.preventDefault());
     }
     this.cv.addEventListener('pointerdown', () => Sound.arm());
@@ -502,6 +551,8 @@ const App = {
   /* ---------- 플레이어 물리 ---------- */
   drivePlayer(dt) {
     const p = this.player, c = this.corrA, cfg = this.cfg;
+    if (this.onRamp()) { p.holdT = 0; p.hazard = false; return; }      // 나들목 길은 램프 차로 달린다
+    if (p.holdT > 0) { this.holdPlayer(dt); return; }
     const K = this.key;
     const up = K['w'] || K['arrowup'], down = K['s'] || K['arrowdown'];
     const left = K['a'] || K['arrowleft'], right = K['d'] || K['arrowright'];
@@ -521,7 +572,7 @@ const App = {
     a -= pp.CrG + pp.dragK * p.v * p.v + GRAV * grade;
     if (p.throttle < 0.05 && p.brakeIn < 0.05) a -= 0.45;      // 엔진 브레이크
     if (p.offRoad) a -= 1.6;                         // 갓길·노면 밖 저항
-    if (p.crashT > 0) a -= 6;
+    if (p.scrapeT > 0) a -= 4;                       // 난간에 긁히는 동안
     p.a = clamp(a, -MU[cfg.weather] * GRAV, 4.5);
     const vN = p.v + p.a * dt;
     p.v = vN < 0 ? 0 : vN;
@@ -557,8 +608,11 @@ const App = {
     const uMin = 0.30, uMax = RoadStd.shL + RoadStd.laneW * nl + RoadStd.shR - 0.9;
     const wasOff = p.offRoad;
     p.offRoad = p.u < RoadStd.shL - 0.2 || p.u > RoadStd.shL + RoadStd.laneW * nl + 0.3;
-    if (p.u < uMin) { p.u = uMin; p.eps = Math.max(p.eps, 0); this.crash('중앙분리대와 접촉'); }
-    if (p.u > uMax) { p.u = uMax; p.eps = Math.min(p.eps, 0); this.crash('길어깨 바깥으로 이탈'); }
+    if (p.u < uMin) { p.u = uMin; this.hitWall('중앙분리대'); p.eps = Math.max(p.eps, 0); }
+    // 진출로로 갈라지는 자리에는 난간이 없다 — 감속차로를 지키고 있으면 노즈에서 램프로 넘어간다
+    const ax = c.auxAt(p.s), off = ax && ax.type !== 'accel' ? c.offRamps.find((o) => o.s > p.s - 5 && o.s < p.s + 320) : null;
+    p.exitS = off && p.u > c.laneU(c.nLane) - RoadStd.laneW * 0.55 ? off.s : Infinity;
+    if (p.u > uMax) { p.u = uMax; this.hitWall('가드레일'); p.eps = Math.min(p.eps, 0); }
     if (p.offRoad && !wasOff) UI.toast('차로를 벗어났습니다', 1.6);
 
     // 소속 차로 갱신
@@ -569,39 +623,58 @@ const App = {
       c.lanes[li].splice(c.seek(c.lanes[li], p.s), 0, p);
     }
     p.uT = p.u;
-    p.crashT = Math.max(0, p.crashT - dt);
-    p.dist += p.v * dt; p.driveT += dt;
+    p.scrapeT = Math.max(0, p.scrapeT - dt);
     this.checkCollision();
   },
 
-  crash(why) {
+  /* ---------- 부딪침 ----------
+     세게 받으면(속도 차 25 km/h 넘게) 두 차가 그 자리에 서고 비상등을 켠다. 받힌 차는 돌발상황이 되어 뒤에 정체를 만들고
+     1~2 분 뒤 치워진다. 살짝 닿으면 밀려나기만 한다. */
+  crashStop(why) {
     const p = this.player;
-    if (p.crashT > 0) return;
-    p.crashT = 1.4; p.v *= 0.55;
-    UI.toast(why, 2.5);
-    this.shake = 1;
+    if (p.holdT > 0) return;
+    p.holdT = 5; p.hazard = true; p.throttle = 0; p.steer = 0; p.eps *= 0.3; this.shake = 1.4; this.key = {};
+    UI.toast(why, 4.5);
+  },
+  /** 사고 뒤 — 급히 서서 잠시 머문 다음 자율주행이 이어 간다 (조작하면 넘겨받는다) */
+  holdPlayer(dt) {
+    const p = this.player;
+    p.v = Math.max(0, p.v - 14 * dt); p.a = p.v > 0 ? -14 : 0; p.brake = 1; p.s += p.v * dt;
+    { const o = this.corrA.lanes[p.lane].find((q) => q !== p && q.s > p.s - p.len && q.s - q.len < p.s && Math.abs(q.u - p.u) < 1.6); if (o) { p.s = o.s - o.len - 0.05; p.v = Math.min(p.v, o.v); } }      // 받은 차 속으로 밀려 들어가지 않게
+    p.holdT -= dt;
+    if (p.holdT <= 0) { p.hazard = false; p.holdT = 0; p.stuck = PASS.squeeze; this.setAuto(true); this.syncButtons(); UI.toast('자율주행으로 다시 출발합니다 · 조작하면 넘겨받습니다', 3.5); }
+  },
+  hitWall(what) {
+    const p = this.player, side = Math.abs(p.v * Math.sin(p.eps));
+    if (side > 4.5 && p.v > 12) { this.crashStop(what + '에 부딪혔습니다'); return; }
+    if (p.scrapeT <= 0 && p.v > 3) { UI.toast(what + '에 긁혔습니다', 1.8); this.shake = Math.max(this.shake || 0, 0.5); }
+    p.scrapeT = 0.35;
   },
 
   checkCollision() {
     const p = this.player, c = this.corrA;
     for (let li = Math.max(0, p.lane - 1); li <= Math.min(c.lanes.length - 1, p.lane + 1); li++) {
-      const arr = c.lanes[li];
-      const k = c.seek(arr, p.s);
-      for (let j = k - 2; j <= k + 1; j++) {
+      const arr = c.lanes[li], k = c.seek(arr, p.s);
+      for (let j = Math.max(0, k - 2); j <= k + 1; j++) {
         const o = arr[j];
         if (!o || o === p) continue;
-        const dLon = p.s - o.s;
-        const overlapLon = dLon > 0 ? (dLon - o.len < 0.1 && dLon > 0) : (-dLon - p.len < 0.1 && -dLon > 0);
-        const near = Math.abs(dLon) < Math.max(p.len, o.len) + 0.2;
-        if (!near) continue;
-        if (Math.abs(p.u - o.u) < (p.wid + o.wid) * 0.5 - 0.12) {
-          this.crash(o.obstacle ? '정지 차량과 충돌' : VCLASS[o.cls].name + '와(과) 접촉');
-          const rel = p.v - o.v;
-          p.v -= Math.max(0, rel) * 0.5;
-          if (!o.obstacle) o.v = Math.max(0, o.v - 2);
-          p.u += sgn(p.u - o.u) * 0.5;
-          return;
+        const front = p.s - (o.s - o.len), rear = o.s - (p.s - p.len);      // 앞범퍼가 파고든 깊이 · 뒷범퍼에 파고든 깊이
+        const lat = (p.wid + o.wid) * 0.5 - 0.12 - Math.abs(p.u - o.u);
+        if (front <= 0 || rear <= 0 || lat <= 0) continue;
+        const rel = p.v - o.v, name = o.obstacle ? '서 있는 차' : VCLASS[o.cls].name;
+        if (front < 2.5 + Math.abs(rel) * 0.1 && lat > 0.25) {      // 앞차를 받았다
+          p.s = o.s - o.len - 0.05;
+          if (rel > 7) { p.v = o.v + rel * 0.15; if (!o.obstacle) c.wreck(o); this.crashStop(name + '를 추돌했습니다 · 사고 처리 중'); return; }
+          p.v = Math.max(0, o.v - 0.5); if (!o.obstacle) o.v += Math.max(0, rel) * 0.2;
+          if (!(p.scrapeT > 0)) UI.toast(name + '에 닿았습니다', 1.6);
+          p.scrapeT = 0.35; return;
         }
+        if (rear < 2.5 && lat > 0.25) { if (!o.obstacle) { o.s = p.s - p.len - 0.05; o.v = Math.min(o.v, p.v); } return; }      // 뒤차가 닿았다
+        // 옆구리 — 겹친 만큼만 밀려난다
+        p.u += sgn(p.u - o.u || 1) * Math.min(lat + 0.02, 0.12); p.eps *= 0.5;
+        if (Math.abs(rel) > 14) { if (!o.obstacle) c.wreck(o); this.crashStop(name + '의 옆을 받았습니다 · 사고 처리 중'); return; }
+        if (!(p.scrapeT > 0)) UI.toast(name + '와 스쳤습니다', 1.6);
+        p.scrapeT = 0.35; return;
       }
     }
   },
@@ -611,33 +684,36 @@ const App = {
     const p = this.player, c = this.corrA, rd = this.road;
     /* 상공 시점도 굴 안에서는 추적 시점 높이로 내려온다 — 굴 천장 높이에서 아래를 내려다보면
        굴 벽과 산 옆면만 화면을 채웠다. 다시 밖으로 나오면 같은 스프링으로 부드럽게 올라간다. */
-    const inTun = c.structA && (c.structA[c.jOf(p.s)] === 2 || c.structA[c.jOf(Math.max(0, p.s - 30))] === 2);
+    const inTun = !(p.rampT > 0) && c.structA && (c.structA[c.jOf(p.s)] === 2 || c.structA[c.jOf(Math.max(0, p.s - 30))] === 2);
     const view = this.cfg.view === 'high' && inTun ? 'chase' : this.cfg.view;
     const back = (view === 'cockpit' ? 0.35 : view === 'chase' ? 8.2 : 30) + (this.surge || 0);
     const up = view === 'cockpit' ? 1.22 : view === 'chase' ? 2.3 : 16;
     const sC = p.s - back;
+    const pose = p.rampT > 0 ? HwyFx.rampPose(p, c) : null;
+    if (this.stop || (pose && pose.hide)) return;      // 도착 화면 · 길이 끊긴 자리 — 카메라는 그 자리에서 기다린다
     const g = c.geo(sC);
     const u = c.dir > 0 ? (g.med + p.u) : -(g.med + p.u);
     const nx = Math.sin(g.hdg), ny = -Math.cos(g.hdg);
-    const tx = g.x + nx * u * (view === 'high' ? 0.5 : 1);
-    const ty = g.y + ny * u * (view === 'high' ? 0.5 : 1);
-    let tz = g.z + rd.crossZ(g, u) + up;
+    let tx = g.x + nx * u * (view === 'high' ? 0.5 : 1);
+    let ty = g.y + ny * u * (view === 'high' ? 0.5 : 1);
+    let tz = g.z + rd.crossZ(g, u) + up + (p.rampT > 0 ? p.dz : 0);
+    if (pose) { tx = pose.x - Math.cos(pose.hdg) * back; ty = pose.y - Math.sin(pose.hdg) * back; tz = pose.z + up; }
     /* 상공·추적 시점 카메라가 산속에 묻히지 않게 한다. 굴 안이면 천장 아래로, 땅 위면 지면 위로.
        ★ 그대로 두면 터널 출구 근처에서 카메라가 산 안에 들어가 화면이 지형 면으로 뒤덮였다. */
     if (view !== 'cockpit') {
-      if (c.structA && c.structA[c.jOf(sC)] === 2) tz = Math.min(tz, g.z + RoadStd.tunnelH - 1.4);
+      if (!(p.rampT > 0) && c.structA && c.structA[c.jOf(sC)] === 2) tz = Math.min(tz, g.z + RoadStd.tunnelH - 1.4);
       else tz = Math.max(tz, (rd.hg ? rd.hg.z(tx, ty) : Math.max(rd.terrain(tx, ty), rd.waterZ)) + 1.6);
     }
     // 조향한 쪽을 조금 먼저 본다 — 굽이를 미리 읽게 되어 조작이 붙는다
     const look = (view === 'cockpit' ? 0.85 : 0.35) * p.eps + (view === 'high' ? 0 : 0.10 * (p.steer || 0));
-    const yawT = g.hdg + (c.dir > 0 ? 0 : Math.PI) + look;
+    const yawT = pose ? pose.hdg : g.hdg + (c.dir > 0 ? 0 : Math.PI) + look + (p.rampT > 0 ? -(p.yawRel || 0) : 0);
     // 앞쪽 도로의 종단경사를 보고 시선을 맞춘다
     const ahead = c.geo(Math.min(p.s + 70, c.L - 1));
-    const pitchT = Math.atan2((ahead.z - g.z), 70) * (view === 'high' ? 0.4 : 1) - (view === 'high' ? 0.30 : 0.028);
+    const pitchT = (pose ? 0 : Math.atan2((ahead.z - g.z), 70)) * (view === 'high' ? 0.4 : 1) - (view === 'high' ? 0.30 : 0.028);
     // 편경사에 더해, 횡가속만큼 차체가 기운다
     const aLat = p.v * p.v * Math.abs(g.kap) * sgn(g.kap) * c.dir;
     // 편경사 + 횡가속 + 조향입력. 조향에 직접 묶인 롤이 꺾는 감각을 만든다.
-    const rollT = (view === 'cockpit' ? -g.e * 0.75 : -g.e * 0.35) * c.dir
+    const rollT = pose ? 0 : (view === 'cockpit' ? -g.e * 0.75 : -g.e * 0.35) * c.dir
       + clamp(aLat * 0.020, -0.13, 0.13)
       - (p.steer || 0) * (view === 'high' ? 0.010 : 0.055) * clamp(p.v / 22, 0, 1);
 
@@ -687,18 +763,15 @@ const App = {
         // 플레이어 위치와 무관하게 전체 구간의 교통류를 계속 계산한다
         this.corrA.step(DT, this.player);
         if (this.corrB) this.corrB.step(DT, { auto: true });
-        this.simTime += DT; this.acc -= DT; n++;
+        this.simTime += DT; this.acc -= DT; n++; this.player.dist += this.player.v * DT;
       }
       if (this.acc > DT * 20) this.acc = 0;
       // 구간 끝에 닿으면 새 시드로 지형을 다시 짜 이어 달린다
       if (this.cfg.endless && this.corrA.playerWrapped) {
         this.corrA.playerWrapped = false;
-        this.cfg.seed = (this.cfg.seed * 1103515245 + 12345) >>> 8;
-        const keepV = this.player.v;
-        this.rebuild();
-        this.player.v = keepV;
-        UI.toast('새 구간 — ' + this.roadSummary(), 5);
+        this.nextRoad('새 구간');
       }
+      if (this.player.offRamp || this.corrA.playerAt) this.updateRide();
       if (this.spec) this.updateSpecCam(dt); else this.updateCam(dt);
     }
 
@@ -713,7 +786,7 @@ const App = {
   render() {
     const p = this.player, c = this.corrA;
     const sp = this.spec;
-    let inTunnel = c.structA ? c.structA[c.jOf(sp ? sp.s : p.s)] === 2 : false;
+    let inTunnel = c.structA && (sp || !(p.rampT > 0)) ? c.structA[c.jOf(sp ? sp.s : p.s)] === 2 : false;
     // 관전 카메라가 굴 위로 떠 있으면 굴 밖 풍경으로 그린다
     if (sp && inTunnel) { const g = c.geo(sp.s); inTunnel = this.cam.z < g.z + RoadStd.tunnelH; }
     Scene.draw(this.ctx, this.W, this.H, {

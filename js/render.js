@@ -509,7 +509,7 @@ const Render = {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
-    const n = 0.25, F = this.gpuFog ? 14000 : 9000;
+    const n = this.zNear || 0.25, F = this.gpuFog ? 14000 : 9000;      // zNear — 도시가 높이 떠서 볼 때 밀어낸다 (CityScene.nearZ)
     if (this.preFlush && !this.gpuFog) this.preFlush(gl, n, F);      // 고정 메쉬(주차장 구조물 등)를 먼저 — 같은 깊이 버퍼를 쓴다
     const draw = (prog, b, withQ) => {
       if (!b.n) return;
@@ -1173,7 +1173,22 @@ const Scene = {
       const sb = corr.dir > 0 ? b.sRoad : L - b.sRoad;
       if (e.on) this.rampSeg(ctx, a, b, dist, corr, e.s - sa, e.s - sb, sc, slope, e.maxT, e.paveT);
       else this.rampSeg(ctx, a, b, dist, corr, sa - e.s, sb - e.s, sc, slope, e.maxT, e.paveT);
+      if (!slope && dist < 340) this.goreHatch(corr, e, e.on ? e.s - Math.max(sa, sb) : Math.min(sa, sb) - e.s, Math.abs(sb - sa), sc, dist);
     }
+  },
+  /** 노즈 안전지대 — 본선 가장자리선과 램프 안쪽 선이 V 자로 벌어지는 사이의 흰 빗금. 노면이 있는 4 m 폭까지만 긋는다 */
+  goreHatch(corr, e, t0, len, sc, dist) {
+    if (t0 + len < 0 || t0 > 150) return;
+    const rd = this.road, uM = corr.laneU(corr.nLane - 1) + RoadStd.laneW / 2, inn = (t) => corr.rampLat(t) - corr.rampHalf(t);
+    const white = this.haze(sc.timeOfDay === 'night' ? '#eceade' : '#f2f2ec', dist);
+    const P = (t, u) => { const s = corr.roadS(e.on ? e.s - t : e.s + t), g = rd.at(s), v = corr.dir > 0 ? g.med + u : -(g.med + u); return [g.x + Math.sin(g.hdg) * v, g.y - Math.cos(g.hdg) * v, g.z + rd.crossZ(g, v) + corr.rampDz(t) + 0.014]; };
+    Render.layer = 2;
+    for (let k = Math.ceil(t0 / 6); k * 6 < t0 + len; k++) {
+      const t = k * 6, g = inn(t) - uM; if (t < 1 || g < 0.8 || g > 4) continue;
+      const t2 = t + g * 0.9;
+      this.quadPts(P(t, uM + 0.3), P(t2, inn(t2) + 0.05), P(t2 + 0.7, inn(t2 + 0.7) + 0.05), P(t + 0.7, uM + 0.3), white);
+    }
+    Render.layer = 0;
   },
   /** 노즈로부터의 거리 ta, tb 사이의 램프 한 토막.
       노즈 쪽에서는 램프가 차로 하나 폭으로 좁아져 가감속차로와 그대로 이어진다.
@@ -1289,8 +1304,11 @@ const Scene = {
     };
 
     // 차도 외측선(갓길 경계)과 중앙분리대 쪽 외측선 — 실선
-    solid(a.aAux, b.aAux, 0.20);
-    solid(a.bAux, b.bAux, 0.20);
+    /* ★ 노즈에서는 부가차로 폭이 한 칸에 0 이 된다. 두 끝을 그대로 이으면 가장자리선이 진출로(진입로)를 비스듬히 가로막는다 —
+       그 칸은 본선 가장자리만 긋고, 바깥은 램프의 선이 잇는다 */
+    const cut = (x, y) => Math.abs(x - y) > 0.5;
+    if (cut(a.auxA, b.auxA)) solid(a.aOut, b.aOut, 0.20); else solid(a.aAux, b.aAux, 0.20);
+    if (cut(a.auxB, b.auxB)) solid(a.bOut, b.bOut, 0.20); else solid(a.bAux, b.bAux, 0.20);
     solid(a.aIn + RoadStd.shL, b.aIn + RoadStd.shL, 0.18);
     solid(a.bIn - RoadStd.shL, b.bIn - RoadStd.shL, 0.18);
 
@@ -1949,7 +1967,7 @@ const Scene = {
     // 카메라가 차의 앞쪽에 있으면 전조등이, 뒤쪽에 있으면 미등이 보인다
     const facing = ch * (Render.cx - bx) + sh * (Render.cy - by);
     const rearX = bx - ch * p.len, rearY = by - sh * p.len;
-    const hw = p.wid * 0.40, zT = v.cls === 'car' ? 0.78 : 1.15;
+    const hw = p.wid * (v.cls === 'car' ? 0.34 : 0.40), zT = v.cls === 'car' ? 0.78 : 1.15;      // 승용차 뒤는 좁아진다 — 0.40 이면 등이 차체 밖으로 삐져나왔다
     const tail = v.brake ? '#ff2a1e' : (night ? '#d1241c' : '#8e1a15');
     const px = Render.H / 720;                         // 화면 해상도와 무관한 크기
     const size = clamp(70 / dist, 0.8, 9) * px;
@@ -1970,7 +1988,15 @@ const Scene = {
     /* 방향지시등. v.blink > 0 은 차로 번호가 커지는 쪽 = 중앙분리대에서 멀어지는 쪽 = 진행방향 오른쪽.
        hdg 에 이미 차도 방향이 들어 있으므로 차의 좌우는 hdg 만으로 정해진다. (-sh, ch) 가 차의 왼쪽이다.
        ★ 예전에는 여기에 차도 방향(corr.dir)을 한 번 더 곱해 내 진행방향 차들의 깜빡이가 좌우 반대로 켜졌다. */
-    if (v.blink && (Math.floor((sc.time + v.blinkPhase) * 1.6) & 1)) {
+    // 비상등 — 사고차 · 고장차. 네 귀퉁이가 함께 깜빡이고 멀리서도 알아보게 번진다
+    if (v.hazard && (Math.floor((sc.time + v.blinkPhase) * 1.6) & 1)) {
+      const front = facing > 0, ex = front ? bx : rearX, ey = front ? by : rearY, zB = bz + zT + (front ? -0.08 : 0.14);
+      for (const side of [-1, 1]) {
+        const lx = ex - sh * p.wid * 0.4 * side, ly = ey + ch * p.wid * 0.4 * side;
+        Render.mark(lx, ly, zB, Math.max(size, 2.4 * px) * 1.3, Math.max(size, 2.4 * px) * 0.9, '#ffb020');
+        Render.glow(lx, ly, zB, Math.max(size, 4 * px) * (night ? 4.5 : 3.2), '#ffb020', '#ffb02055', 0.8);
+      }
+    } else if (v.blink && (Math.floor((sc.time + v.blinkPhase) * 1.6) & 1)) {
       const amber = '#ffb020';
       const ox = sh * v.blink, oy = -ch * v.blink;          // 깜빡이는 쪽으로 향하는 단위 벡터
       const front = facing > 0;                              // 앞에서 보면 앞쪽 지시등, 뒤에서 보면 뒤쪽

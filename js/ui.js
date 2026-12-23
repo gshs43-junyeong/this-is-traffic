@@ -10,6 +10,8 @@
    ========================================================================== */
 'use strict';
 
+const GAUGE = 220;      // 계기 끝 (km/h) — 내 차가 210 까지 나간다
+
 const UI = {
   el: {},
   init(app) {
@@ -89,8 +91,8 @@ const UI = {
     if (tab) Shell.tab(tab);
     if (on === !!this.open) { if (on) this.drawCharts(); return; }
     this.open = on; Shell.drawer(on);
-    if (on && !app.auto && !app.spec) { app.auto = app.player.auto = true; this.lent = true; }
-    else if (!on && this.lent) { this.lent = false; if (!app.spec) app.auto = app.player.auto = false; }
+    if (on && !app.auto && !app.spec) { app.setAuto(true); this.lent = true; }
+    else if (!on && this.lent) { this.lent = false; if (!app.spec) app.setAuto(false); }
     app.key = {}; app.syncButtons();
     if (on) this.drawCharts();
   },
@@ -98,6 +100,15 @@ const UI = {
     this.el.toast.textContent = text;
     this.el.toast.classList.add('on');
     this.toastT = sec || 3;
+  },
+
+  /** 나들목 · 휴게소에 닿았을 때의 작은 알림판 (null 이면 닫는다) */
+  arrive(a) {
+    const el = document.getElementById('arrive'); if (!el) return;
+    el.hidden = !a; document.body.classList.toggle('arrived', !!a); if (!a) return;
+    el.querySelector('b').textContent = a.name + ' 도착'; el.classList.toggle('blue', a.rest);
+    el.querySelector('span').textContent = `${fmt1(a.km)} km · ${mmss(a.sec)}`;
+    el.querySelector('button').focus({ preventScroll: true });
   },
 
   /* ---------- 매 프레임 HUD ---------- */
@@ -114,11 +125,11 @@ const UI = {
     this.el.spd.textContent = Math.round(v);
     const cls = v > app.cfg.limit + 22 ? 'way' : v > app.cfg.limit + 2 ? 'over' : '';
     const box = this.el.speedo; if (box.className !== cls) box.className = cls;
-    this.el.gaugeArc.style.strokeDashoffset = 100 - clamp(v / 160, 0, 1) * 100;
+    this.el.gaugeArc.style.strokeDashoffset = 100 - clamp(v / GAUGE, 0, 1) * 100;
     if (this._lim !== app.cfg.limit) {      // 눈금 20 km/h 마다 · 제한속도는 빨간 눈금
       this._lim = app.cfg.limit; let h = '';
-      const tk = (k, r0, r1, at) => { const a = (135 + k / 160 * 270) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a); return `<line ${at} x1="${60 + c * r0}" y1="${60 + n * r0}" x2="${60 + c * r1}" y2="${60 + n * r1}"/>`; };
-      for (let k = 0; k <= 160; k += 20) h += tk(k, 46, 50.5, 'class="tk"');
+      const tk = (k, r0, r1, at) => { const a = (135 + k / GAUGE * 270) * Math.PI / 180, c = Math.cos(a), n = Math.sin(a); return `<line ${at} x1="${60 + c * r0}" y1="${60 + n * r0}" x2="${60 + c * r1}" y2="${60 + n * r1}"/>`; };
+      for (let k = 0; k <= GAUGE; k += 20) h += tk(k, 46, 50.5, 'class="tk"');
       this.el.ticks.innerHTML = h + tk(this._lim, 45, 59, 'id="limTick"');
     }
     this.el.limitSign.textContent = app.cfg.limit;
@@ -142,7 +153,7 @@ const UI = {
     }
     this.el.nextKm.textContent = distStr((ic ? ic.s : c.L) - fs);
     this.el.laneV.textContent = sp ? '내 차는 ' + fmt1(p.s / 1000) + ' km' :
-      p.offRoad ? '갓길' : p.lane === c.nLane ? '부가차로' : (p.lane + 1) + '차로';
+      p.offRamp || app.stop ? '나가는 길' : p.onRamp ? '들어오는 길' : p.offRoad ? '갓길' : p.lane === c.nLane ? '부가차로' : (p.lane + 1) + '차로';
     this.el.laneV.style.color = !sp && p.offRoad ? 'var(--stop)' : '';
     const nl = c.nLaneAt(p.s), lk = nl + ':' + p.lane;
     if (this._lk !== lk) { this._lk = lk; this.el.lanes.innerHTML = Array.from({ length: nl }, (_, i) => `<i${i === p.lane ? ' class="me"' : ''}></i>`).join(''); }
@@ -178,7 +189,7 @@ const UI = {
       const rows = [];
       for (const inc of c.incidents) {
         const d = inc.s - fs;
-        rows.push(`<li data-s="${inc.s}" title="그 자리를 관전합니다"><b class="num">${distStr(Math.abs(d))}</b><span>${d > 0 ? '앞' : '뒤'} · ${inc.lane < 0 ? '갓길 고장차' : (inc.lane + 1) + '차로 사고'}</span><em class="num" title="치우기까지 남은 시간">${mmss(inc.t)}</em></li>`);
+        rows.push(`<li data-s="${inc.s}" title="그 자리를 관전합니다"><b class="num">${distStr(Math.abs(d))}</b><span>${d > 0 ? '앞' : '뒤'} · ${inc.lane < 0 ? '갓길 고장차' : (inc.lane === c.nLane ? '부가차로' : (inc.lane + 1) + '차로') + ' 사고'}</span><em class="num" title="치우기까지 남은 시간">${mmss(inc.t)}</em></li>`);
       }
       this.el.incList.innerHTML = rows.length ? rows.join('') : '';
       this.el.incbox.style.display = rows.length ? '' : 'none'; document.body.classList.toggle('incd', rows.length > 0);
@@ -245,12 +256,12 @@ const UI = {
     const { ctx, W, H } = Shell.fit(cv, 300), c = this.app.corrA;
     const ink = Shell.col('ink'), mute = Shell.col('mute'), hair = Shell.col('hair');
     ctx.clearRect(0, 0, W, H);
-    const kMax = 90, qMax = 2600, pad = 40;
+    const kMax = 150, qMax = 2600, pad = 40;
     const px = (k) => pad + k / kMax * (W - pad - 10);
     const py = (q) => H - pad - q / qMax * (H - pad - 12);
     // 격자
     ctx.strokeStyle = hair; ctx.lineWidth = 1; ctx.fillStyle = mute; ctx.font = "12px 'UI', sans-serif";
-    for (let k = 0; k <= kMax; k += 15) {
+    for (let k = 0; k <= kMax; k += 25) {
       ctx.beginPath(); ctx.moveTo(px(k), py(0)); ctx.lineTo(px(k), py(qMax)); ctx.stroke();
       ctx.fillText(k, px(k) - 6, H - pad + 16);
     }
