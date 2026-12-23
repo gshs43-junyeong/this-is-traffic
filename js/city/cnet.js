@@ -407,7 +407,7 @@ function compileNet(map, opt) {
     for (const ln of L.lanes) for (const [lid, cs] of ln.outTo) if (!seen.has(lid)) seen.set(lid, cs[0].mv);
     for (const [lid, mv] of seen) L.next.push({ L: net.links[lid], mv });
     L.tt = L.len / L.vLim + (N.ctl === 'signal' ? 12 : N.ctl === 'stop' ? 6 : 0);
-    L.ff = L.len / L.vLim;
+    L.tt0 = L.tt; L.ff = L.len / L.vLim;
   }
   for (const N of net.nodes) if (N.ctl === 'merge') buildGores(net, N);
   // 게이트
@@ -538,7 +538,7 @@ function buildConns(net, N, nextId) {
     for (let i = 0; i <= m; i++) { const u = i / m, q = bezPt(P, u); X.push(q[0]); Y.push(q[1]); Z.push(P0.z + (P1.z - P0.z) * smoothstep(u)); }
     const cn = new Path3(X, Y, Z);
     let vk = 99; for (let i = 0; i < cn.n; i++) vk = Math.min(vk, cn.vk[i]);
-    Object.assign(cn, { kind: 'conn', id: nextId(), from: a, to: b, mv, node: N, cars: [], conf: [], greens: [], rank: 3, vmax: Math.min(vk, a.link.vLim, b.link.vLim, mv === 'S' ? 99 : mv === 'L' ? 8 : mv === 'U' ? 4.5 : 6) });
+    Object.assign(cn, { kind: 'conn', id: nextId(), from: a, to: b, mv, node: N, cars: [], conf: [], greens: [], rank: 3, vLim: Math.min(a.link.vLim, b.link.vLim), vmax: Math.min(vk, a.link.vLim * 1.1, b.link.vLim * 1.1, mv === 'S' ? 99 : mv === 'L' ? 9 : mv === 'U' ? 4.5 : 7) });
     cn.vmax = Math.max(cn.vmax, 3.5);
     b.inConns.push(cn); N.conns.push(cn); net.conns.push(cn);
     if (!a.outTo.has(b.link.id)) a.outTo.set(b.link.id, []);
@@ -629,7 +629,8 @@ function defaultMasks(lanes, avail) {
 /** 신호 현시 — 마주 보는 다리끼리 짝을 지어 '직진 후 좌회전' 또는 진입로별로 */
 function signalPlanNode(N, sig) {
   const phase = N.m.phase || sig.phase || 'lead';
-  const C = clamp(+(N.m.cycle || sig.cycle) || (N.legs.length >= 5 ? 130 : N.legs.length === 4 ? 100 : 80), 40, 200);
+  // 고른 주기는 네 갈래의 것 — 세 갈래는 0.8 배, 다섯 갈래 이상은 1.3 배. 연동이면 주기가 같아야 녹색이 이어진다
+  const C = clamp(+N.m.cycle || (+sig.cycle || 100) * (sig.coord ? 1 : N.legs.length >= 5 ? 1.3 : N.legs.length === 4 ? 1 : 0.8), 40, 200);
   const legs = N.legs.filter((l) => l.inLink);
   const score = (l) => l.road.cl.score * 10 + l.road.n[0] + l.road.n[1];
   const pairs = [], used = new Set();
@@ -646,7 +647,11 @@ function signalPlanNode(N, sig) {
   const connsOf = (grp, mvs) => N.conns.filter((c) => grp.some((l) => l.inLink === c.from.link) && mvs.includes(c.mv));
   if (phase === 'approach' || legs.length > 5) for (const l of legs) ph.push({ conns: connsOf([l], 'LSR'), legs: [l] });
   else for (const g of pairs) {
-    if (g.length === 2) { ph.push({ conns: connsOf(g, 'SR'), legs: g, kind: 'S' }); ph.push({ conns: connsOf(g, 'L'), legs: g, kind: 'L' }); }
+    /* ★ 좌회전과 직진이 한 차로를 같이 쓰면 '직진 후 좌회전' 을 쓰지 않는다 — 직진 녹색에 맨 앞 좌회전 차가 1 차로를
+       막아 그 녹색의 62~76 % 를 버렸다. 그때는 직좌 동시(진입로마다)로 돌린다. 교차로에서 직접 고르면 고른 대로 */
+    const shared = !N.m.phase && g.length === 2 && g.some((l) => l.inLink.endLanes.some((ln) => ln.mv.includes('L') && ln.mv.includes('S')));
+    if (shared) for (const l of g) ph.push({ conns: connsOf([l], 'LSR'), legs: [l] });
+    else if (g.length === 2) { ph.push({ conns: connsOf(g, 'SR'), legs: g, kind: 'S' }); ph.push({ conns: connsOf(g, 'L'), legs: g, kind: 'L' }); }
     else ph.push({ conns: connsOf(g, 'LSR'), legs: g });
   }
   const P = ph.filter((p) => p.conns.length);
@@ -770,7 +775,7 @@ function attachBld(net, B) {
   B.dout = mk(door.x + tx * sg, door.y + ty * sg, door.hIn + Math.PI, zb, Q.x, Q.y, Q.h, Q.z, 'dout');
   // 나오는 차가 기다리는 자리 — 앞 범퍼가 차로 가장자리에 닿기 전. ★ 길 끝(차로 가운데)에서 기다리면 지나가는 차와 겹친다
   B.sWait = 0;
-  { const o = {}, off = L.cl.LW / 2 + 0.7; for (let s = 0; s < B.dout.len; s += 0.25) { B.dout.at(s, o); if (Math.abs((o.x - Q.x) * Math.sin(Q.h) - (o.y - Q.y) * Math.cos(Q.h)) < off) break; B.sWait = s; } }
+  { const o = {}, off = L.cl.LW / 2 + 1.05; for (let s = 0; s < B.dout.len; s += 0.25) { B.dout.at(s, o); if (Math.abs((o.x - Q.x) * Math.sin(Q.h) - (o.y - Q.y) * Math.cos(Q.h)) < off) break; B.sWait = s; } }
   B.lane = lane; B.link = L; B.sIn = sIn; B.sOut = sOut; B.door = door; B.acc = acc;
 }
 /** 직사각형 건물 테두리에서 (px, py) 에 가장 가까운 점과 그 면의 안쪽 방향 */

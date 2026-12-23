@@ -124,6 +124,11 @@ function bendRoad(map, r, bx, by) {
 }
 
 /* ---------- 견본 ---------- */
+/** 신호 교차로 앞마다 좌회전 전용 차로 하나 — 자리가 모자란 짧은 도로는 도로망이 알아서 뺀다.
+    ★ 견본에 없으면 좌회전 차가 1 차로의 직진을 막아 교차로 용량이 절반이 된다 */
+function leftBays(map) {
+  for (const r of map.roads) if (r.cls === 'arterial' || r.cls === 'street') for (const e of ['a', 'b']) if (!r.ends[e]) r.ends[e] = { bl: 1 };
+}
 /** 격자 — 교차로 NX × NY, 블록 B, 바깥으로 170 m 출입로 */
 function tplGrid(o) {
   const map = newMap(), NX = clamp(o.NX | 0 || 4, 2, 8), NY = clamp(o.NY | 0 || 4, 2, 8), B = clamp(+o.B || 140, 70, 300), n = clamp(o.lanes | 0 || 2, 1, 3);
@@ -138,6 +143,7 @@ function tplGrid(o) {
   const st = 170;
   for (let i = 0; i < NX; i++) { addRoadRaw(map, addNode(map, i * B, -st).id, at(i, 0), { cls, lanes: [n, n] }); addRoadRaw(map, at(i, NY - 1), addNode(map, i * B, (NY - 1) * B + st).id, { cls, lanes: [n, n] }); }
   for (let j = 0; j < NY; j++) { addRoadRaw(map, addNode(map, -st, j * B).id, at(0, j), { cls, lanes: [n, n] }); addRoadRaw(map, at(NX - 1, j), addNode(map, (NX - 1) * B + st, j * B).id, { cls, lanes: [n, n] }); }
+  leftBays(map);
   map.name = `격자 ${NX}×${NY}`;
   return map;
 }
@@ -188,6 +194,7 @@ function tplOrganic(o) {
   map.name = '유기형 도시';
   // 겹친 곳 정리 — 견본이 만든 도로끼리도 같은 높이로 만나면 교차로로
   for (const r of map.roads.slice()) if (mapRoad(map, r.id)) autoSplit(map, r.id);
+  leftBays(map);
   return map;
 }
 /** 고속도로 도시 — 격자 위를 지나는 고가 고속도로 · 다이아몬드 나들목 · 지하차도 · 고가차도 */
@@ -230,8 +237,7 @@ function tplHighway(o) {
   addRoadRaw(map, tS.id, n2.id, Object.assign({ c1: [tS.x + 110, tS.y + 8], c2: [n2.x - 150, yH - 14] }, rp));     // 동 ← 들어가는 길
   addRoadRaw(map, n2.id, tN.id, Object.assign({ c1: [n2.x - 150, yH + 14], c2: [tN.x + 110, tN.y - 8] }, rp));     // 서 → 나가는 길
   addRoadRaw(map, tN.id, n1.id, Object.assign({ c1: [tN.x - 110, tN.y - 8], c2: [n1.x + 150, yH + 14] }, rp));     // 서 ← 들어가는 길
-  // 간선 340 은 나들목 교차로에 좌회전 전용 차로
-  for (const r of map.roads) if (r.cls === 'arterial') { r.ends.a = { bl: 1 }; r.ends.b = { bl: 1 }; }
+  leftBays(map);
   // 지하차도 · 고가차도가 건너뛴 노드는 지운다
   map.nodes = map.nodes.filter((n) => map.roads.some((r) => r.a === n.id || r.b === n.id));
   map.name = '고속도로가 지나는 도시';
