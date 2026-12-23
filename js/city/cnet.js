@@ -629,8 +629,11 @@ function buildConns(net, N, nextId) {
       if (lo === li || !lo.outLink) continue;
       const mv = turnOf(Lin, lo.outLink);
       if (mv === 'U') continue;
-      outs.push({ lo, mv });
+      outs.push({ lo, mv, t: wrapPi(lo.outLink.center(0, {}).h - Lin.center(Lin.len, {}).h) });
     }
+    // 직진에 드는 갈래가 둘 (뾰족하게 엇갈린 길) — 가장 곧은 것만 직진, 나머지는 좌 · 우로. 둘 다 직진이면 옆 차로끼리 엇갈려 부딪혔다
+    const st = outs.filter((q) => q.mv === 'S').sort((p, q) => Math.abs(p.t) - Math.abs(q.t));
+    for (const q of st.slice(1)) q.mv = q.t > st[0].t ? 'L' : 'R';
     const avail = new Set(outs.map((o) => o.mv));
     const E = (li.road.ends || {})[li.end] || {};
     const lanes = Lin.endLanes;
