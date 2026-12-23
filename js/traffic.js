@@ -818,6 +818,8 @@ class Corridor {
     if (!opts.length) return;
 
     const mand = this.mandatory(v);        // {dir:-1|0|1, urg:0..1}
+    // 터널 안은 앞지르기 금지 장소다(도로교통법 제22조 3항) — 합류 · 유출 · 사고처럼 꼭 해야 하는 변경만 한다
+    if (this.structA[this.jOf(v.s)] === 2 && !mand.dir) { v.pendingLane = -1; v.signalT = 0; if (!v.lcDur) v.blink = 0; return; }
     let bestGain = -Infinity, bestLane = -1;
 
     const arrCur = this.lanes[cur];
