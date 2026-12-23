@@ -102,7 +102,7 @@ class MechSim extends ParkSim {
   /** 칸에 세운 차 — 머리는 늘 북쪽(안쪽) */
   parkAt(v, s) {
     v.mode = 'parked'; v.stall = s; v.nose = 'in'; v.v = 0; v.edge = null;
-    s.state = 'occ'; s.car = v;
+    this.setSt(s, 'occ'); s.car = v;
     v.x = s.cx; v.y = s.cy; v.z = s.z; v.h = Math.PI / 2; v.p = 0;
     v.blink = 0; v.brake = false; v.rev = false; v.inside = true;
     this.dirty = true; this.actDirty = true;
@@ -130,7 +130,7 @@ class MechSim extends ParkSim {
   callDriver(v) {
     if (!v.stall) return;
     v.leaving = true; v.tReq = this.time; v.driverAway = true;
-    v.stall.state = 'leave';
+    this.setSt(v.stall, 'leave');
     const T = v.stall.tower;
     T.q.push(v);
     this.actDirty = true;
@@ -174,7 +174,7 @@ class MechSim extends ParkSim {
         if (slot && (!rq || head.atDoor <= rq.tReq)) {
           const i = lane.indexOf(head); lane.splice(i, 1);
           this.dropRes(head);
-          head.mode = 'mech'; head.inside = true; head.tGate = this.time; head.stall = slot; slot.state = 'res'; slot.car = head;
+          head.mode = 'mech'; head.inside = true; head.tGate = this.time; head.stall = slot; this.setSt(slot, 'res'); slot.car = head;
           this.st.inN++; this.st.queueT.push(head.qW || 0);
           T.carOn = head; T.slot = slot;
           T.p0 = { x: head.x, y: head.y, h: head.h };
@@ -217,7 +217,7 @@ class MechSim extends ParkSim {
         break;
       case 'pull':
         v.x = lerp(T.slot.cx, T.x, ease); v.z = T.slot.z;
-        if (f >= 1) { T.slot.state = 'free'; T.slot.car = null; this.dirty = true; go('lower', liftDur(T.slot.z)); }
+        if (f >= 1) { this.setSt(T.slot, 'free'); T.slot.car = null; this.dirty = true; go('lower', liftDur(T.slot.z)); }
         break;
       case 'lower':
         T.liftZ = lerp(T.slot.z - 0.18, 0, ease); v.z = T.liftZ + 0.18;

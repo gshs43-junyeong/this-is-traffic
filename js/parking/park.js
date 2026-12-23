@@ -148,7 +148,7 @@ class ParkSim {
   /** ★ 자세는 건드리지 않는다 — 조작이 끝난 자리 그대로 둔다 (면 가운데로 다시 놓으면 경차가 0.6 m 튀었다) */
   settle(v, s, nose) {
     v.mode = 'parked'; v.stall = s; v.nose = nose; v.v = 0; v.edge = null; v.steer = 0;
-    s.state = 'occ'; s.car = v;
+    this.setSt(s, 'occ'); s.car = v;
     v.blink = 0; v.brake = false; v.rev = false; v.inside = true;
     this.dirty = true; this.actDirty = true;
   }
@@ -447,9 +447,11 @@ class ParkSim {
     for (const a of B.values()) a.length = 0;
     for (const v of this.act) {
       if (v.mode === 'parked' && !v.fp) continue;
-      this.binAdd(v);
+      const k = Math.floor((v.z + 1.6) / 3.2), a = B.get(k);
+      if (a) a.push(v); else B.set(k, [v]);
     }
   }
+  /** 걸음 가운데 새로 자리를 잡은 차를 더한다 */
   binAdd(v) { const B = this.bins, k = Math.floor((v.z + 1.6) / 3.2); let a = B.get(k); if (!a) B.set(k, a = []); if (!a.includes(v)) a.push(v); }
   /** v 근처(같은 높이)의 움직이는 차마다 f(c) — true 를 돌려주면 멈춘다 */
   nearBodies(v, r, f) {
@@ -641,8 +643,9 @@ class ParkSim {
       const tol = v.stopT > 4 ? 0.15 : 0.6;
       const ch = v.c, sh = v.sn, fx = v.x + ch * v.len / 2, fy = v.y + sh * v.len / 2;
       for (const p of this.peds) {
-        if (p.delay > 0 || Math.abs(p.z - v.z) > 1.3) continue;
-        const dx = p.x - fx, dy = p.y - fy, al = dx * ch + dy * sh, lt = -dx * sh + dy * ch;
+        const dx = p.x - fx, dy = p.y - fy;
+        if (dx * dx + dy * dy > 90 || p.delay > 0 || Math.abs(p.z - v.z) > 1.3) continue;
+        const al = dx * ch + dy * sh, lt = -dx * sh + dy * ch;
         if (al > -0.6 && al < 9 && Math.abs(lt) < v.wid / 2 + tol) obst(Math.max(0.1, al - 0.9), 0, p);
         else if (Math.abs(v.steer) > 0.08 && dx * dx + dy * dy < 36) for (let d = 0.8; d < 4; d += 0.8) {      // 돌고 있으면 쓸고 갈 자리로
           const q = this.poseAt(v, v.s + d, this._pq || (this._pq = {})), ex = p.x - q.x, ey = p.y - q.y;
@@ -772,11 +775,18 @@ class ParkSim {
       g.tot = g.t;
     }
   }
+  /** ★ 면 상태는 꼭 이것으로 바꾼다 — s.state 에 바로 쓰면 vacancy 가 옛 빈 면 수로 차를 들인다 */
+  setSt(s, st) { s.state = st; this._vf = null; }
   /** 빈 면과 찾는 차를 종류별로 센다. 찾는 차는 앞으로 빈 면 하나씩을 가져갈 몫 */
   vacancy() {
     if (this._vc && this._vc.t === this.time) return this._vc;
-    const V = { t: this.time, free: { gen: 0, ev: 0, dis: 0, mini: 0 }, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, nHunt: 0, noseIn: 0, lv: this.G.levels.map(() => 0) };
-    for (const s of this.G.stalls) if (s.state === 'free') { V.free[s.type || 'gen']++; V.nFree++; V.lv[s.level]++; if (s.out === false && s.type === 'gen') V.noseIn++; }
+    // 빈 면은 면 상태가 바뀐 때만 다시 센다(setSt 가 _vf 를 비운다) — 1만 8천 면을 걸음마다 훑으면 그것만 전체의 1/5 이었다
+    let F = this._vf;
+    if (!F) {
+      F = this._vf = { free: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, noseIn: 0, lv: this.G.levels.map(() => 0) };
+      for (const s of this.G.stalls) if (s.state === 'free') { F.free[s.type || 'gen']++; F.nFree++; F.lv[s.level]++; if (s.out === false && s.type === 'gen') F.noseIn++; }
+    }
+    const V = { t: this.time, free: F.free, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: F.nFree, nHunt: 0, noseIn: F.noseIn, lv: F.lv };
     for (const v of this.act || []) if (v.inside && v.searching && !v.stall && v.mode === 'drive') { V.hunt[v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : 'gen']++; V.nHunt++; }
     /* 일반 차가 쓸 수 있는 면 — 전용 구획을 쓸 수 있는 차도 일반 면을 가져갈 수 있어, 전용 면이 모자란 몫은 일반 면에서 뺀다 */
     let gen = V.free.gen - V.hunt.gen;
@@ -850,7 +860,7 @@ class ParkSim {
       const c = G._dEnt.get(s.ed.id) + s.s + this.rng.range(0, 25) - (((s.type === 'ev' && v.ev) || (s.type === 'dis' && v.dis)) ? 40 : 0);
       if (c < bc) { bc = c; best = s; }
     }
-    if (best) { best.state = 'res'; best.car = v; v.stall = best; v.guided = true; v.searching = false; }
+    if (best) { this.setSt(best, 'res'); best.car = v; v.stall = best; v.guided = true; v.searching = false; }
   }
 
   /* ---------- 주차 ---------- */
@@ -877,7 +887,7 @@ class ParkSim {
   outPlan(v) { const s = v.stall; return MV.plan(v, v.nose === 'out' ? 'outFwd' : 'outRev', this.tight(s)); }
   dropStall(v) {
     const s = v.stall;
-    if (s) { if (s.next === v) s.next = null; else if (s.car === v && s.state === 'res') { s.state = 'free'; s.car = null; } }
+    if (s) { if (s.next === v) s.next = null; else if (s.car === v && s.state === 'res') { this.setSt(s, 'free'); s.car = null; } }
     v.stall = null; v.waitFor = false; v.waitT = 0; v.holdAt = null; v.planW = 0; v.blink = 0; v.revPick = null;
     if (v.guided) { v.guided = false; }
     v.searching = true;
@@ -912,7 +922,7 @@ class ParkSim {
         if (s.car.mode === 'man' || d + x < v.v * v.v / 3) continue;
         s.next = v; v.stall = s; v.waitFor = true; v.waitX = x; v.waitT = 0; v.blink = s.side; return;
       }
-      s.state = 'res'; s.car = v; v.stall = s; v.revPick = this.rng.chance(this.cfg.revShare); v.planW = 0; v.planT = 0;
+      this.setSt(s, 'res'); s.car = v; v.stall = s; v.revPick = this.rng.chance(this.cfg.revShare); v.planW = 0; v.planT = 0;
       this.tryPlan(v, dt);
       return;
     }
@@ -928,7 +938,7 @@ class ParkSim {
         if (g < 0.1 || g > 5 || v.leadGap < g + 0.3) continue;
         if (!this.commit(v, s, P, 0, false)) continue;
         if (v.stall) this.dropStall(v);
-        s.state = 'res'; s.car = v; v.stall = s; this.setPlan(v, s, P, X, 0);
+        this.setSt(s, 'res'); s.car = v; v.stall = s; this.setPlan(v, s, P, X, 0);
         return true;
       }
     }
@@ -1106,7 +1116,7 @@ class ParkSim {
     }
     // 출차 끝 — 통로 위 주행으로 넘긴다. 꽁무니가 걸친 간선까지 경로에 넣어야 예약을 제때 놓는다
     const X = P.x1 + M.dx + v.wb + v.ohF, F = laneAt(s, X), B = laneAt(s, X - v.len - 6).list, i = F.list.indexOf(F.ed);
-    s.state = s.next ? 'res' : 'free';
+    this.setSt(s, s.next ? 'res' : 'free');
     s.car = s.next || null;
     if (s.next) { s.next.waitFor = false; s.next.waitT = 0; s.next.planT = 0; s.next.planW = 0; }
     s.next = null;
@@ -1179,7 +1189,7 @@ class ParkSim {
   /** 출차 — 운전자를 계단실에서 차로 걸어오게 한다. 도착해야 차가 움직인다 */
   callDriver(v) {
     v.leaving = true; v.tReq = this.time; v.tryT = 0;
-    if (v.stall) v.stall.state = 'leave';
+    if (v.stall) this.setSt(v.stall, 'leave');
     v.driverAway = true;
     if (!this.spawnPed(v, true)) { v.driverAway = false; v.tryT = this.rng.range(0, 3); }
     this.actDirty = true;
@@ -1287,7 +1297,7 @@ class ParkSim {
         const front = al - c.len / 2;
         let near = al > 0 && front < 2 + c.v * 1.3 && Math.abs(lt) < c.wid / 2 + 0.7;
         // 모서리를 도는 차는 옆구리가 다가온다 — 0.6 · 1.2 초 뒤 자리로 본다
-        if (!near && c.mode === 'drive') for (const t of [0.6, 1.2]) { const q = this.poseAt(c, c.s + c.v * t, this._wq || (this._wq = {})); if (Math.abs((p.x - q.x) * q.c + (p.y - q.y) * q.s) < c.len / 2 + 0.3 && Math.abs(-(p.x - q.x) * q.s + (p.y - q.y) * q.c) < c.wid / 2 + 0.35) near = true; }
+        if (!near && c.mode === 'drive' && dx * dx + dy * dy < (c.len / 2 + 1.5 + c.v * 1.2) ** 2) for (const t of [0.6, 1.2]) { const q = this.poseAt(c, c.s + c.v * t, this._wq || (this._wq = {})); if (Math.abs((p.x - q.x) * q.c + (p.y - q.y) * q.s) < c.len / 2 + 0.3 && Math.abs(-(p.x - q.x) * q.s + (p.y - q.y) * q.c) < c.wid / 2 + 0.35) near = true; }
         // 6 초 넘게 기다렸으면 차가 설 수 있을 때 건너기 시작한다 — 차가 끊임없이 이어지는 통로에서 몇 분씩 서 있었다
         if (near && !(p.wait > 6 && front > c.v * c.v / 3 + 0.8)) { hold = true; break; }
       }
