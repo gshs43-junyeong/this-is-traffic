@@ -766,8 +766,8 @@ class ParkSim {
   /** 빈 면과 찾는 차를 종류별로 센다. 찾는 차는 앞으로 빈 면 하나씩을 가져갈 몫 */
   vacancy() {
     if (this._vc && this._vc.t === this.time) return this._vc;
-    const V = { t: this.time, free: { gen: 0, ev: 0, dis: 0, mini: 0 }, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, nHunt: 0 };
-    for (const s of this.G.stalls) if (s.state === 'free') { V.free[s.type || 'gen']++; V.nFree++; }
+    const V = { t: this.time, free: { gen: 0, ev: 0, dis: 0, mini: 0 }, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, nHunt: 0, noseIn: 0 };
+    for (const s of this.G.stalls) if (s.state === 'free') { V.free[s.type || 'gen']++; V.nFree++; if (s.out === false && s.type === 'gen') V.noseIn++; }
     for (const v of this.act || []) if (v.inside && v.searching && !v.stall && v.mode === 'drive') { V.hunt[v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : 'gen']++; V.nHunt++; }
     /* 일반 차가 쓸 수 있는 면 — 전용 구획을 쓸 수 있는 차도 일반 면을 가져갈 수 있어, 전용 면이 모자란 몫은 일반 면에서 뺀다 */
     let gen = V.free.gen - V.hunt.gen;
@@ -784,6 +784,7 @@ class ParkSim {
   admit(v) {
     if (this.cfg.fullGate === 'open' && !this.G.mech) return true;
     const V = this.vacancy(), k = v && (v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : null);
+    if (v && !MV.canNoseIn(v)) return V.gen - V.noseIn > 0;      // 승합은 통로 끝의 전면주차 전용 면에 못 넣는다
     return V.gen > 0 || (!!k && V.free[k] - V.hunt[k] > 0);
   }
   passGate(v, g) {

@@ -200,7 +200,7 @@ function buildGarage(cfg) {
   const A = layoutGarage(cfg, D, 0);
   if (D - 2 * PK.stallL < MIN_D) return A;            // 가장자리 열을 두면 경사로가 짧아져 17 % 를 넘는다
   const E = layoutGarage(cfg, D, PK.stallL);
-  return E.stalls.length >= A.stalls.length ? E : A;
+  return E.stalls.length >= A.stalls.length || cfg.lanes === 2 ? E : A;
 }
 function layoutGarage(cfg, D, e) {
   const G = { cfg, nodes: [], edges: [], stalls: [], levels: [], columns: [], arrows: [] };
@@ -364,7 +364,7 @@ function layoutGarage(cfg, D, e) {
   G.street = [sA, sB, sC];
   G.streetIn = sA; G.streetOut = sC;
   const mkGate = (ed, x, kind) => { ed.gate = { s: ed.project(x, gateY).s, kind, busy: null, t: 0, open: null, lift: 0 }; };
-  const lanes = cfg.lanes === 2 ? 2 : 1;
+  const lanes = cfg.lanes === 2 && e > 0 ? 2 : 1;       // 가장자리 열이 없으면 순환로가 벽에 붙어 두 갈래로 벌릴 자리가 없다
   G.lanes = lanes; G.gated = [];
   const pE = filletPath([[xe + r, ys], [xe, ys], [xe, yb + r]], r);
   const pX = filletPath([[xx - r, yb], [xx, yb], [xx, ys], [xx - r, ys]], r);
@@ -377,7 +377,8 @@ function layoutGarage(cfg, D, e) {
   } else {
     /* 차단기 둘 — 차단기 앞에서 진입로가 두 갈래로 벌어졌다 다시 모인다(톨게이트처럼).
        정산 시간이 출구 처리량을 정하므로 차로를 둘로 하면 처리량이 거의 두 배가 된다.
-       둘째 차로는 입구는 동쪽, 출구는 서쪽으로 3.2 m 벌린다(서로 겹치지 않게) */
+       둘째 차로는 입구는 동쪽, 출구는 서쪽으로 3.3 m 벌린다(서로 겹치지 않게).
+       ★ 나란한 구간은 차 한 대(5.2 m)보다 길어야 한다 — 짧으면 두 차로의 차체가 닿아 한쪽이 못 지나간다 */
     const split = (P, x, ySp, yJn, dx, kind, n0, n1) => {
       const L = polyLen(P.X, P.Y);
       const sAt = (yy) => { let best = 0, bd = 1e9; let acc = 0; for (let i = 1; i < P.X.length; i++) { acc += Math.hypot(P.X[i] - P.X[i - 1], P.Y[i] - P.Y[i - 1]); const d = Math.abs(P.X[i] - x) + Math.abs(P.Y[i] - yy); if (d < bd) { bd = d; best = acc; } } return best; };
@@ -386,15 +387,15 @@ function layoutGarage(cfg, D, e) {
       const pre = addEdge(kind, gi, P.X, P.Y, 0, s0, () => 0, 3.0); link(pre, n0, ndS);
       const l1 = addEdge(kind, gi, P.X, P.Y, s0, s1, () => 0, 3.0); link(l1, ndS, ndJ);
       const sg = Math.sign(yJn - ySp);
-      const q = filletPath([[x, ySp], [x + dx, ySp + 3.5 * sg], [x + dx, yJn - 3.5 * sg], [x, yJn]], 4);
+      const q = filletPath([[x, ySp], [x + dx, ySp + 4 * sg], [x + dx, yJn - 4 * sg], [x, yJn]], 4);
       const l2 = addEdge(kind, gi, q.X, q.Y, 0, null, () => 0, 3.0); link(l2, ndS, ndJ);
       const post = addEdge(kind, gi, P.X, P.Y, s1, L, () => 0, 3.0); link(post, ndJ, n1);
       mkGate(l1, x, kind === 'entry' ? 'in' : 'out'); mkGate(l2, x + dx, kind === 'entry' ? 'in' : 'out');
       G.gated.push(l1, l2);
       return { pre, l1, l2, post };
     };
-    const E = split(pE, xe, gateY - 5.5, gateY + 5, 3.2, 'entry', nSe, lvN[gi].mE);
-    const X = split(pX, xx, gateY + 5, gateY - 5.5, -3.2, 'exit', lvN[gi].dX, nSx);
+    const E = split(pE, xe, gateY - 8.5, gateY + 6, 3.3, 'entry', nSe, lvN[gi].mE);
+    const X = split(pX, xx, gateY + 6, gateY - 8.5, -3.3, 'exit', lvN[gi].dX, nSx);
     G.entry = E.l1; G.exit = X.pre; G.entryEnd = E.post.to;
   }
   // 통과 차로 — 서행 차로 안쪽 같은 방향 차로 · 반대 방향 차로 (주차장과 무관)
@@ -607,10 +608,10 @@ function placeStalls(G) {
     // 층의 장애인전용 수 — 전체의 3 % (장애인등편의법 시행령 별표 2). 코어(북동쪽)에 가장 가까운 열 끝에 둔다
     const vert = Math.floor((yt - yb - 6 - 2 * m) / 2.7) * 2 * xi.length, hor = e > 0 ? Math.max(0, xf - r - loop.xend) / 2.7 * 2 : 0;
     let nDis = Math.max(1, Math.round((vert + hor) * 0.03));
-    // 넓은 구획 하나 때문에 열에서 한 면이 밀려나면 하나 줄인다 (2 % 아래로는 줄이지 않는다) — 세로를 키웠는데 면이 주는 일이 없게
-    if (nDis - 1 >= Math.max(1, (vert + hor) * 0.02)) {
-      const [a, b] = e > 0 ? [G.RW + 0.3, xf - r + 1.0] : [yb + 3 + m, yt - 3 - m];
-      if (run(a, b, nDis - 1, 1).cs.length > run(a, b, nDis, 1).cs.length) nDis--;
+    // 넓은 구획 때문에 열에서 면이 밀려나면 줄인다 (2 % 아래로는 줄이지 않는다) — 세로를 키웠는데 면이 주는 일이 없게
+    {
+      const [a, b] = e > 0 ? [G.RW + 0.3, xf - r + 1.0] : [yb + 3 + m, yt - 3 - m], cnt = (k) => run(a, b, k, 1).cs.length;
+      for (let k = nDis - 1; k >= Math.max(1, (vert + hor) * 0.02); k--) if (cnt(k) > cnt(nDis)) nDis = k;
     }
     // 남북 통로 양옆
     const ry = run(yb + 3 + m, yt - 3 - m, 0, -1), rE = e > 0 ? ry : run(yb + 3 + m, yt - 3 - m, nDis, 1);
@@ -708,6 +709,7 @@ function buildConflicts(G) {
       let D = 0;
       for (const ce of C[a]) {
         const P = []; for (let d = 0; d <= MAXD; d += 0.5) P.push(pose(ce, outE, d));
+        const occ = new Uint8Array(P.length + 4);
         nd.ins.forEach((f, b) => {
           if (a === b) return;
           for (const cf of C[b]) {
@@ -715,10 +717,13 @@ function buildConflicts(G) {
             const lim = cut < 0 ? MAXD : cf.slice(0, cut).reduce((q, x) => q + x.len, 0);
             for (let d = -L; d <= Math.min(MAXD, lim); d += 0.5) {
               const q = pose(cf, outE, d);
-              for (let k = P.length - 1; k * 0.5 > D; k--) if (boxPen(P[k][0], P[k][1], P[k][2], P[k][3], L / 2 + pad, W / 2 + pad, q[0], q[1], q[2], q[3], L / 2, W / 2) > 0) { D = k * 0.5; break; }
+              for (let k = 0; k < P.length; k++) if (!occ[k] && boxPen(P[k][0], P[k][1], P[k][2], P[k][3], L / 2 + pad, W / 2 + pad, q[0], q[1], q[2], q[3], L / 2, W / 2) > 0) occ[k] = 1;
             }
           }
         });
+        // 노드에서 거슬러 올라가며 처음 트이는 자리 — 더 위에서 다시 만나는 곳(차단기 두 차로가 갈라지는 목)은 이 합류와 상관없다
+        let k = 0; while (k < P.length && (occ[k] || occ[k + 1] || occ[k + 2])) k++;
+        D = Math.max(D, (k - 1) * 0.5);
       }
       nd.stop.set(e, D + 0.5);
     });
