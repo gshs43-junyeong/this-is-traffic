@@ -312,7 +312,7 @@ const App = {
     if (on && p.lane >= 0 && !p.onRamp && !p.offRamp) p.uT = this.corrA.laneU(p.lane);
   },
   /** 내 차가 나들목 길 위인가 (나가는 길 · 도착 화면 · 들어오는 길) */
-  onRamp() { const p = this.player; return !!(p.onRamp || p.offRamp || this.stop); },
+  onRamp() { const p = this.player; return p.lane < 0 || !!(p.onRamp || p.offRamp || this.stop || this.corrA.playerAt); },
   syncButtons() {
     const on = (k, v) => { for (const b of $$(`#dock [data-act="${k}"]`)) b.classList.toggle('on', !!v); };
     on('auto', this.auto && !UI.lent); on('spectate', this.spec); on('pause', this.paused);
@@ -549,7 +549,7 @@ const App = {
   /* ---------- 플레이어 물리 ---------- */
   drivePlayer(dt) {
     const p = this.player, c = this.corrA, cfg = this.cfg;
-    if (this.onRamp()) return;                       // 나들목 길은 램프 차로 달린다
+    if (this.onRamp()) { p.holdT = 0; p.hazard = false; return; }      // 나들목 길은 램프 차로 달린다
     if (p.holdT > 0) { this.holdPlayer(dt); return; }
     const K = this.key;
     const up = K['w'] || K['arrowup'], down = K['s'] || K['arrowdown'];

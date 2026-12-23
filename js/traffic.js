@@ -536,7 +536,7 @@ class Corridor {
       const v = this.wrecks[i];
       if (v.v > 0.1 && v.alive && v.lane >= 0) continue;
       this.wrecks.splice(i, 1); v.wreck = false;
-      if (!v.alive || v.lane < 0) continue;
+      if (!v.alive || v.lane < 0) { v.hazard = false; continue; }      // 멈추기 전에 램프로 빠져나갔다
       v.obstacle = true; v.v = v.a = 0; const t = this.rng.range(70, 120);
       this.incidents.push({ s: v.s, lane: v.lane, t, total: t, veh: v, cls: v.cls, kind: '추돌 사고' });
     }
