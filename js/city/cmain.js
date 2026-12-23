@@ -19,8 +19,8 @@ const CApp = {
   sel: null, selN: null, selB: null,
 
   init() {
-    try { const s = JSON.parse(localStorage.getItem('citycfg2') || 'null'); if (s) Object.assign(this.cfg, s); } catch (e) { /* 기본값 */ }
-    try { const m = JSON.parse(localStorage.getItem(MAP_KEY) || 'null'); if (m && Array.isArray(m.nodes) && m.nodes.length) this.map = m; } catch (e) { /* 견본으로 */ }
+    try { const s = JSON.parse(localStorage.getItem('citycfg2') || 'null'); if (s) for (const k in this.cfg) if (typeof s[k] === typeof this.cfg[k] && s[k] === s[k]) this.cfg[k] = s[k]; } catch (e) { /* 기본값 */ }
+    try { const m = JSON.parse(localStorage.getItem(MAP_KEY) || 'null'); if (m) { const q = repairMap(m); this.map = q.map; if (q.map && !(q.map.v >= CMAP_VER)) { q.fixed += settleRoads(q.map, new Map()); q.map.v = CMAP_VER; } this.fixedMap = q.fixed; } } catch (e) { /* 견본으로 */ }
     if (!this.map) this.map = makeTemplate('highway', { seed: 1 });
     this.cv = $('#view'); this.skyCv = $('#sky'); this.glCv = $('#gl');
     const wantGL = !/[?&]gl=0/.test(location.search);
@@ -41,6 +41,7 @@ const CApp = {
     this.resize();
     this.rebuild(true);
     this.last = performance.now();
+    if (this.fixedMap) { this.toast(`저장된 지도에서 잘못된 곳 ${this.fixedMap}군데를 고쳤습니다`, 6); this.save(); }
     try {
       if (!localStorage.getItem('cityHint2')) {
         setTimeout(() => !this.editing && this.toast('차 · 교차로 · 건물을 누르면 자세히 볼 수 있습니다', 5), 3500);
@@ -69,7 +70,7 @@ const CApp = {
   },
   /** 편집기가 지도를 고친 뒤 */
   mapChanged(reframe) {
-    try { localStorage.setItem(MAP_KEY, JSON.stringify(this.map)); } catch (e) { /* 너무 크면 저장만 빠진다 */ }
+    this.saveMap();
     this.net = compileNet(this.map);
     CScene.init(this.net, null, this.night, this.cfg.seed);
     if (Render.gl) CScene.uploaded = false;
@@ -108,10 +109,13 @@ const CApp = {
     const ctl = {}; for (const N of net.nodes) ctl[N.ctl] = (ctl[N.ctl] || 0) + 1;
     let km = 0; for (const R of net.roads) km += R.L / 1000;
     const noAcc = net.blds.filter((B) => !B.din).length;
-    el.innerHTML = `도로 ${fmt1(km)} km · 신호 ${ctl.signal || 0} · 일시정지 ${ctl.stop || 0} · 합류 ${ctl.merge || 0} · 출입구 ${ctl.gate || 0} · 건물 ${net.blds.length}` +
-      (noAcc ? ` · <b style="color:var(--slow)">길 없는 건물 ${noAcc}</b>` : '') +
-      (net.warn.length ? `<br><b style="color:var(--stop)">${net.warn.map((w) => `#${w.road} ${w.msg}`).slice(0, 3).join(' · ')}</b>` : '') +
-      (!net.gates.length ? '<br><b style="color:var(--slow)">끝이 열린 도로(도시 밖 출입구)가 없어 밖에서 오는 차가 없습니다</b>' : '');
+    const oneIn = net.gates.some((g) => g.inL), oneOut = net.gates.some((g) => g.outL);
+    const bad = [];
+    if (noAcc) bad.push(`<b style="color:var(--slow)">길 없는 건물 ${noAcc}</b>`);
+    if (net.warn.length) bad.push(`<b style="color:var(--stop)">${net.warn.map((w) => `#${w.road} ${w.msg}`).slice(0, 3).join(' · ')}</b>`);
+    if (!net.gates.length) bad.push('<b style="color:var(--slow)">끝이 열린 도로(도시 밖 출입구)가 없어 밖에서 오는 차가 없습니다</b>');
+    else if (!oneIn || !oneOut) bad.push(`<b style="color:var(--slow)">도시 밖에서 ${oneIn ? '나가는' : '들어오는'} 길이 없습니다</b>`);
+    el.innerHTML = `<span class="sum">도로 ${fmt1(km)} km · 신호 ${ctl.signal || 0} · 일시정지 ${ctl.stop || 0} · 합류 ${ctl.merge || 0} · 출입구 ${ctl.gate || 0} · 건물 ${net.blds.length}</span>` + (bad.length ? `<div class="bad">${bad.join('<br>')}</div>` : '');
   },
 
   resize() {
@@ -123,13 +127,15 @@ const CApp = {
   },
 
   loop(t) {
-    const raw = Math.min(0.1, (t - this.last) / 1000);
+    const real = Math.max(0.001, Math.min(1, (t - this.last) / 1000)), raw = Math.min(0.1, real);
     this.last = t;
     if (!this.paused && this.sim) {
       const t0 = performance.now();
       let left = raw * this.speed;
       while (left > 1e-6 && performance.now() - t0 < 30) { const h = Math.min(0.5, left); this.sim.step(h); left -= h; }
-      this.lag = left > 1e-6;
+      // 고른 배속에 견준 실제 — 한 화면이 0.1 초를 넘는 기기에서는 계산이 남아도 느리게 간다
+      this.rate = (this.rate == null ? 1 : this.rate) * 0.93 + (raw * this.speed - left) / (real * this.speed) * 0.07;
+      this.lag = this.rate < 0.85;
       this.simMs = (this.simMs || 0) * 0.9 + (performance.now() - t0) * 0.1;
     }
     this.updateCam(raw);
@@ -208,15 +214,16 @@ const CApp = {
     const px = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * this.W / r.width, (e.clientY - r.top) * this.H / r.height]; };
     cv.addEventListener('pointerdown', (e) => {
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (CEdit.touch !== (e.pointerType === 'touch')) { CEdit.touch = e.pointerType === 'touch'; if (this.editing) CEdit.tip(); }
       cv.setPointerCapture(e.pointerId);
-      if (pts.size === 2) { pinch = pinchState(); drag = null; CEdit.drag = null; return; }
+      if (pts.size === 2) { pinch = pinchState(); drag = null; CEdit.abort(); return; }
       const pan0 = e.button === 2 || e.shiftKey;
       drag = { x: e.clientX, y: e.clientY, b: e.button, sx: e.clientX, sy: e.clientY, pan: pan0, ed: false };
       if (this.editing && e.button === 2 && CEdit.cancel()) { drag = null; return; }
       if (this.editing && e.button === 0 && !e.shiftKey) { const [x, y] = px(e); drag.ed = CEdit.down(x, y); }
     });
     const lift = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; };
-    cv.addEventListener('pointercancel', (e) => { lift(e); drag = null; CEdit.drag = null; });
+    cv.addEventListener('pointercancel', (e) => { lift(e); drag = null; CEdit.abort(); });
     cv.addEventListener('pointermove', (e) => {
       if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.editing) { const [x, y] = px(e); CEdit.move(x, y); }
@@ -263,7 +270,7 @@ const CApp = {
         if (k === 'r') return CEdit.setTool('road');
         if (k === 'b') return CEdit.setTool('bld');
         if (k === 'x') return CEdit.setTool('erase');
-        if ((k === 'Delete' || k === 'Backspace') && CEdit.sel) { const s = CEdit.sel, m = this.map; CEdit.edit(() => { if (s.t === 'road') deleteRoad(m, s.id); else if (s.t === 'node') deleteNode(m, s.id); else m.blds.splice(m.blds.findIndex((b) => b.id === s.id), 1); }); CEdit.sel = null; CEdit.panel(); return; }
+        if ((k === 'Delete' || k === 'Backspace') && CEdit.sel) { const s = CEdit.sel, m = this.map; CEdit.edit(() => { if (s.t === 'road') deleteRoad(m, s.id); else if (s.t === 'node') deleteNode(m, s.id); else deleteBld(m, s.id); }); CEdit.sel = null; CEdit.panel(); return; }
         if (k === 'Escape') { if (!CEdit.cancel() && $('#panel').classList.contains('on')) this.panel(false); return; }
         if (k === 'e') return this.setEdit(false);
         if (k === 't') return this.setMode(this.mode === 'top' ? 'orbit' : 'top');
@@ -318,7 +325,7 @@ const CApp = {
     this.updMode();
   },
   updMode() { for (const b of $$('[data-mode]')) b.classList.toggle('on', b.dataset.mode === this.mode); $('#bEdit').classList.toggle('on', this.editing); $('#bEdit .t').innerHTML = this.editing ? '편집 끝내기' : '<span class="lo">도로 </span>편집'; },
-  setSpeed(s) { this.speed = s; for (const b of $$('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === s); },
+  setSpeed(s) { this.speed = s; this.rate = 1; for (const b of $$('[data-speed]')) b.classList.toggle('on', +b.dataset.speed === s); },
   togglePause() { this.paused = !this.paused; Shell.swap($('#bPause'), this.paused ? 'play' : 'pause'); $('#bPause').classList.toggle('on', this.paused); },
   toggleFlow() { this.flow = !this.flow; this.updBtns(); },
   toggleNight() {
@@ -331,10 +338,10 @@ const CApp = {
   togglePhase() {
     this.map.sig.phase = this.map.sig.phase === 'approach' ? 'lead' : 'approach';
     this.resignal();
-    this.toast(this.map.sig.phase === 'lead' ? '마주 보는 길끼리 직진 다음 좌회전' : '진입로마다 차례로 녹색');
+    this.toast(this.map.sig.phase === 'lead' ? '마주 보는 길끼리 직진 다음 좌회전 — 전용 차로가 없으면 직좌 동시' : '진입로마다 차례로 녹색');
   },
   toggleCoord() {
-    this.cfg.coord = !this.cfg.coord;
+    this.cfg.coord = this.map.sig.coord = !this.cfg.coord;
     this.resignal();
     this.toast(this.cfg.coord ? '동쪽으로 45 km/h 로 가면 녹색이 이어집니다' : '신호 연동을 껐습니다');
   },
@@ -349,7 +356,13 @@ const CApp = {
     $('#bCoord').classList.toggle('on', !!this.cfg.coord);
   },
   save() {
-    try { localStorage.setItem('citycfg2', JSON.stringify(this.cfg)); localStorage.setItem(MAP_KEY, JSON.stringify(this.map)); } catch (e) { /* 저장만 빠진다 */ }
+    try { localStorage.setItem('citycfg2', JSON.stringify(this.cfg)); } catch (e) { /* 저장만 빠진다 */ }
+    this.saveMap();
+  },
+  /** ★ 흠 있는 지도는 저장하지 않는다 — 다음에 열 때 되살릴 것이 없어진다 */
+  saveMap() {
+    if (mapFault(this.map)) return;
+    try { localStorage.setItem(MAP_KEY, JSON.stringify(this.map)); } catch (e) { if (!this.saveBad) { this.saveBad = true; this.toast('브라우저에 저장하지 못했습니다 — 파일로 저장해 두세요', 5); } }
   },
 
   /* ---------- 설정 ---------- */
@@ -367,10 +380,10 @@ const CApp = {
     $('#bApply').onclick = () => { this.readPanel(); this.save(); if (Shell.phone()) this.panel(false); if (this.editing) this.setEdit(false); else this.rebuild(false); };
     for (const b of $$('[data-ptpl]')) b.onclick = () => {
       const v = (id) => +$('#t_' + id).value;
-      const o = b.dataset.ptpl === 'grid' ? { NX: v('NX'), NY: v('NY'), B: v('B'), lanes: v('lanes'), seed: this.cfg.seed } : { seed: this.cfg.seed };
-      CEdit.undo.push(JSON.stringify(this.map));
-      this.map = makeTemplate(b.dataset.ptpl, o);
-      this.readPanel();
+      this.readPanel();              // ★ 먼저 읽는다 — 지은 뒤에 읽으면 바꾼 시드 · 신호가 다음 번에야 들었다
+      const sig = this.map.sig, o = b.dataset.ptpl === 'grid' ? { NX: v('NX'), NY: v('NY'), B: v('B'), lanes: v('lanes'), seed: this.cfg.seed } : { seed: this.cfg.seed };
+      CEdit.pushUndo(JSON.stringify(this.map)); CEdit.redo = []; CEdit.known = null;
+      this.map = makeTemplate(b.dataset.ptpl, o); Object.assign(this.map.sig, sig);
       if (b.dataset.ptpl === 'metro' && this.cfg.demand < 10000) { this.cfg.demand = 30000; this.fillPanel(); }   // 대도시는 수요도 크게
       this.save(); if (Shell.phone()) this.panel(false);
       if (this.editing) this.mapChanged(true); else this.rebuild(true);
@@ -398,7 +411,7 @@ const CApp = {
     for (const k of ['NX', 'NY', 'B', 'lanes']) { const el = $('#vt_' + k); if (el) el.textContent = $('#t_' + k).value + (k === 'B' ? ' m' : ''); }
     if (onlyLabels) return;
     const c = this.cfg;
-    c.demand = v('c_demand'); c.inner = v('c_inner'); c.through = v('c_through'); c.seed = v('c_seed'); c.coord = $('#c_coord').checked;
+    c.demand = v('c_demand'); c.inner = v('c_inner'); c.through = v('c_through'); c.seed = v('c_seed'); c.coord = this.map.sig.coord = $('#c_coord').checked;
     this.map.sig.phase = $('#c_phase').value; this.map.sig.cycle = v('c_cycle');
   },
   analysis() {
@@ -426,13 +439,19 @@ const CApp = {
     $('#sV').textContent = fmt0(S.vAvg * MS2K);
     $('#sQ').textContent = fmt0(S.queued);
     $('#sPerH').textContent = fmt0(S.perH) + ' 대/시';
+    $('#sWait').textContent = `${fmt0(S.waiting)} · ${fmt0(S.gaveUp)}`;
+    {   // 길이 받아 내지 못하는 수요 — 안 알리면 6 만 대를 골라도 도로 위 2 천 대만 보였다
+      const el = $('#capMsg'), over = S.waiting > Math.max(30, S.n * 0.1), cut = S.noWay > 5 && S.noWay > S.done * 0.02;
+      const t = over ? `수요가 길보다 많습니다 — ${fmt0(S.waiting)}대가 못 들어오고 있습니다` : cut ? `갈 길이 없어 출발하지 못한 차 ${fmt0(S.noWay)}대 — 끊긴 길 · 일방통행을 확인하세요` : '';
+      el.hidden = !t; if (el.textContent !== t) el.textContent = t;
+    }
     $('#sTT').textContent = S.tt ? mmss(S.tt) : '—';
     $('#sDelay').textContent = S.tt ? mmss(S.delay) : '—';
     $('#sStops').textContent = S.tt ? fmt1(S.stops) + ' 번' : '—';
     $('#sPark').textContent = S.cap ? `${fmt0(S.occ)} / ${fmt0(S.cap)} (${Math.round(S.occ / S.cap * 100)}%)` : '—';
     $('#sBio').textContent = `${fmt0(S.bIn)} · ${fmt0(S.bOut)}`;
     $('#sJam').textContent = `${S.unjam} · ${S.detour}`;
-    $('#clock').classList.toggle('lag', !!this.lag); $('#clock').title = this.lag ? '계산이 밀려 고른 배속만큼 나지 않습니다' : ''; $('#clock').textContent = mmss(sim.time);
+    $('#clock').classList.toggle('lag', !!this.lag); $('#clock').title = this.lag ? `계산이 밀려 지금은 ×${fmt1(this.rate * this.speed)} 쯤입니다` : ''; $('#clock').textContent = mmss(sim.time);
     const cnt = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
     for (const N of this.net.nodes) if (N.ctl === 'signal' || N.ctl === 'stop') cnt[N.los]++;
     $('#losBar').innerHTML = Object.keys(cnt).filter((k) => cnt[k]).map((k) => `<i style="background:${LOS_COL[k]};flex:${cnt[k]}">${k}</i>`).join('');

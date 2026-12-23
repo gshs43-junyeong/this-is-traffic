@@ -26,7 +26,7 @@ const RCLS = {
 const LEVEL_Z = { ground: 0, bridge: 7.5, tunnel: -8 };
 const LEVEL_KO = { ground: '지상', bridge: '고가', tunnel: '지하' };
 const CN = {
-  step: 1.0, grade: 0.06, flat: 24,       // flat — 교차로에서 물러서는 만큼은 평평해야 바닥과 길이 어긋나지 않는다
+  step: 1.0, grade: 0.06, flat: 20,       // flat — 교차로에서 물러서는 만큼은 평평해야 바닥과 길이 어긋나지 않는다
   Y: 3, AR: 2,
   stopBack: 6.0,          // 정지선 ~ 차로 끝 (횡단보도 몫)
   bayLen: 45, bayTaper: 15,
@@ -116,6 +116,14 @@ function roadCtl(A, B, r) {
 }
 /** 베지어를 같은 거리 간격(약 1 m)으로 — { x, y, h, t(베지어 매개변수), n, L, step } */
 function sampleBez(P, step) {
+  // 곧은 도로(조절점이 1/3 · 2/3)는 셈이 필요 없다 — 도시 도로의 대부분이다
+  const near = (p, k) => Math.abs(p[0] - P[0][0] - (P[3][0] - P[0][0]) * k) + Math.abs(p[1] - P[0][1] - (P[3][1] - P[0][1]) * k) < 1e-6;
+  if (near(P[1], 1 / 3) && near(P[2], 2 / 3)) {
+    const dx = P[3][0] - P[0][0], dy = P[3][1] - P[0][1], L = Math.hypot(dx, dy), n = Math.max(3, Math.round(L / (step || CN.step)) + 1);
+    const x = new Float64Array(n), y = new Float64Array(n), t = new Float64Array(n), h = new Float64Array(n).fill(Math.atan2(dy, dx));
+    for (let i = 0; i < n; i++) { const u = i / (n - 1); t[i] = u; x[i] = P[0][0] + dx * u; y[i] = P[0][1] + dy * u; }
+    return { x, y, h, t, n, L, step: L / (n - 1) };
+  }
   const N = 400, xs = [], ys = [], ts = [], S = [0];
   for (let i = 0; i <= N; i++) { const t = i / N, q = bezPt(P, t); xs.push(q[0]); ys.push(q[1]); ts.push(t); if (i) S.push(S[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])); }
   const L = S[N], n = Math.max(3, Math.round(L / (step || CN.step)) + 1), st = L / (n - 1);
@@ -718,18 +726,34 @@ function divergeAt(a, b) {
 function bboxOf(p) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < p.n; i++) { x0 = Math.min(x0, p.x[i]); x1 = Math.max(x1, p.x[i]); y0 = Math.min(y0, p.y[i]); y1 = Math.max(y1, p.y[i]); } return [x0 - 1, y0 - 1, x1 + 1, y1 + 1]; }
 /** 두 경로가 처음 만나는 점의 각 경로 위 거리 (없으면 null) — 끝 1 m 는 빼고 (같은 차로 시작에서 갈라지는 것) */
 function crossPolys(a, b) {
-  for (let i = 0; i < a.n - 1; i++) {
-    const ax = a.x[i], ay = a.y[i], bx = a.x[i + 1], by = a.y[i + 1];
-    for (let j = 0; j < b.n - 1; j++) {
-      const cx = b.x[j], cy = b.y[j], dx = b.x[j + 1], dy = b.y[j + 1];
-      const r = segX(ax, ay, bx, by, cx, cy, dx, dy);
-      if (!r) continue;
-      const sa = a.S[i] + (a.S[i + 1] - a.S[i]) * r[0], sb = b.S[j] + (b.S[j + 1] - b.S[j]) * r[1];
-      if (sa < 1 && sb < 1) continue;
-      return [sa, sb];
+  const A = chunks(a), B = chunks(b), K = 8;       // 여덟 토막씩 상자로 먼저 거른다 — 답은 하나씩 견줄 때와 같다
+  for (let p = 0; p < A.length; p += 4) {
+    let any = false; for (let q = 0; q < B.length && !any; q += 4) any = !(A[p + 2] < B[q] || B[q + 2] < A[p] || A[p + 3] < B[q + 1] || B[q + 3] < A[p + 1]);
+    if (!any) continue;
+    const i1 = Math.min(a.n - 1, p / 4 * K + K);
+    for (let i = p / 4 * K; i < i1; i++) {
+      const ax = a.x[i], ay = a.y[i], bx = a.x[i + 1], by = a.y[i + 1], x0 = Math.min(ax, bx), x1 = Math.max(ax, bx), y0 = Math.min(ay, by), y1 = Math.max(ay, by);
+      for (let q = 0; q < B.length; q += 4) {
+        if (x1 < B[q] || B[q + 2] < x0 || y1 < B[q + 1] || B[q + 3] < y0) continue;
+        const j1 = Math.min(b.n - 1, q / 4 * K + K);
+        for (let j = q / 4 * K; j < j1; j++) {
+          const r = segX(ax, ay, bx, by, b.x[j], b.y[j], b.x[j + 1], b.y[j + 1]);
+          if (!r) continue;
+          const sa = a.S[i] + (a.S[i + 1] - a.S[i]) * r[0], sb = b.S[j] + (b.S[j + 1] - b.S[j]) * r[1];
+          if (sa < 1 && sb < 1) continue;
+          return [sa, sb];
+        }
+      }
     }
   }
   return null;
+}
+/** 경로를 여덟 토막씩 싼 상자들 */
+function chunks(p) {
+  if (p._ch) return p._ch;
+  const o = p._ch = [];
+  for (let i = 0; i < p.n - 1; i += 8) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let k = i; k <= Math.min(p.n - 1, i + 8); k++) { x0 = Math.min(x0, p.x[k]); x1 = Math.max(x1, p.x[k]); y0 = Math.min(y0, p.y[k]); y1 = Math.max(y1, p.y[k]); } o.push(x0, y0, x1, y1); }
+  return o;
 }
 function segX(ax, ay, bx, by, cx, cy, dx, dy) {
   const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy, den = rx * sy - ry * sx;
@@ -739,6 +763,7 @@ function segX(ax, ay, bx, by, cx, cy, dx, dy) {
 }
 
 /* ---------- 건물 출입 ---------- */
+const BLD_REACH = 35;       // 길가에서 이 거리(m) 안의 건물만 길에 붙는다
 /** 건물 네 꼭짓점 (반시계) — rot 은 정면(길 쪽 면)의 방향 */
 function bldCorners(b) {
   const c = Math.cos(b.rot || 0), s = Math.sin(b.rot || 0), hw = b.w / 2, hd = b.d / 2;
@@ -761,7 +786,7 @@ function nearestAccess(net, b) {
       if (d < bd) { bd = d; best = { road: R.id, sc, side: Math.sign(Math.sin(g.h[i]) * (b.x - g.x[i]) - Math.cos(g.h[i]) * (b.y - g.y[i])) || 1 }; }
     }
   }
-  return bd < 35 ? best : null;
+  return bd < BLD_REACH ? best : null;
 }
 function attachBld(net, B) {
   const b = B.m;

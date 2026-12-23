@@ -7,11 +7,18 @@
    ========================================================================== */
 'use strict';
 
-const CMAP_VER = 1;
+const CMAP_VER = 2;          // 2 — 겹친 도로를 모두 이은 지도 (1 은 불러올 때 한 번 잇는다)
 const BLD_KIND = { office: '업무', apart: '주거', shop: '상가', parking: '주차빌딩', school: '학교' };
 
 function newMap() { return { v: CMAP_VER, nodes: [], roads: [], blds: [], nid: 1, sig: { phase: 'lead', cycle: 100, coord: false } }; }
-function mapNode(map, id) { return map.nodes.find((n) => n.id === id); }
+/** 번호로 노드 — 자리를 기억해 두고, 맞지 않으면 다시 센다 (대도시에서 하나씩 뒤지면 겹침 검사가 몇 초였다) */
+const _nodeAt = new WeakMap();
+function mapNode(map, id) {
+  let ix = _nodeAt.get(map.nodes), n = ix && map.nodes[ix.get(id)];
+  if (n && n.id === id) return n;
+  ix = new Map(); map.nodes.forEach((q, i) => ix.set(q.id, i)); _nodeAt.set(map.nodes, ix);
+  return map.nodes[ix.get(id)];
+}
 function mapRoad(map, id) { return map.roads.find((r) => r.id === id); }
 function addNode(map, x, y, level) { const n = { id: map.nid++, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, level: level || 'ground' }; map.nodes.push(n); return n; }
 /** 도로 하나 — opts { cls, lanes, level, c1, c2, ends } */
@@ -30,7 +37,14 @@ function addRoad(map, a, b, opts) {
   autoSplit(map, r.id);
   return r;
 }
-function shapeOf(map, r) { return roadShape(map, r, (id) => mapNode(map, id)); }
+const CROSS_Z = 4.5;        // 두 도로의 높이가 이보다 덜 벌어지면 같은 높이로 보고 교차로로 잇는다
+const _shapes = new WeakMap();
+function shapeKey(map, r) { const A = mapNode(map, r.a), B = mapNode(map, r.b); return `${A.x},${A.y},${A.level},${B.x},${B.y},${B.level},${r.level},${r.c1},${r.c2}`; }
+function shapeOf(map, r) {
+  const key = shapeKey(map, r), q = _shapes.get(r); if (q && q.key === key) return q.g;
+  const g = roadShape(map, r, (id) => mapNode(map, id)); _shapes.set(r, { key, g });
+  return g;
+}
 
 /** 호 길이 sc 에서 베지어 매개변수 */
 function tAtSc(g, sc) { const f = clamp(sc / g.step, 0, g.n - 1), i = Math.min(g.n - 2, f | 0); return g.t[i] + (g.t[i + 1] - g.t[i]) * (f - i); }
@@ -73,29 +87,153 @@ function shapeCrossings(ga, gb) {
   }
   return out;
 }
-/** 새 도로가 같은 높이로 지나는 기존 도로와 만나는 곳마다 교차로를 만든다 */
+const NEAR_END = 14;        // 노드에서 이보다 가까이 만나면 새 노드를 만들지 않고 그 노드로 잇는다 (짧은 토막이 교차로와 겹친다)
+/** 도로를 싸는 상자 — 조절점 넷의 상자는 곡선을 늘 품는다 */
+function roadBox(map, r) {
+  const P = roadCtl(mapNode(map, r.a), mapNode(map, r.b), r), xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+/** 새 도로가 같은 높이로 지나는 기존 도로와 만나는 곳마다 교차로를 만든다 — 만든 수 */
 function autoSplit(map, rid) {
-  for (let guard = 0; guard < 40; guard++) {
-    const r = mapRoad(map, rid); if (!r) return;
-    const g = shapeOf(map, r);
+  let made = 0;
+  for (let guard = 0; guard < 60; guard++) {
+    const r = mapRoad(map, rid); if (!r) return made;
+    const g = shapeOf(map, r), b = roadBox(map, r);
     let hit = null;
     for (const o of map.roads) {
-      if (o === r || o.a === r.a || o.a === r.b || o.b === r.a || o.b === r.b) continue;
+      if (o === r) continue;
+      const q = roadBox(map, o); if (q[2] < b[0] || b[2] < q[0] || q[3] < b[1] || b[3] < q[1]) continue;
       const go = shapeOf(map, o);
-      for (const x of shapeCrossings(g, go)) if (Math.abs(x.za - x.zb) < 4.5 && (!hit || x.sa < hit.sa)) hit = Object.assign(x, { o });
+      for (const x of shapeCrossings(g, go)) if (Math.abs(x.za - x.zb) < CROSS_Z && (!hit || x.sa < hit.sa)) hit = Object.assign(x, { o, go });
     }
-    if (!hit) return;
-    const N = splitRoad(map, hit.o.id, hit.sb);
-    N.x = Math.round(hit.x * 10) / 10; N.y = Math.round(hit.y * 10) / 10;
+    if (!hit) return made;
+    made++;
+    const o = hit.o, end = hit.sb < NEAR_END ? o.a : hit.sb > hit.go.L - NEAR_END ? o.b : 0, my = hit.sa < NEAR_END ? r.a : hit.sa > g.L - NEAR_END ? r.b : 0;
+    if (end && my) {                                     // 두 끝이 거의 닿았다 — 새 도로의 끝을 그 노드로 옮겨 붙인다
+      if (end === my) { made--; return made; }
+      const near = my === r.a ? 'a' : 'b'; r[near] = end;
+      if (r.a === r.b || sameRoad(map, r)) { map.roads.splice(map.roads.indexOf(r), 1); dropLone(map, [my]); return made; }
+      dropLone(map, [my]);
+      if (near === 'b') return made;
+      continue;
+    }
+    if (my) { splitRoad(map, o.id, hit.sb, mapNode(map, my)); if (my === r.b) return made; continue; }
+    const N = end ? mapNode(map, end) : splitRoad(map, o.id, hit.sb);
+    if (!end) { N.x = Math.round(hit.x * 10) / 10; N.y = Math.round(hit.y * 10) / 10; }
     // 새 도로도 같은 노드에서 자른다 — 앞 조각은 끝났고, 뒤 조각을 계속 본다
     splitRoad(map, rid, hit.sa, N);
-    rid = map.roads[map.roads.length - 1].id;       // 자른 뒤쪽 조각 (splitRoad 가 앞 · 뒤 순서로 붙인다)
+    const two = map.roads.slice(-2);       // splitRoad 가 앞 · 뒤 순서로 붙인다
+    for (const q of two) if (q.a === q.b || sameRoad(map, q)) { map.roads.splice(map.roads.indexOf(q), 1); if (q === two[1]) return made; } else flattenLow(map, q);
+    rid = two[1].id;
   }
+  return made;
+}
+/** 같은 두 점을 거의 같은 모양으로 잇는 도로가 이미 있나 (가운데가 8 m 안) */
+function sameRoad(map, r) {
+  const M = (q) => { const P = roadCtl(mapNode(map, q.a), mapNode(map, q.b), q); return bezPt(P, 0.5); }, m = M(r);
+  return map.roads.find((o) => o !== r && ((o.a === r.a && o.b === r.b) || (o.a === r.b && o.b === r.a)) && Math.hypot(M(o)[0] - m[0], M(o)[1] - m[1]) < 8) || null;
+}
+/** 짧게 잘려 높이 뜨지도 내려가지도 못하는 고가 · 지하 조각은 지상으로 (교차로 앞에 혹만 남았다) */
+function flattenLow(map, r) {
+  if (r.level === 'ground' || !r.level) return;
+  const z = shapeOf(map, r).z; let m = 0; for (const v of z) m = Math.max(m, Math.abs(v));
+  if (m < 4) r.level = 'ground';
+}
+/** 붙은 도로가 없는 노드를 지운다 */
+function dropLone(map, ids) {
+  for (const id of ids) if (!map.roads.some((o) => o.a === id || o.b === id)) { const i = map.nodes.findIndex((n) => n.id === id); if (i >= 0) map.nodes.splice(i, 1); }
+}
+/** 노드가 다른 도로 위에 놓였으면 그 자리에서 잘라 잇는다 — 이었으면 true */
+function joinNode(map, nid) {
+  const n = mapNode(map, nid); if (!n) return false;
+  for (const o of map.roads.slice()) {
+    if (o.a === nid || o.b === nid) continue;
+    const q = roadBox(map, o); if (n.x < q[0] - 5 || n.x > q[2] + 5 || n.y < q[1] - 5 || n.y > q[3] + 5) continue;
+    const g = shapeOf(map, o); let bd = 5, bs = 0;
+    for (let i = 0; i < g.n; i++) { const d = Math.hypot(g.x[i] - n.x, g.y[i] - n.y); if (d < bd) { bd = d; bs = i * g.step; } }
+    if (bd >= 5 || Math.abs(shapeAt(g, bs).z - (LEVEL_Z[n.level] || 0)) > 2.5) continue;
+    if (bs < NEAR_END || bs > g.L - NEAR_END) { mergeNodes(map, nid, bs < NEAR_END ? o.a : o.b); return true; }
+    splitRoad(map, o.id, bs, n);
+    return true;
+  }
+  return false;
+}
+/** 노드 from 을 to 로 합친다 */
+function mergeNodes(map, from, to) {
+  for (const r of map.roads) { if (r.a === from) r.a = to; if (r.b === from) r.b = to; }
+  map.roads = map.roads.filter((r) => r.a !== r.b);
+  for (const r of map.roads.filter((q) => q.a === to || q.b === to)) if (map.roads.includes(r) && sameRoad(map, r)) map.roads.splice(map.roads.indexOf(r), 1);
+  dropLone(map, [from]);
+}
+/** 모양 열쇠 모음 — 겹침을 다 본 지도의 것 */
+function shapeKeys(map) { const m = new Map(); for (const r of map.roads) m.set(r.id, shapeKey(map, r)); return m; }
+/** known 뒤로 모양이 바뀐 도로만 다시 봐서 겹친 자리를 잇는다 — 이은 수.
+    ★ 그릴 때만 겹침을 보면, 끌거나 휘거나 높이를 바꿔 겹친 도로는 차가 서로 뚫고 지나갔다 */
+function settleRoads(map, known) {
+  let k = 0;
+  for (let guard = 0; guard < 400; guard++) {
+    const r = map.roads.find((q) => known.get(q.id) !== shapeKey(map, q)); if (!r) break;
+    const key = shapeKey(map, r), made = autoSplit(map, r.id);
+    k += made; if (!made || mapRoad(map, r.id)) known.set(r.id, mapRoad(map, r.id) === r ? shapeKey(map, r) : key);
+  }
+  return k;
+}
+/** 만나지 않고 나란히 포개진 도로 — 노면끼리 30 m 넘게 겹치면 그 도로 (교차로로 이을 수도, 따로 달릴 수도 없다) */
+function overlapOf(map, r) {
+  const w = (q) => (q.lanes[0] + q.lanes[1]) * RCLS[q.cls].LW / 2, g = shapeOf(map, r), b = roadBox(map, r);
+  for (const o of map.roads) {
+    if (o === r) continue;
+    const q = roadBox(map, o), m = (w(r) + w(o)) * 0.8; if (q[2] + m < b[0] || b[2] + m < q[0] || q[3] + m < b[1] || b[3] + m < q[1]) continue;
+    const h = shapeOf(map, o); let run = 0;
+    for (let i = 0; i < g.n; i += 5) {
+      let hit = false; for (let j = 0; j < h.n && !hit; j += 4) hit = Math.hypot(g.x[i] - h.x[j], g.y[i] - h.y[j]) < m && Math.abs(g.z[i] - h.z[j]) < 2;
+      if (hit && i * g.step > 25 && (g.n - i) * g.step > 25) { if ((run += 5 * g.step) > 30) return o; } else run = 0;
+    }
+  }
+  return null;
+}
+/* ---------- 성한 지도인가 ---------- */
+const okNum = (v) => typeof v === 'number' && isFinite(v) && Math.abs(v) < 1e6;
+const okPt = (p) => Array.isArray(p) && okNum(p[0]) && okNum(p[1]);
+/** 지도의 흠 — 없으면 '' */
+function mapFault(map) {
+  const ids = new Set();
+  for (const n of map.nodes) { if (!okNum(n.x) || !okNum(n.y)) return '좌표가 숫자가 아닌 점이 있습니다'; if (ids.has(n.id)) return '번호가 겹친 점이 있습니다'; ids.add(n.id); }
+  for (const r of map.roads) {
+    if (!ids.has(r.a) || !ids.has(r.b) || r.a === r.b) return '끝점이 없는 도로가 있습니다';
+    if ((r.c1 && !okPt(r.c1)) || (r.c2 && !okPt(r.c2)) || !r.lanes || !r.lanes.every(okNum)) return '모양이 잘못된 도로가 있습니다';
+  }
+  for (const b of map.blds) if (![b.x, b.y, b.w, b.d, b.h].every(okNum)) return '크기가 잘못된 건물이 있습니다';
+  return '';
+}
+/** 저장된 · 불러온 지도를 고친다 — 잘못된 것만 버리고 { map, fixed: 고친 수 } (남는 도로가 없으면 map 은 null) */
+function repairMap(m) {
+  if (!m || !Array.isArray(m.nodes) || !Array.isArray(m.roads)) return { map: null, fixed: 1 };
+  let fixed = 0;
+  const seen = new Set(), keep = (a, f) => { const o = a.filter((x) => x && f(x)); fixed += a.length - o.length; return o; };
+  m.nodes = keep(m.nodes, (n) => okNum(n.x) && okNum(n.y) && okNum(n.id) && !seen.has(n.id) && seen.add(n.id));
+  for (const n of m.nodes) if (!(n.level in LEVEL_Z)) n.level = 'ground';
+  const rid = new Set();
+  m.roads = keep(m.roads, (r) => seen.has(r.a) && seen.has(r.b) && r.a !== r.b && okNum(r.id) && !rid.has(r.id) && rid.add(r.id));
+  for (const r of m.roads) {
+    if (!(r.cls in RCLS)) { r.cls = 'street'; fixed++; }
+    if (!Array.isArray(r.lanes) || r.lanes.length !== 2 || !r.lanes.every(okNum) || r.lanes[0] + r.lanes[1] <= 0) { r.lanes = RCLS[r.cls].lanes.slice(); fixed++; }
+    if ((r.c1 || r.c2) && !(okPt(r.c1) && okPt(r.c2))) { delete r.c1; delete r.c2; fixed++; }
+    if (!(r.level in LEVEL_Z)) r.level = 'ground';
+    if (!r.ends || typeof r.ends !== 'object') r.ends = {};
+  }
+  m.nodes = keep(m.nodes, (n) => m.roads.some((r) => r.a === n.id || r.b === n.id));
+  m.blds = keep(Array.isArray(m.blds) ? m.blds : [], (b) => [b.x, b.y, b.w, b.d, b.h].every(okNum) && b.w > 0 && b.d > 0);
+  for (const b of m.blds) if (b.acc && !rid.has(b.acc.road)) delete b.acc;
+  if (!m.sig || typeof m.sig !== 'object') m.sig = { phase: 'lead', cycle: 100 };
+  let id = 0; for (const a of [m.nodes, m.roads, m.blds]) for (const q of a) id = Math.max(id, q.id || 0);
+  m.nid = Math.max(okNum(m.nid) ? m.nid : 1, id + 1);
+  return { map: m.roads.length ? m : null, fixed };
 }
 function deleteRoad(map, rid) {
   const r = mapRoad(map, rid); if (!r) return;
   map.roads.splice(map.roads.indexOf(r), 1);
-  for (const id of [r.a, r.b]) if (!map.roads.some((o) => o.a === id || o.b === id)) map.nodes.splice(map.nodes.findIndex((n) => n.id === id), 1);
+  dropLone(map, [r.a, r.b]);
   for (const b of map.blds) if (b.acc && b.acc.road === rid) delete b.acc;
 }
 function deleteNode(map, nid) {
@@ -416,6 +554,8 @@ function rectsHit(P, Q, m) {
   }
   return true;
 }
+/** 건물 하나를 지운다 */
+function deleteBld(map, id) { const i = map.blds.findIndex((b) => b.id === id); if (i >= 0) map.blds.splice(i, 1); }
 /** 견본 이름 → 지도 (건물까지) */
 function makeTemplate(kind, o) {
   o = o || {};

@@ -17,12 +17,14 @@
 
     <div id="statBox" class="plate side a">
       <div class="hero"><span class="big"><b id="sV">0</b> km/h</span><span id="sCars">0 대</span></div>
+      <div id="capMsg" role="status" hidden></div>
       <div id="losBar"></div>
       <div id="losLeg">교차로 서비스 수준 (A 원활 ~ F 포화)</div>
       <canvas id="chart"></canvas>
       <div class="leg"><span><i style="background:var(--go)"></i>평균 속도</span><span><i style="background:var(--slow)"></i>도로 위 차</span><span><i style="background:var(--stop)"></i>멈춘 차</span></div>
       <details class="more"><summary>자세히<i data-i="down"></i></summary><div class="in">
       <div class="row"><span class="k">멈춰 선 차</span><span class="v" id="sQ">0</span></div>
+      <div class="row" title="길이 꽉 차 출입구 · 건물에서 아직 못 나온 차 · 10 분을 기다리다 그만둔 차 (누계)"><span class="k">밖에서 대기 · 포기</span><span class="v" id="sWait">0 · 0</span></div>
       <div class="row" title="최근 10 분을 시간당으로"><span class="k">도착한 차</span><span class="v" id="sPerH">0</span></div>
       <div class="row" title="출발(대기 포함) ~ 도착"><span class="k">평균 통행 시간</span><span class="v" id="sTT">—</span></div>
       <div class="row" title="제한속도로 막힘 없이 달렸을 때보다 더 걸린 시간"><span class="k">평균 지체</span><span class="v" id="sDelay">—</span></div>
@@ -36,7 +38,7 @@
 
     <div id="editBar" class="plate">
       <div class="rowb">
-        <div class="seg"><button data-tool="select" data-key="V"><i data-i="point"></i>선택</button><button data-tool="road" data-key="R"><i data-i="road"></i>도로</button><button data-tool="bld" data-key="B"><i data-i="bld"></i>건물</button><button data-tool="erase" data-key="X"><i data-i="erase"></i>지우개</button></div>
+        <div class="seg"><button data-tool="select" data-key="V"><i data-i="point"></i><span class="t">선택</span></button><button data-tool="road" data-key="R"><i data-i="road"></i><span class="t">도로</span></button><button data-tool="bld" data-key="B"><i data-i="bld"></i><span class="t">건물</span></button><button data-tool="erase" data-key="X"><i data-i="erase"></i><span class="t">지우개</span></button></div>
         <span id="eRoadOpt" class="rowb" style="display:none">
           <select id="eCls" aria-label="도로 종류"><option value="local">이면도로 30 km/h</option><option value="street">일반도로 50 km/h</option><option value="arterial">간선도로 60 km/h</option><option value="highway">고속도로 100 km/h</option><option value="ramp">램프 60 km/h</option></select>
           <label>차로 <input type="number" id="eLanes" min="1" max="6" value="2"></label>
@@ -47,8 +49,8 @@
           <select id="eKind" aria-label="건물 용도"><option value="office">업무</option><option value="apart">주거</option><option value="shop">상가</option><option value="parking">주차빌딩</option><option value="school">학교</option></select>
         </span>
         <span class="gap"></span>
-        <button id="eUndo" title="되돌리기" data-key="Ctrl+Z"><i data-i="undo"></i></button><button id="eRedo" title="다시 하기" data-key="Ctrl+Shift+Z"><i data-i="redo"></i></button>
-        <button id="eDone" class="primary" data-key="E">편집 끝내기</button>
+        <span class="efix"><button id="eUndo" title="되돌리기" data-key="Ctrl+Z"><i data-i="undo"></i></button><button id="eRedo" title="다시 하기" data-key="Ctrl+Shift+Z"><i data-i="redo"></i></button><button id="eMore" title="견본 · 저장">지도<i data-i="down"></i></button>
+        <button id="eDone" class="primary" data-key="E">편집 끝내기</button></span>
       </div>
       <div class="rowb two">
         <span class="lab">견본</span><button data-tpl="grid">격자</button><button data-tpl="organic">유기형</button><button data-tpl="highway">고속도로 도시</button><button data-tpl="metro">대도시</button>
@@ -57,7 +59,7 @@
         <span class="sep"></span>
         <button id="eExport" title="지도를 파일로 내려받기">파일로 저장</button><button id="eImport">파일 열기</button><input type="file" id="eFile" accept=".json,application/json" hidden>
       </div>
-      <div id="eTip"></div>
+      <div id="eTip"><span id="eTipT"></span><button id="eStop" hidden>여기까지 그리기</button></div>
       <div id="eInfo"></div>
     </div>
     <div id="propBox" class="plate"></div>
@@ -106,12 +108,12 @@
         <div class="fld"><label>통행 수요 <span class="val" id="v_demand"></span></label><input type="range" id="c_demand" min="200" max="60000" step="200"><div class="hint">도시 전체에서 한 시간에 출발하는 차 (포아송 도착).</div></div>
         <div class="fld"><label>건물 출발 · 도착 비율 <span class="val" id="v_inner"></span></label><input type="range" id="c_inner" min="0" max="1" step="0.05"><div class="hint">나머지는 도시 밖 출입구(끝이 열린 도로)에서 오고 간다. 건물은 세워 둔 차가 있어야 출발하고, 빈 자리가 있어야 도착한다.</div></div>
         <div class="fld"><label>고속도로 통과 교통 <span class="val" id="v_through"></span></label><input type="range" id="c_through" min="0" max="1" step="0.05"><div class="hint">고속도로 끝에서 들어온 차 가운데 나들목으로 빠지지 않고 도시를 가로질러 반대쪽 끝으로 가는 몫.</div></div>
-        <div class="fld"><label>시드 <span class="val" id="v_seed"></span></label><input type="range" id="c_seed" min="1" max="99" step="1"><div class="hint">차 · 출발지 · 견본 도시의 건물 배치가 바뀐다.</div></div>
+        <div class="fld"><label>시드 <span class="val" id="v_seed"></span></label><input type="range" id="c_seed" min="1" max="99" step="1"><div class="hint">차와 출발지가 바뀐다. 견본 도시를 다시 고르면 그 건물 배치도 바뀐다.</div></div>
       </div>
       <div class="sect">신호 기본값 <small>교차로마다 편집에서 따로 정할 수 있다</small></div>
       <div class="grid">
-        <div class="fld"><label>신호 방식</label><select id="c_phase"><option value="lead">직진 후 좌회전 — 마주 보는 길끼리 직진(+우회전) → 좌회전</option><option value="approach">방향별 동시 — 진입로마다 차례로 (직진 · 좌 · 우 함께)</option></select><div class="hint">마주 보지 않는 길(T 자의 줄기 · 다섯 갈래)은 진입로마다 따로. 황색 3 초 · 전적색 2 초, 적신호에는 멈춘 뒤 우회전할 수 있다.</div></div>
-        <div class="fld"><label>신호 주기 (네 갈래) <span class="val" id="v_cycle"></span></label><input type="range" id="c_cycle" min="60" max="180" step="10"><div class="hint">세 갈래는 80 초 · 다섯 갈래 이상 130 초가 기본 (편집에서 바꾼 교차로는 그 값).</div></div>
+        <div class="fld"><label>신호 방식</label><select id="c_phase"><option value="lead">직진 후 좌회전 — 마주 보는 길끼리 직진(+우회전) → 좌회전. 좌회전 전용 차로가 없는 길은 직좌 동시</option><option value="approach">방향별 동시 — 진입로마다 차례로 (직진 · 좌 · 우 함께)</option></select><div class="hint">마주 보지 않는 길(T 자의 줄기 · 다섯 갈래)은 진입로마다 따로. 황색 3 초 · 전적색 2 초, 적신호에는 멈춘 뒤 우회전할 수 있다.</div></div>
+        <div class="fld"><label>신호 주기 (네 갈래) <span class="val" id="v_cycle"></span></label><input type="range" id="c_cycle" min="60" max="180" step="10"><div class="hint">세 갈래는 이 값의 0.8 배 · 다섯 갈래 이상은 1.3 배 (편집에서 바꾼 교차로는 그 값). 녹색 물결을 켜면 모두 같은 주기로 돈다.</div></div>
         <div class="fld"><div class="chk"><input type="checkbox" id="c_coord"><label for="c_coord">녹색 물결 (동쪽 연동)</label></div><div class="hint">동쪽으로 가는 직진 녹색이 동쪽 교차로일수록 45 km/h 로 달린 시간만큼 늦게 켜진다.</div></div>
       </div>
       </div>
@@ -139,11 +141,12 @@
       <div class="doc">
         <ul>
           <li><b>도로</b> — 종류(이면 · 일반 · 간선 · 고속 · 램프)와 차로 수 · 높이(지상 · 고가 · 지하) · 일방통행을 고르고 점을 차례로 누른다. 있던 점에 붙고, 도로 위를 누르면 그 자리에 교차로가 생긴다. 같은 높이로 겹치면 저절로 교차로, 높이가 다르면 입체 교차.</li>
-          <li><b>곡선</b> — 선택 도구로 도로를 누르면 조절점 둘이 나온다. 끌면 3 차 베지어로 휜다. 점을 끌면 붙은 도로가 따라온다.</li>
+          <li><b>곡선</b> — 선택 도구로 도로를 누르면 조절점 둘이 나온다. 끌면 3 차 베지어로 휜다. 점을 끌면 붙은 도로가 따라온다. 끌거나 휘어서 다른 도로와 겹치면 그 자리도 교차로가 된다.</li>
+          <li><b>고가 · 지하</b> — 다른 길과 엇갈리려면 만나는 곳에서 양쪽으로 100 m 넘게 필요하다(경사 6 %). 짧으면 교차로로 이어진다.</li>
           <li><b>차로</b> — 도로를 고르면 방향마다 차로 수, 교차로 앞마다 좌회전 · 우회전 전용 차로 수와 길이, 차로마다 갈 수 있는 방향(좌 · 직 · 우)을 고친다.</li>
           <li><b>고속도로</b> — 고속도로끼리 · 램프와 만나는 곳은 신호 없는 합류 · 분류. 램프가 고속도로 진행 방향 오른쪽에 붙으면 가속 · 감속 차로가 저절로 생긴다.</li>
           <li><b>건물</b> — 끌어서 놓는다. 가장 가까운 지상 도로의 길가 차로에 출입구가 붙어 차가 진입로로 들어가 주차하고, 나올 때는 차로 틈을 본다.</li>
-          <li><b>끝이 열린 도로</b>(한쪽 끝에 아무것도 없는 곳)는 도시 밖 출입구 — 차가 여기로 들어오고 나간다.</li>
+          <li><b>끝이 열린 도로</b>(한쪽 끝에 아무것도 없는 곳)는 도시 밖 출입구 — 차가 여기로 들어오고 나간다. 일방통행이면 그 방향으로만.</li>
         </ul>
       </div>
       </div>

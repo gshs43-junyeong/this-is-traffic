@@ -144,15 +144,21 @@ class CitySim {
       for (const g of this.gOut) if (g !== o.gate && g.road.cl.fast) { const dd = Math.hypot(g.N.x - o.gate.N.x, g.N.y - o.gate.N.y); if (dd > fd) { fd = dd; far = g; } }
       if (far) d = { gate: far };
     }
+    if (!d) d = this.pickDest(o);
+    if (!d) return;
+    const t = { o, d, t0: this.time };
+    if (d.bld) d.bld.inbound++;
+    if (o.bld) { o.bld.queue++; this.pendBld.push(t); } else this.pendGate.push(t);
+  }
+  pickDest(o) {
+    const rng = this.rng, pIn = clamp(+this.cfg.inner || 0, 0, 1);
+    let d = null;
     for (let k = 0; k < 8 && !d; k++) {
       if (this.bldOK.length && rng.chance(pIn)) { const B = pickW(rng, this.bldOK, (b) => Math.max(0, b.cap - b.occ - b.inbound)); if (B) d = { bld: B }; }
       if (!d && this.gOut.length) d = { gate: pickW(rng, this.gOut, (g) => g.w) };
       if (d && ((o.bld && o.bld === d.bld) || (o.gate && o.gate === d.gate))) d = null;
     }
-    if (!d) return;
-    const t = { o, d, t0: this.time };
-    if (d.bld) d.bld.inbound++;
-    if (o.bld) { o.bld.queue++; this.pendBld.push(t); } else this.pendGate.push(t);
+    return d;
   }
   launch() {
     for (const list of [this.pendGate, this.pendBld]) for (let k = 0; k < list.length; k++) if (this.tryLaunch(list[k])) { list.splice(k, 1); k--; }
@@ -165,6 +171,10 @@ class CitySim {
       t.r = this.route(L, goal);
       // 같은 구간 안 — 목적지가 뒤쪽이면 한 바퀴 돌아온다
       if (t.r && L === goal && t.o.bld && t.d.bld && t.d.bld.lane.cAt(t.d.bld.sIn) < t.o.bld.lane.cAt(t.o.bld.sOut) + 5) t.r = this.loopRoute(L);
+    }
+    if (!t.r && (t.tries = (t.tries || 0) + 1) < 4) {          // 못 가는 곳을 골랐다 (일방통행 · 끊긴 길) — 다른 곳으로
+      const d = this.pickDest(t.o);
+      if (d) { if (t.d.bld) t.d.bld.inbound--; t.d = d; if (d.bld) d.bld.inbound++; t.r = undefined; return this.tryLaunch(t); }
     }
     if (!t.r) { this.dropTrip(t); this.st.lost++; this.st.noWay++; return true; }
     const v = new CCar(this);

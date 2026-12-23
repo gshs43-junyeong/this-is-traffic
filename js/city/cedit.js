@@ -37,6 +37,8 @@ const CEdit = {
     $('#eImport').onclick = () => $('#eFile').click();
     $('#eFile').onchange = (e) => this.importMap(e.target.files[0]);
     $('#eDone').onclick = () => this.app.setEdit(false);
+    $('#eStop').onclick = () => { this.chain = null; this.tip(); };
+    $('#eMore').onclick = () => { $('#eMore').classList.toggle('on', $('#editBar').classList.toggle('more')); };
     for (const b of $$('[data-tpl]')) b.onclick = () => this.edit(() => { this.app.map = makeTemplate(b.dataset.tpl, { seed: this.app.cfg.seed | 0, NX: 4, NY: 4, B: 150, lanes: 2 }); this.sel = null; }, true);
     this.syncBar();
   },
@@ -46,8 +48,13 @@ const CEdit = {
     $('#eRoadOpt').style.display = t === 'road' ? 'flex' : 'none';
     $('#eBldOpt').style.display = t === 'bld' ? 'flex' : 'none';
     this.app.cv.style.cursor = t === 'select' ? 'default' : 'crosshair';
-    const tip = { select: '누르면 고치고, 끌면 옮깁니다. 도로는 파란 점을 끌면 휩니다', road: '누를 때마다 도로를 잇습니다 — 도로 위를 누르면 교차로, Esc · 우클릭으로 끝', bld: '끌어서 건물을 놓습니다 — 출입구는 가까운 길에 붙습니다', erase: '누른 도로 · 교차로 · 건물을 지웁니다' }[t];
-    $('#eTip').textContent = tip;
+    this.tip();
+  },
+  /** 안내 한 줄 — 손가락으로 쓰는 기기에는 그 말로. 그리는 중이면 끝내는 단추를 같이 */
+  tip() {
+    const t = this.tool, touch = this.touch, on = t === 'road' && !!this.chain;
+    const tip = { select: '누르면 고치고, 끌면 옮깁니다. 도로는 파란 점을 끌면 휩니다', road: on ? (touch ? '다음 점을 누르세요' : '다음 점을 누르세요 — Esc · 우클릭으로 끝') : '시작할 점을 누르세요 — 도로 위를 누르면 교차로가 됩니다', bld: '끌어서 건물을 놓습니다 — 출입구는 가까운 길에 붙습니다', erase: '누른 도로 · 교차로 · 건물을 지웁니다' }[t];
+    $('#eTipT').textContent = tip; $('#eStop').hidden = !on;
   },
   syncBar() {
     $('#eCls').value = this.road.cls; $('#eLanes').value = this.road.n; $('#eLevel').value = this.road.level; $('#eOne').checked = this.road.oneway; $('#eKind').value = this.bld.kind;
@@ -55,17 +62,33 @@ const CEdit = {
   },
 
   /* ---------- 고치기 · 되돌리기 ---------- */
-  /** f 가 지도를 고친다 — 고치기 전 모습을 되돌리기에 쌓고, 저장하고, 도로망을 새로 짓는다 */
+  /** f 가 지도를 고친다 — 고치기 전 모습을 되돌리기에 쌓고, 저장하고, 도로망을 새로 짓는다.
+      f 가 글을 돌려주면 그 까닭으로 그만두고 지도를 그대로 되돌린다. ★ 흠 있는 지도(숫자가 아닌 좌표)는 저장하지도 짓지도
+      않는다 — 한 번 저장된 NaN 좌표가 탭을 죽이고, 다시 열면 엉뚱한 도로가 생겼다 */
   edit(f, reframe) {
     const before = JSON.stringify(this.app.map);
-    try { f(); } catch (e) { console.error(e); this.app.toast('고치지 못했습니다: ' + e.message, 4); this.app.map = JSON.parse(before); }
-    if (JSON.stringify(this.app.map) === before) return;
-    this.undo.push(before); if (this.undo.length > 60) this.undo.shift();
+    let no = null;
+    this.made = 0;
+    const known = this.known || shapeKeys(this.app.map);
+    try { no = f(); if (typeof no !== 'string') { no = mapFault(this.app.map); if (!no && !reframe) { this.made = settleRoads(this.app.map, new Map(known)); no = mapFault(this.app.map); } } } catch (e) { console.error(e); no = '고치지 못했습니다: ' + e.message; }
+    if (no) { this.app.map = JSON.parse(before); this.app.toast(no, 4); this.panel(); return false; }
+    if (JSON.stringify(this.app.map) === before) return false;
+    this.pushUndo(before);
     this.redo = [];
+    let lap = null; if (!reframe) for (const r of this.app.map.roads) if (known.get(r.id) !== shapeKey(this.app.map, r) && (lap = overlapOf(this.app.map, r))) break;
+    this.known = shapeKeys(this.app.map);
+    if (this.made) this.app.toast(`겹친 자리 ${this.made}곳을 교차로로 이었습니다`, 3);
+    if (lap) this.app.toast(`도로 #${lap.id} 와 나란히 포개졌습니다 — 떨어뜨리거나 한쪽을 지우세요`, 5);
+    if (!this.selOK()) this.sel = null;
     this.app.mapChanged(reframe);
+    return true;
   },
-  doUndo() { if (!this.undo.length) return; this.redo.push(JSON.stringify(this.app.map)); this.app.map = JSON.parse(this.undo.pop()); this.sel = null; this.app.mapChanged(); },
-  doRedo() { if (!this.redo.length) return; this.undo.push(JSON.stringify(this.app.map)); this.app.map = JSON.parse(this.redo.pop()); this.sel = null; this.app.mapChanged(); },
+  /** 되돌리기 쌓기 — 60 번, 큰 지도는 글자 3 천만 자까지만 (대도시 60 번이면 100 MB 가 넘었다) */
+  pushUndo(q) { const u = this.undo; u.push(q); let n = 0; for (const t of u) n += t.length; while (u.length > 60 || (u.length > 3 && n > 3e7)) n -= u.shift().length; },
+  doUndo() { this.abort(); if (!this.undo.length) return; this.redo.push(JSON.stringify(this.app.map)); this.app.map = JSON.parse(this.undo.pop()); this.known = null; this.sel = null; this.chain = null; this.app.mapChanged(); this.tip(); },
+  doRedo() { this.abort(); if (!this.redo.length) return; this.undo.push(JSON.stringify(this.app.map)); this.app.map = JSON.parse(this.redo.pop()); this.known = null; this.sel = null; this.chain = null; this.app.mapChanged(); this.tip(); },
+  /** 끌던 것을 없던 일로 — ★ 둘째 손가락이 닿을 때 끌기만 잊으면 지도는 옮겨진 채 도로망 · 되돌리기와 어긋났다 */
+  abort() { const d = this.drag; this.drag = null; if (d && d.before && d.moved) { this.app.map = JSON.parse(d.before); this.panel(); } },
   exportMap() {
     const blob = new Blob([JSON.stringify(this.app.map)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (this.app.map.name || 'city') + '.json'; a.click();
@@ -75,9 +98,11 @@ const CEdit = {
     if (!file) return;
     file.text().then((s) => {
       const m = JSON.parse(s);
-      if (!Array.isArray(m.nodes) || !Array.isArray(m.roads)) throw new Error('도시 지도 파일이 아닙니다');
-      m.blds = m.blds || []; m.sig = m.sig || { phase: 'lead', cycle: 100 }; m.nid = Math.max(m.nid || 1, 1 + Math.max(0, ...m.nodes.map((n) => n.id), ...m.roads.map((r) => r.id), ...m.blds.map((b) => b.id)));
-      this.edit(() => { this.app.map = m; this.sel = null; }, true);
+      if (!m || !Array.isArray(m.nodes) || !Array.isArray(m.roads)) throw new Error('도시 지도 파일이 아닙니다');
+      const q = repairMap(m); if (!q.map) throw new Error('쓸 수 있는 도로가 없습니다');
+      const k = q.map.v >= CMAP_VER ? 0 : settleRoads(q.map, new Map()); q.map.v = CMAP_VER;
+      this.edit(() => { this.app.map = q.map; this.sel = null; }, true);
+      this.app.toast(`불러왔습니다 — 도로 ${q.map.roads.length}개 · 건물 ${q.map.blds.length}채` + (q.fixed ? ` · 잘못된 것 ${q.fixed}개는 뺐습니다` : '') + (k ? ` · 겹친 자리 ${k}곳을 교차로로 이었습니다` : ''), 5);
     }).catch((e) => this.app.toast('불러오지 못했습니다: ' + e.message, 4));
     $('#eFile').value = '';
   },
@@ -171,7 +196,13 @@ const CEdit = {
         // 끄는 동안 바뀐 지도를 '고치기' 하나로 — 고치기 전 모습은 끌기 시작할 때 것
         const now = JSON.stringify(map);
         this.app.map = JSON.parse(d.before);
-        this.edit(() => { this.app.map = JSON.parse(now); if (d.t === 'node') this.mergeNear(d.id); });
+        this.edit(() => {
+          const m = this.app.map = JSON.parse(now);
+          if (d.t === 'node') {
+            const o = m.nodes.find((q) => q.id !== d.id && q.level === mapNode(m, d.id).level && Math.hypot(q.x - mapNode(m, d.id).x, q.y - mapNode(m, d.id).y) < 6);
+            if (o) mergeNodes(m, d.id, o.id); else joinNode(m, d.id);
+          }
+        });
       }
       return;
     }
@@ -192,15 +223,8 @@ const CEdit = {
     if (this.tool === 'road') this.roadClick(px, py);
     else if (this.tool === 'erase') this.eraseClick(px, py);
   },
-  /** 끈 노드가 다른 노드 위에 놓이면 하나로 합친다 */
-  mergeNear(id) {
-    const map = this.app.map, n = mapNode(map, id); if (!n) return;
-    const o = map.nodes.find((m) => m !== n && Math.hypot(m.x - n.x, m.y - n.y) < 4 && m.level === n.level);
-    if (!o) return;
-    for (const r of map.roads) { if (r.a === id) r.a = o.id; if (r.b === id) r.b = o.id; }
-    map.roads = map.roads.filter((r) => r.a !== r.b);
-    map.nodes.splice(map.nodes.indexOf(n), 1);
-  },
+  /** 고른 것이 아직 있나 */
+  selOK() { const s = this.sel, m = this.app.map; return !s || !!(s.t === 'road' ? mapRoad(m, s.id) : s.t === 'node' ? mapNode(m, s.id) : m.blds.find((b) => b.id === s.id)); },
   /** 도로 도구 — 점 하나 (노드 · 도로 위 · 빈 땅) */
   roadClick(px, py) {
     const map = this.app.map, lv = this.road.level === 'tunnel' ? 'ground' : this.road.level === 'bridge' && this.road.cls === 'highway' ? 'bridge' : 'ground';
@@ -210,36 +234,52 @@ const CEdit = {
     if (n) pt = { node: n.id };
     else {
       const hr = this.hitRoad(px, py);
-      if (hr) pt = { road: hr.R.id, sc: hr.sc };
+      if (hr) {              // 도로 끝 가까이는 그 노드로 — 잘라 낸 짧은 토막은 교차로와 겹친다
+        const o = shapeAt(hr.R.g, hr.sc);
+        pt = hr.sc < NEAR_END ? { node: hr.R.A.id } : hr.sc > hr.R.L - NEAR_END ? { node: hr.R.B.id } : { road: hr.R.id, sc: hr.sc, x: o.x, y: o.y };
+      }
       else { const g = this.ground(px, py, z); if (!g) return; pt = { x: this.snap(g.x), y: this.snap(g.y) }; }
     }
     if (!this.chain) {
       // 첫 점 — 도로 위면 지금 자르지 않고 둘째 점에서 함께
       this.chain = pt;
-      this.app.toast('다음 점을 누르세요 — Esc · 우클릭으로 끝', 2);
+      this.tip();
       return;
     }
     const a = this.chain, opts = { cls: this.road.cls, level: this.road.level, lanes: this.road.oneway ? [this.road.n, 0] : [this.road.n, this.road.n] };
-    let endId = null;
+    let endId = null, made = 0, low = false;
     this.edit(() => {
+      /* ★ 도로 위의 점은 (번호, 거리)가 아니라 자리로 다시 찾는다 — 같은 도로를 두 번 누르면 첫 점에서 자를 때 번호가 사라져,
+         둘째 점이 좌표 없는 노드가 되고 탭이 죽었다 */
       const idOf = (p) => {
-        if (p.node) return p.node;
-        if (p.road) { const r = mapRoad(map, p.road); if (r) return splitRoad(map, p.road, p.sc).id; }
-        return addNode(map, p.x, p.y, lv).id;
+        if (p.node) return mapNode(map, p.node) ? p.node : 0;
+        if (!p.road) return addNode(map, p.x, p.y, lv).id;
+        let best = null, bd = 4, bs = 0;
+        for (const q of map.roads) {
+          if (q.id !== p.road && mapRoad(map, p.road)) continue;
+          const g = shapeOf(map, q); for (let i = 0; i < g.n; i++) { const d = Math.hypot(g.x[i] - p.x, g.y[i] - p.y); if (d < bd) { bd = d; best = q; bs = i * g.step; } }
+        }
+        if (!best) return 0;
+        const L = shapeOf(map, best).L; if (bs < NEAR_END) return best.a; if (bs > L - NEAR_END) return best.b;
+        return splitRoad(map, best.id, bs).id;
       };
-      const ia = idOf(a), ib = idOf(pt);
-      if (ia === ib) return;
+      const ia = idOf(a), ib = ia && idOf(pt);
+      if (!ia || !ib) return '누른 자리를 찾지 못했습니다 — 다시 눌러 주세요';
       const A = mapNode(map, ia), B = mapNode(map, ib);
-      if (Math.hypot(A.x - B.x, A.y - B.y) < 8) return;
-      if (map.roads.some((r) => (r.a === ia && r.b === ib) || (r.a === ib && r.b === ia))) return;
-      addRoad(map, ia, ib, opts);
-      endId = ib;
+      if (ia === ib || Math.hypot(A.x - B.x, A.y - B.y) < NEAR_END) return `두 점이 너무 가깝습니다 (${NEAR_END} m 넘게)`;
+      const r = addRoadRaw(map, ia, ib, opts);
+      if (sameRoad(map, r)) return '그 두 점은 이미 도로로 이어져 있습니다';
+      const rid0 = r.id; made = autoSplit(map, rid0);
+      low = made > 0 && opts.level !== 'ground';
+      endId = mapNode(map, ib) ? ib : null;
       // 교차로로 잘렸으면 마지막 조각을 고른다
       const last = map.roads.filter((q) => q.a === ib || q.b === ib).pop();
       this.sel = last ? { t: 'road', id: last.id } : null;
     });
+    if (low) this.app.toast(`${LEVEL_KO[opts.level]}로 엇갈리려면 만나는 곳에서 양쪽으로 100 m 넘게 필요합니다 — 짧아서 교차로로 이었습니다`, 5);
     this.chain = endId ? { node: endId } : null;
-    this.panel();
+    this.tip();
+    this.panel(true);
   },
   eraseClick(px, py) {
     const map = this.app.map;
@@ -248,17 +288,40 @@ const CEdit = {
     const r = this.hitRoad(px, py);
     if (r) { this.edit(() => deleteRoad(map, r.R.id)); return; }
     const b = this.hitBld(px, py);
-    if (b) this.edit(() => { map.blds.splice(map.blds.indexOf(b), 1); });
+    if (b) this.edit(() => deleteBld(map, b.id));
   },
-  cancel() { if (this.chain) { this.chain = null; return true; } if (this.sel) { this.sel = null; this.panel(); return true; } return false; },
+  cancel() { if (this.drag && this.drag.moved) { this.abort(); return true; } if (this.chain) { this.chain = null; this.tip(); return true; } if (this.sel) { this.sel = null; this.panel(); return true; } return false; },
 
   /* ---------- 그리기 (2D 덧그림) ---------- */
+  /** 끄는 동안의 모습 — 도로망은 놓을 때 짓고, 그때까지는 움직이는 도로 · 건물만 띠로 미리 보인다 */
+  preview(g, d) {
+    const map = this.app.map;
+    if (d.t === 'bld') {
+      const b = map.blds.find((q) => q.id === d.id), P = b && bldCorners(b).map((p) => Render.point(p[0], p[1], 0.3));
+      if (P && P.every(Boolean)) { g.fillStyle = '#5fd0ff55'; g.strokeStyle = '#5fd0ff'; g.lineWidth = 2 * this.app.dpr; g.beginPath(); P.forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fill(); g.stroke(); }
+      return;
+    }
+    for (const r of map.roads) {
+      if (d.t === 'node' ? r.a !== d.id && r.b !== d.id : r.id !== d.id) continue;
+      const q = shapeOf(map, r), cl = RCLS[r.cls], w = (r.lanes[0] + r.lanes[1]) * cl.LW, L = [], R = [];
+      for (let i = 0; i < q.n; i += 4) {
+        const j = Math.min(q.n - 1, i), nx = Math.sin(q.h[j]) * w / 2, ny = -Math.cos(q.h[j]) * w / 2;
+        const a = Render.point(q.x[j] + nx, q.y[j] + ny, q.z[j] + 0.3), b = Render.point(q.x[j] - nx, q.y[j] - ny, q.z[j] + 0.3); if (!a || !b) continue;
+        L.push(a); R.unshift(b);
+      }
+      if (L.length < 2) continue;
+      g.fillStyle = r.level === 'bridge' ? '#f0b44a88' : r.level === 'tunnel' ? '#b48cf088' : '#5fd0ff77'; g.beginPath(); L.concat(R).forEach((p, i) => (i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y))); g.closePath(); g.fill();
+    }
+  },
   overlay(g) {
     const app = this.app, map = app.map, k = app.dpr;
     g.lineCap = 'round';
     // 노드 — 게이트는 네모, 신호는 동그라미, 나머지는 작은 점
+    const dg = this.drag && this.drag.moved ? this.drag : null, mv = dg && dg.t === 'node' ? mapNode(map, dg.id) : null;
+    if (dg) this.preview(g, dg);
     for (const N of app.net.nodes) {
-      const q = Render.point(N.x, N.y, N.z + 0.3); if (!q || q.z > 3000) continue;
+      const live = mv && N.id === mv.id;
+      const q = Render.point(live ? mv.x : N.x, live ? mv.y : N.y, N.z + 0.3); if (!q || q.z > 3000) continue;
       const sel = this.sel && this.sel.t === 'node' && this.sel.id === N.id;
       g.fillStyle = sel ? '#5fd0ff' : N.gate ? '#f0b44a' : N.ctl === 'signal' ? '#5fc48f' : N.ctl === 'stop' ? '#e2574c' : N.ctl === 'merge' ? '#b48cf0' : '#c9ced8';
       g.strokeStyle = '#0b0d12'; g.lineWidth = 2 * k;
@@ -288,12 +351,11 @@ const CEdit = {
       g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     }
     // 그리는 중인 도로
-    if (this.tool === 'road' && this.chain && this.cursor) {
+    if (this.tool === 'road' && this.chain && this.cursor && !this.touch) {
       const a = this.chain, n = a.node ? mapNode(map, a.node) : null;
       let ax, ay, az = 0;
       if (n) { ax = n.x; ay = n.y; az = LEVEL_Z[n.level] || 0; }
-      else if (a.road) { const R = app.net.roadById.get(a.road), o = R ? shapeAt(R.g, a.sc) : null; if (o) { ax = o.x; ay = o.y; az = o.z; } }
-      else { ax = a.x; ay = a.y; }
+            else { ax = a.x; ay = a.y; }
       const p = Render.point(ax, ay, az), gq = this.ground(this.cursor[0], this.cursor[1], 0);
       if (p && gq) {
         const q = Render.point(gq.x, gq.y, 0);
@@ -304,9 +366,14 @@ const CEdit = {
           g.lineWidth = Math.max(3 * k, w * sc); g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(q.x, q.y); g.stroke();
           const L = Math.hypot(gq.x - ax, gq.y - ay);
           g.fillStyle = '#e6e9ef'; g.font = `600 ${12 * k}px 'UI',sans-serif`; g.textAlign = 'left';
-          g.fillText(`${Math.round(L)} m`, q.x + 10 * k, q.y - 8 * k);
+          g.fillText(`${Math.round(L)} m` + (this.road.level !== 'ground' && L < 200 ? ` · 200 m 부터 다른 길을 ${this.road.level === 'bridge' ? '넘는다' : '지나간다'}` : ''), q.x + 10 * k, q.y - 8 * k);
         }
       }
+    }
+    // 손가락으로 쓸 때는 커서가 없다 — 시작한 점만 표시
+    if (this.tool === 'road' && this.chain && this.touch) {
+      const a = this.chain, n = a.node ? mapNode(map, a.node) : a, q = n && Render.point(n.x, n.y, n.level ? LEVEL_Z[n.level] : 0);
+      if (q) { g.strokeStyle = '#5fd0ff'; g.lineWidth = 3 * k; g.beginPath(); g.arc(q.x, q.y, 13 * k, 0, TAU); g.stroke(); }
     }
     // 건물 끌기
     const d = this.drag;
@@ -325,9 +392,11 @@ const CEdit = {
   },
 
   /* ---------- 속성 창 ---------- */
-  panel() {
+  /** quiet — 그리는 중에 저절로 고른 것: 작은 화면에서는 창을 접어 둔다 (도로를 하나 놓을 때마다 지도의 반을 덮었다) */
+  panel(quiet) {
     const box = $('#propBox'), s = this.sel, map = this.app.map, net = this.app.net;
     if (!s || !this.app.editing) { box.style.display = 'none'; return; }
+    const key = s.t + s.id; if (quiet || this.pKey !== key) this.pMin = !!quiet && this.small(); this.pKey = key;
     let h = '';
     if (s.t === 'road') {
       const r = mapRoad(map, s.id); if (!r) { this.sel = null; return this.panel(); }
@@ -370,13 +439,19 @@ const CEdit = {
       h += this.sel1('용도', 'pKind', Object.entries(BLD_KIND), b.kind);
       h += `<div class="pr two"><span><i>높이 (m)</i><input type="number" id="pH" min="4" max="200" step="1" value="${Math.round(b.h)}"></span><span><i>주차 (대)</i><input type="number" id="pCap" min="0" max="2000" step="5" value="${b.cap || ''}" placeholder="${B ? B.cap : bldCap(b)}"></span></div>`;
       h += `<div class="pr tri"><span><i>가로 (m)</i><input type="number" id="pBw" min="6" max="200" value="${Math.round(b.w)}"></span><span><i>세로 (m)</i><input type="number" id="pBd" min="6" max="200" value="${Math.round(b.d)}"></span><span><i>돌림 (°)</i><input type="number" id="pRot" step="5" value="${Math.round((b.rot || 0) * 180 / Math.PI)}"></span></div>`;
-      h += `<div class="pnote">${B && B.din ? `출입구 — 도로 #${B.acc.road} ${B.acc.side > 0 ? '오른쪽' : '왼쪽'} 길가 차로에서 드나든다.` : '<b style="color:var(--stop)">붙을 길이 없다</b> — 지상 일반도로 가까이(160 m 안) 옮기세요. 도시 밖 출입로 · 고속도로에는 붙지 않는다.'}</div>`;
+      h += `<div class="pnote">${B && B.din ? `출입구 — 도로 #${B.acc.road} ${B.acc.side > 0 ? '오른쪽' : '왼쪽'} 길가 차로에서 드나든다.` : '<b style="color:var(--stop)">붙을 길이 없다</b> — 지상 일반도로 가까이(길가에서 ${BLD_REACH} m 안) 옮기세요. 도시 밖 출입로 · 고속도로에는 붙지 않는다.'}</div>`;
       h += `<div class="pbtns"><button id="pFace">가까운 길과 나란히</button><button id="pDel" class="bad">지우기</button></div>`;
     }
+    // 머리 — 접기 · 닫기
+    h = h.replace(/<h3>(.*?)<\/h3>/, (_, t) => `<h3 class="hd"><button class="fold" aria-expanded="${!this.pMin}">${t}${Shell.svg(this.pMin ? 'up' : 'down')}</button><button class="xs" aria-label="닫기">${Shell.svg('x')}</button></h3>`);
     box.innerHTML = h;
+    box.classList.toggle('min', !!this.pMin);
+    $('#propBox .xs').onclick = () => { this.sel = null; this.panel(); };
+    $('#propBox .fold').onclick = () => { this.pMin = !this.pMin; this.panel(); };
     box.style.display = 'block';
     this.bindPanel();
   },
+  small() { return innerWidth <= 760 || innerHeight <= 480; },
   sel1(label, id, opts, val) { return `<div class="pr"><label>${label}</label><select id="${id}">${opts.map(([k, t]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`; },
   nodeName(n) { return n ? '#' + n.id : '?'; },
   bindPanel() {
@@ -387,7 +462,7 @@ const CEdit = {
       on('pCls', 'change', (e) => this.edit(() => { const q = r(), cl = RCLS[e.target.value]; q.cls = e.target.value; if (cl.fast && !q.lanes[1] && e.target.value === 'highway') q.lanes = cl.lanes.slice(); }));
       on('pNa', 'change', (e) => this.edit(() => { const q = r(); q.lanes[0] = clamp(+e.target.value | 0, 0, 6); if (!q.lanes[0] && !q.lanes[1]) q.lanes[0] = 1; }));
       on('pNb', 'change', (e) => this.edit(() => { const q = r(); q.lanes[1] = clamp(+e.target.value | 0, 0, 6); if (!q.lanes[0] && !q.lanes[1]) q.lanes[1] = 1; }));
-      on('pLevel', 'change', (e) => this.edit(() => { r().level = e.target.value; autoSplit(map, s.id); }));
+      on('pLevel', 'change', (e) => this.edit(() => { r().level = e.target.value; }));
       on('pStraight', 'click', () => this.edit(() => straighten(r())));
       on('pFlip', 'click', () => this.edit(() => { const q = r(); [q.a, q.b] = [q.b, q.a]; q.lanes = [q.lanes[1], q.lanes[0]]; [q.c1, q.c2] = [q.c2, q.c1]; if (!q.c1) { delete q.c1; delete q.c2; } q.ends = { a: q.ends.b, b: q.ends.a }; }));
       on('pDel', 'click', () => { this.edit(() => deleteRoad(map, s.id)); this.sel = null; this.panel(); });
@@ -420,7 +495,7 @@ const CEdit = {
       on('pBd', 'change', (e) => this.edit(() => { b().d = clamp(+e.target.value, 6, 200); }));
       on('pRot', 'change', (e) => this.edit(() => { b().rot = (+e.target.value || 0) * Math.PI / 180; delete b().acc; }));
       on('pFace', 'click', () => this.edit(() => { const q = b(), a = nearestAccess(this.app.net, q); if (!a) return; const R = this.app.net.roadById.get(a.road), o = shapeAt(R.g, a.sc); q.rot = o.h; delete q.acc; }));
-      on('pDel', 'click', () => { this.edit(() => { const q = b(); map.blds.splice(map.blds.indexOf(q), 1); }); this.sel = null; this.panel(); });
+      on('pDel', 'click', () => { this.edit(() => deleteBld(map, s.id)); this.sel = null; this.panel(); });
     }
   },
 };
