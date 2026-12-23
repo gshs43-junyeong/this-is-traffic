@@ -136,7 +136,7 @@ class Vehicle {
     this.lcFrom = 0; this.lcTo = 0; this.lcT = 0; this.lcDur = 0; this.ghostLead = null; this.ghostStamp = -1;
     this.dz = 0; this.rampT = 0;
     this.hn = 0; this.hs.fill(0); this.hv.fill(0);
-    this.missed = false; this.onRamp = this.offRamp = this.stall = null; this.rampEnd = 0; this.rs = 0;
+    this.wreck = this.hazard = false; this.missed = false; this.onRamp = this.offRamp = this.stall = null; this.rampEnd = 0; this.rs = 0;
     this.courteous = rng.chance(0.72);      // 양보하는 운전자 비율
     this.exitSeen = -1;
     this.yieldStamp = -1; this.yieldTo = null; this.yieldUrg = 0;
@@ -200,6 +200,7 @@ class Corridor {
     this.entered = 0;
     this.stepId = 0;
     this.incidents = [];
+    this.wrecks = [];          // 받혀서 서고 있는 차
     this.ghosts = [];          // 차로를 바꾸는 중이라 아직 원래 차로를 물고 있는 차
     this.incidentTimer = this.rng.exp(1);      // 남은 '사고 몫' — 발생률만큼 닳으므로 막대를 움직이면 그때부터 바로 먹는다
     this.stat = {
@@ -484,6 +485,7 @@ class Corridor {
         const v = arr[j];
         if (v.obstacle) continue;
         if (v.isPlayer && !player.auto) continue;
+        if (v.wreck) { v.a = -7; continue; }
         v.a = this.accelFor(v, arr[j + 1], dSteps, arr[j + 2]);
       }
     }
@@ -495,7 +497,7 @@ class Corridor {
         if (v.obstacle) continue;
         if (v.isPlayer && !player.auto) continue;
         v.decide -= dt;
-        if (v.decide > 0) continue;
+        if (v.decide > 0 || v.wreck) continue;
         v.decide = 0.30 + this.rng.next() * 0.25;
         this.updateFriction(v);
         this.considerExit(v);
@@ -516,8 +518,28 @@ class Corridor {
     this.handleRamps(dt);
     this.spawn(dt);
     this.cull();
+    if (this.wrecks.length) this.updateWrecks();
     this.updateIncidents(dt);
     if (this.dir > 0) this.sampleDetectors(dt);
+  }
+
+  /** 내 차를 어디에 있든(차로 · 램프) 빼낸다 */
+  dropPlayer(p) {
+    const cut = (a) => { const k = a.indexOf(p); if (k >= 0) a.splice(k, 1); };
+    this.lanes.forEach(cut); for (const r of this.onRamps) { cut(r.queue); if (r.guest === p) r.guest = null; } for (const o of this.offRamps) cut(o.out);
+    p.onRamp = p.offRamp = p.stall = null; p.rampEnd = 0; this.playerAt = null;
+  }
+  /** 받힌 차 — 급히 서서 비상등을 켜고, 다 서면 돌발상황이 된다 (updateWrecks) */
+  wreck(v) { if (v.obstacle || v.wreck) return; v.wreck = v.hazard = true; v.blink = 0; v.lcDur = 0; this.wrecks.push(v); }
+  updateWrecks() {
+    for (let i = this.wrecks.length - 1; i >= 0; i--) {
+      const v = this.wrecks[i];
+      if (v.v > 0.1 && v.alive && v.lane >= 0) continue;
+      this.wrecks.splice(i, 1); v.wreck = false;
+      if (!v.alive || v.lane < 0) continue;
+      v.obstacle = true; v.v = v.a = 0; const t = this.rng.range(70, 120);
+      this.incidents.push({ s: v.s, lane: v.lane, t, total: t, veh: v, cls: v.cls, kind: '추돌 사고' });
+    }
   }
 
   /** 제한속도를 바꾸면 이미 달리는 차도 따른다 — 만들 때 값만 쓰면 40 km 노선이 다 물갈이될 때까지 옛 속도였다 */
@@ -1350,9 +1372,9 @@ class Corridor {
       const qr = this.rampDemand(r);
       if (qr > 0) { r.wait -= dt; if (r.wait <= 0) { r.wait = Math.max(0, r.wait + this.rng.exp(3600 / qr)); r.hold++; } }
       const tail = r.queue[r.queue.length - 1];
-      if (r.hold > 0 && (!tail || tail.s - tail.len - (r.s - r.len) > 12)) {
-        r.hold--;
-        const v = this.newVehicle(this.pickClass());
+      if ((r.hold > 0 || r.guest) && (!tail || tail.s - tail.len - (r.s - r.len) > 12)) {
+        const v = r.guest || this.newVehicle(this.pickClass());      // guest: 나들목 · 휴게소에서 돌아오는 내 차
+        if (r.guest) { r.guest = null; v.lcDur = v.eps = 0; v.pendingLane = -1; v.exitS = Infinity; } else r.hold--;
         v.rs = 0; v.v = Math.min(52 * KMH, r.vmax ? r.vmax(r.len) : 99, tail ? tail.v + 4 : 99); v.t0 = this.time; v.onRamp = r;
         v.s = r.s - r.len; v.lane = this.nLane; v.laneT = this.nLane;
         v.rampT = r.len;
@@ -1425,6 +1447,7 @@ class Corridor {
         const t = Math.max(0, v.s - o.s);
         v.u = this.rampLat(t); v.dz = this.rampDz(t); v.rampT = t;
         v.pushHist();
+        if (t > (v.rampEnd || o.len) && v.isPlayer) { if (o.done) o.done(v); o.out.splice(i, 1); v.offRamp = v.stall = null; v.rampEnd = 0; v.v = v.a = 0; this.playerAt = o; continue; }
         if (t > (v.rampEnd || o.len)) { if (o.done) o.done(v); o.out.splice(i, 1); v.alive = false; v.offRamp = v.stall = null; v.rampEnd = 0; if (this.pool.length < 2500) this.pool.push(v); }
       }
     }
@@ -1449,8 +1472,8 @@ class Corridor {
         if (out) {
           if (!v.isPlayer) this.record(v);
           arr.splice(j, 1);
-          // 인터체인지로 빠지는 차는 램프 위에서 계속 달리게 넘긴다
-          if (!v.isPlayer && exitedHere) {
+          // 인터체인지로 빠지는 차는 램프 위에서 계속 달리게 넘긴다 (내 차도 같은 길로)
+          if (exitedHere) {
             v.lane = -1; v.dz = 0; v.rampT = 0; v.offRamp = exitedHere; v.rampEnd = 0; v.stall = null; if (exitedHere.assign) exitedHere.assign(v);
             exitedHere.out.push(v);
             exitedHere.out.sort((a, b) => a.s - b.s);
@@ -1561,14 +1584,14 @@ class Corridor {
     inc.total = inc.t;
     if (laneBlock) {
       const o = this.newVehicle(inc.cls);
-      o.obstacle = true; o.v = 0; o.a = 0; o.s = s; o.lane = lane;
+      o.obstacle = o.hazard = true; o.v = 0; o.a = 0; o.s = s; o.lane = lane;
       o.u = o.uT = this.laneU(lane); o.yawRel = this.rng.range(-0.35, 0.35);
       inc.veh = o;
       const arr = this.lanes[lane];
       arr.splice(this.seek(arr, s), 0, o);
     } else {
       const o = this.newVehicle(inc.cls);
-      o.obstacle = true; o.v = 0; o.a = 0; o.s = s; o.lane = -1;
+      o.obstacle = o.hazard = true; o.v = 0; o.a = 0; o.s = s; o.lane = -1;
       o.u = o.uT = this.laneU(this.nLane - 1) + RoadStd.laneW * 0.5 + RoadStd.shR * 0.55;
       inc.veh = o;      // 갓길 차량은 차로 배열에 넣지 않는다
     }
