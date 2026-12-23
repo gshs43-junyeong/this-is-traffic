@@ -403,7 +403,7 @@ const CApp = {
       const sig = this.map.sig, o = b.dataset.ptpl === 'grid' ? { NX: v('NX'), NY: v('NY'), B: v('B'), lanes: v('lanes'), seed: this.cfg.seed } : { seed: this.cfg.seed };
       CEdit.pushUndo(JSON.stringify(this.map)); CEdit.redo = []; CEdit.known = null;
       this.map = makeTemplate(b.dataset.ptpl, o); Object.assign(this.map.sig, sig);
-      if (b.dataset.ptpl === 'metro' && this.cfg.demand < 10000) { this.cfg.demand = 30000; this.fillPanel(); }   // 대도시는 수요도 크게
+      if (b.dataset.ptpl === 'metro' && this.cfg.demand < 10000) { this.cfg.demand = 20000; this.fillPanel(); }   // 대도시는 수요도 크게 — 3 만은 용량을 넘어 줄이 끝없이 자란다
       this.save(); if (Shell.phone()) this.panel(false);
       if (this.editing) this.mapChanged(true); else this.rebuild(true);
       this.toast(`${this.map.name} — 건물 ${this.map.blds.length}채`, 3);

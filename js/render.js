@@ -509,7 +509,7 @@ const Render = {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
-    const n = 0.25, F = this.gpuFog ? 14000 : 9000;
+    const n = this.zNear || 0.25, F = this.gpuFog ? 14000 : 9000;      // zNear — 도시가 높이 떠서 볼 때 밀어낸다 (CityScene.nearZ)
     if (this.preFlush && !this.gpuFog) this.preFlush(gl, n, F);      // 고정 메쉬(주차장 구조물 등)를 먼저 — 같은 깊이 버퍼를 쓴다
     const draw = (prog, b, withQ) => {
       if (!b.n) return;

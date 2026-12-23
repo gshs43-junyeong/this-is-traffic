@@ -84,7 +84,14 @@ const CScene = {
   boxOf(P) {
     const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
     for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { const v = P[i + k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; }
-    return P.length ? { x: (b[0] + b[3]) / 2, y: (b[1] + b[4]) / 2, z: (b[2] + b[5]) / 2, r: Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2 } : { x: 0, y: 0, z: 0, r: 0 };
+    return P.length ? { x: (b[0] + b[3]) / 2, y: (b[1] + b[4]) / 2, z: (b[2] + b[5]) / 2, r: Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2, hr: Math.hypot(b[3] - b[0], b[4] - b[1]) / 2, top: b[5] } : { x: 0, y: 0, z: 0, r: 0, hr: 0, top: 0 };
+  },
+  /** 가까운 절단면 — 카메라에서 가장 가까운 것까지의 거리에 맞춘다.
+      ★ 25 cm 로 못박으면 500 m 밖에서 깊이를 6.5 cm 씩만 갈라, 벽 앞 3 cm 의 창 띠 · 옥상 · 노면이 뒤 면과 섞여 얼룩진다 */
+  nearZ() {
+    const { cx, cy, cz } = Render; let d = cz - 6;
+    for (const [k, T] of this.tiles) if (k !== 'ground' && T.n) d = Math.min(d, Math.hypot(Math.max(0, Math.hypot(T.box.x - cx, T.box.y - cy) - T.box.hr), Math.max(0, cz - T.box.top - 5)));
+    return clamp(0.9 * d / Math.hypot(1, Render.W / 2 / Render.focal, Render.H / 2 / Render.focal), 0.25, 60);
   },
   /** 공(가운데 · 반지름)이 화면에 걸리나 */
   seen(q) {
@@ -768,7 +775,7 @@ const CScene = {
       Render.mark(x, y, z, clamp(300 / d, 1.5, 6) * k, clamp(180 / d, 1, 3.5) * k, '#fff2cc');
       Render.glow(x, y, z - 0.2, clamp(2600 / d, 6, 60) * k, '#ffe9b0', '#ffe9b044', 0.45);
     }
-    if (Render.gl) { Render.preFlush = (gl, n, F) => this.drawStatic(gl, n, F); Render.glFlush(); }
+    if (Render.gl) { Render.zNear = this.nearZ(); Render.preFlush = (gl, n, F) => this.drawStatic(gl, n, F); Render.glFlush(); }
   },
   /** 보행자 — 차와 같은 버퍼에 네모 몇 장으로 (그리기 호출은 늘지 않는다). 90 m 안은 머리 · 몸통 · 두 다리,
       그 밖 240 m 까지는 카메라를 보는 두 장, 더 멀면 그리지 않는다. 길 토막 단위로 먼저 거른다 */
