@@ -155,6 +155,7 @@ class PEdge {
     }
     this.from = null; this.to = null;
     this.cars = [];          // 이 간선 위를 달리는 차 (앞범퍼 기준)
+    this.hunt = 0; this.sortT = -1; this.two = this.rings = this.bb = undefined;      // 나중에 채우는 칸 — 모양을 한 가지로 (park.js PCar 와 같은 까닭)
     this.blk = [];           // 막힌 구간 [{s0, s1, own}] — 주차 · 출차 조작, 차단기
     this.stalls = [];
     this.vmax = 3.0;
@@ -590,7 +591,7 @@ function placeStalls(G) {
     if (!out && !inn) return false;
     const ax = Math.round(Math.cos(h)), ay = Math.round(Math.sin(h));
     const side = ax * ny - ay * nx > 0 ? 1 : -1;     // +1: 진행방향 왼쪽
-    const st = { id: sid++, level, cx, cy, z: G.levels[level].z, nx, ny, ox, oy, ax, ay, side, ed, s, lo, hi, out, in: inn, w, state: 'free', car: null, hdg: Math.atan2(ny, nx), type: w > sw ? 'dis' : 'gen', nb: [null, null] };
+    const st = { id: sid++, level, cx, cy, z: G.levels[level].z, nx, ny, ox, oy, ax, ay, side, ed, s, lo, hi, out, in: inn, w, state: 'free', car: null, hdg: Math.atan2(ny, nx), type: w > sw ? 'dis' : 'gen', nb: [null, null], next: null, kc: undefined };
     ed.stalls.push(st); G.stalls.push(st);
     return st;
   };

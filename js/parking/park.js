@@ -56,6 +56,12 @@ class PCar {
     // 전용 구획 자격 — 장애인 표지 4 %, 전기차 15 % (경차 제외), 경형 구획은 경차만
     this.dis = rng.chance(0.04); this.ev = c.key !== 'mini' && rng.chance(0.15);
     this.rude = rng.chance(0.04);          // 전용 구획을 무시하는 운전자
+    /* 나중에 쓰는 칸도 미리 만들어 둔다 — 차마다 다른 순서로 붙으면 엔진이 차를 저마다 다른 모양으로 보아 걸음 계산이 느려진다.
+       ★ inside 는 false 가 아니라 undefined (아직 길 위 · 나간 뒤 false 와 다르다) */
+    this.qW = this.cruise = this.tbT = this.tblink = this.outW = this.planW = this.planT = this.tryT = this.leadGap = 0;
+    this.nose = this.inside = this.tArr = this.sw = this.zby = this.why = this.zring = this.zok = this.zw = this.holdAt = this.revPick = undefined;
+    this.driverAway = this.balkChk = this.balk = this.noBalk = this.giveUp = this.guided = this.waitFor = this.done = this.broken = undefined;
+    this.brokenUntil = this.claim = this.claimZ = this.zones = this.waitX = this.tUnpark = this.nearT = this.missed = undefined;
   }
 }
 
@@ -471,7 +477,7 @@ class ParkSim {
   /** 경로를 따라 s 만큼 나아간 자세 (앞축 · 뒤축을 길 위에 놓는다) */
   poseAt(v, s, o) {
     const f = this.ptAt(v, s - v.ohF, this._pf || (this._pf = {})), r = this.ptAt(v, s - v.ohF - v.wb, this._pr || (this._pr = {}));
-    const dx = f.x - r.x, dy = f.y - r.y, l = Math.hypot(dx, dy) || 1;
+    const dx = f.x - r.x, dy = f.y - r.y, l = Math.sqrt(dx * dx + dy * dy) || 1;      // 가장 자주 도는 식이라 느린 Math.hypot 을 쓰지 않는다
     o.x = (f.x + r.x) / 2; o.y = (f.y + r.y) / 2; o.z = (f.z + r.z) / 2; o.c = dx / l; o.s = dy / l; o.dz = f.z - r.z; o.l = l; o.fh = f.h;
     return o;
   }
@@ -534,7 +540,8 @@ class ParkSim {
     };
     this.nearBodies(v, look + 14, (c) => {
       if (c.mode === 'drive' || c.mode === 'man') {
-        const behind = c.mode === 'drive' && c.edge === v.edge && c.s < v.s;
+        // 뒤에 통째로 있는 차는 건너뛴다 — 10 m 안에서 되돌아 도는 길은 없다
+        const behind = (c.mode === 'drive' && c.edge === v.edge && c.s < v.s) || (c.x - v.x) * v.c + (c.y - v.y) * v.sn < -(hl + c.len / 2 + 1);
         if (!behind && !(c.mode === 'drive' && this.onRoute(v, c)) && (c.x - v.x) ** 2 + (c.y - v.y) ** 2 < (look + 6) ** 2) {
           const chl = c.len / 2, chw = c.wid / 2, R2 = (hl + chl + 0.3) ** 2;
           const g = scan((q) => ((q.x - c.x) ** 2 + (q.y - c.y) ** 2 > R2 ? 0 : boxPen(q.x, q.y, q.c, q.s, hl, hw, c.x, c.y, c.c, c.sn, chl, chw)));
