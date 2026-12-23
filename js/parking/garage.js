@@ -34,7 +34,14 @@ const PK = {
   r: 4.0,          // 통로 모서리 회전반경 (차로 중심선)
   ys: -16,         // 앞 도로 서행 차로 중심 (건물선 y = 0)
   colW: 0.6,       // 기둥 폭 — 3 면마다 하나
+  disW: 3.3,       // 장애인전용 구획 폭 (장애인등편의법 시행규칙 별표 1)
+  modW: 16,        // 통로 하나와 양쪽 주차열 (5 + 6 + 5)
 };
+
+/** 가로는 통로 간격 16 m 에 맞춰 짓는다 — 어중간한 폭은 동쪽에 쓰지 못하는 빈 바닥만 남긴다(64 m 에서 7 m 폭이 비었다) */
+const gridN = (W) => clamp(Math.round((W - PK.RW - 0.3) / PK.modW), 2, 10);
+const gridW = (W) => PK.RW + 0.3 + PK.modW * gridN(W);
+const MIN_D = 36;    // 이보다 짧으면 한 층 오르는 경사로가 17 % 를 넘는다
 
 /** 꼬불이(나선형 경사로 탑) 치수 — 주차장법 시행규칙 제6조: 곡선 경사로 차로 너비 3.6 m 이상 · 내변반경 6 m 이상
     (50 대 이하 5 m) · 곡선부 종단경사 14 % 이하, 50 대 이상이면 진입 · 진출 차로를 나눈다 → 상행 탑 · 하행 탑을 따로 둔다.
@@ -187,6 +194,15 @@ class PEdge {
  * @param cfg {W, D, U(지상 층수), B(지하 층수), seed}
  */
 function buildGarage(cfg) {
+  /* 남 · 북 가장자리 주차열을 둘지는 면이 많은 쪽으로 정한다.
+     ★ 세로가 45 m 를 넘으면 무조건 두던 때는 세로를 44 → 46 m 로 키우자 290 → 254 면으로 줄었다 */
+  const D = Math.max(MIN_D, cfg.ramp === 'helix' ? HX.minD : 0, +cfg.D || 0);
+  const A = layoutGarage(cfg, D, 0);
+  if (D - 2 * PK.stallL < MIN_D) return A;            // 가장자리 열을 두면 경사로가 짧아져 17 % 를 넘는다
+  const E = layoutGarage(cfg, D, PK.stallL);
+  return E.stalls.length >= A.stalls.length ? E : A;
+}
+function layoutGarage(cfg, D, e) {
   const G = { cfg, nodes: [], edges: [], stalls: [], levels: [], columns: [], arrows: [] };
   const H = PK.H, r = PK.r;
   const U = cfg.U | 0, B = cfg.B | 0;
@@ -195,10 +211,9 @@ function buildGarage(cfg) {
      꼬불이면 경사로 칸은 층의 순환로를 닫는 남쪽 방향 평탄 통로 하나만 남는다 */
   const helix = cfg.ramp === 'helix' && NL > 1;
   const RW = PK.RW, xa = PK.xa, xb = PK.xb;
-  const W = Math.max(36, cfg.W), D = Math.max(helix ? HX.minD : 34, cfg.D);
+  const W = gridW(cfg.W);
   G.W = W; G.D = D; G.U = U; G.B = B; G.NL = NL; G.H = H;
   G.RW = RW; G.xa = xa; G.xb = xb; G.rampType = helix ? 'helix' : 'straight';
-  const e = D >= 45 ? PK.stallL : 0;                 // 남 · 북 가장자리 주차열
   const yb = e + 3, yt = D - e - 3;
   const y_rt = yt - r, y_rb = yb + r, Lr = y_rt - y_rb;
   const tau = Math.min(0.18, 3 / Lr);
@@ -218,13 +233,10 @@ function buildGarage(cfg) {
     G.levels.push({ i, z: rel * H, name, park: !(rel === 0 && U === 0), under: rel < 0, roof: i === NL - 1 && rel >= 0 });
   }
   // 통로 배치 (y 방향 통로)
-  const A = W - RW;
-  const n = Math.max(2, Math.floor((A - 11) / 16) + 1);
-  const xi = []; for (let j = 0; j < n; j++) xi.push(RW + 8 + 16 * j);
+  const n = gridN(cfg.W);
+  const xi = []; for (let j = 0; j < n; j++) xi.push(RW + 8 + PK.modW * j);
   const xf = xi[n - 1];
-  const rem = A - (16 * (n - 1) + 11);
-  const eastRow = rem >= 5.2;
-  G.xi = xi; G.xf = xf; G.eastRow = eastRow;
+  G.xi = xi; G.xf = xf;
   // 진입로 · 진출로 (G 층 남쪽)
   const xe = xf, xx = xf - 4;
   G.xe = xe; G.xx = xx;
@@ -393,9 +405,10 @@ function buildGarage(cfg) {
     return { e, end: n1 };
   });
 
-  placeStalls(G);
   // 계단 · 승강기 동 — 북쪽 벽 바깥, 동쪽 끝 통로 위 (모서리 근처는 주차면이 없어 걸어갈 틈이 있다)
   G.core = { x: xf, x0: xf - 3.2, x1: xf + 3.2, y0: D, y1: D + 5.6, doorY: D - 0.5 };
+  placeStalls(G);
+  buildConflicts(G);
   for (const ed of G.edges) ed.stalls.sort((a, b) => a.s - b.s);
   G.parkEdges = G.edges.filter((ed) => ed.stalls.length);
   // 통로 진행방향 화살표
@@ -498,101 +511,194 @@ function roadLanes(G, cfg, ys, xL, xR, curbEnd, mk) {
   G.sinks = new Set(sinks);
 }
 
-/** 주차면 · 기둥 */
+/* ---------- 주차면 · 기둥 ---------- */
+/** 간선 ed 의 s 지점에서 앞뒤로 차로가 곧게 뻗은 거리 (이어지는 간선까지) — 조작을 시작 · 끝내는 자세가 놓일 자리 */
+function straightRun(ed, s) {
+  const h0 = ed.at(s).h, ok = (h) => Math.abs(wrapPi(h - h0)) < 0.02;
+  const scan = (e, from, dir) => {
+    let d = 0, x = from;
+    for (let g = 0; g < 8 && d < 14; g++) {
+      for (; dir > 0 ? x <= e.len : x >= 0; x += dir * 0.25) { if (!ok(e.at(x).h)) return Math.max(0, d - 0.25); d += 0.25; }
+      const nx = (dir > 0 ? e.to.outs : e.from.ins).find((q) => q.level === ed.level && (q.kind === 'loop' || q.kind === 'aisle') && ok(q.at(dir > 0 ? 0.5 : q.len - 0.5).h));
+      if (!nx) return d;
+      e = nx; x = dir > 0 ? 0 : e.len;
+    }
+    return d;
+  };
+  return { lo: -scan(ed, s, -1), hi: scan(ed, s, 1) };
+}
+/** 면 앞 X m (진행방향 +) 지점의 간선과 그 위 거리, 그리고 거기까지 곧게 이어진 간선 줄 [뒤 ~ 앞] */
+function laneAt(st, X) {
+  const same = (q, at) => q.level === st.level && (q.kind === 'loop' || q.kind === 'aisle') && Math.abs(wrapPi(q.at(at).h - st.ed.at(st.s).h)) < 0.03;
+  const L = [st.ed];
+  let e = st.ed, s = st.s + X;
+  while (s > e.len) { const n = e.to.outs.find((q) => same(q, 0.3)); if (!n) break; s -= e.len; e = n; L.push(e); }
+  while (s < 0) { const n = e.from.ins.find((q) => same(q, q.len - 0.3)); if (!n) break; e = n; s += e.len; L.unshift(e); }
+  return { ed: e, s, list: L };
+}
+
+/**
+ * 층마다 주차열을 채운다. 열 하나 = 통로 한쪽을 따라 늘어선 면 — 3 면마다 기둥, 코어에 가까운 끝에 장애인전용(폭 3.3 m).
+ * 면마다 앞뒤로 곧은 거리(lo · hi)를 재 두어, 통로 끝 면은 들어갈 수 있는 방향(전면 · 후면)으로만 쓴다.
+ */
 function placeStalls(G) {
-  const { W, D, NL, xi, xf, e, yb, yt } = G;
+  const { D, NL, xi, xf, e, yb, yt } = G;
   const r = PK.r, sw = PK.stallW;
   let sid = 0;
-  /** [a, b] 구간에 3 면마다 기둥을 끼워 넣은 면 중심 목록과 기둥 위치 */
-  const run = (a, b) => {
-    const cs = [], cols = [a];
+  /** [a, b] 를 채운 면 [중심, 폭] 과 기둥. dis: 장애인전용 수 (end 쪽 끝부터) */
+  const run = (a, b, dis, end) => {
+    const cs = [], cols = [];
     let x = a, k = 0;
-    while (x + sw <= b + 1e-6) {
-      cs.push(x + sw / 2); x += sw; k++;
-      if (k % 3 === 0 && x + PK.colW + sw <= b) { cols.push(x + PK.colW / 2); x += PK.colW; }
+    const L = b - a;
+    while (true) {
+      const w = k < dis ? PK.disW : sw;
+      if (x + w > a + L + 1e-6) break;
+      cs.push([x + w / 2, w]); x += w; k++;
+      const w2 = k < dis ? PK.disW : sw;
+      if (k % 3 === 0 && x + PK.colW + w2 <= b + 1e-6) { cols.push(x + PK.colW / 2); x += PK.colW; }
     }
-    cols.push(Math.min(b, x));
-    return { cs, cols };
+    // 남는 길이는 양 끝에 나눈다
+    const sh = (b - x) / 2, f = (q) => (end < 0 ? q + sh : a + b - q - sh);
+    return { cs: cs.map(([c, w]) => [f(c), w]), cols: cols.map(f) };
   };
-  const mk = (level, cx, cy, nx, ny) => {
-    const z = G.levels[level].z;
+  const mk = (level, cx, cy, nx, ny, w) => {
     const ox = cx - nx * (PK.stallL / 2 + PK.aisle / 2), oy = cy - ny * (PK.stallL / 2 + PK.aisle / 2);
-    // 접하는 통로 간선 찾기
-    let best = null, bd = 0.45;
-    for (const ed of G.edges) {
-      if (ed.level !== level || (ed.kind !== 'loop' && ed.kind !== 'aisle') || ed.flatReturn) continue;
+    let best = null, bd = 0.45;                       // 접하는 통로 간선
+    for (const ed of G.lvEdges[level]) {
       const pr = ed.project(ox, oy);
       if (pr.d < bd) { bd = pr.d; best = { ed, s: pr.s }; }
     }
-    if (!best) return;
+    if (!best) return false;
     // 진입 완충 — 입구가 순환로에 닿는 곳에서 throat m 안에는 면을 두지 않는다 (들어오자마자 주차하는 차가 입구를 막지 않게)
     const th = +G.cfg.throat || 0, en = G.entryEnd;
-    if (th > 0 && en && en.level === level && Math.hypot(cx - en.x, cy - en.y) < th) return;
-    const ed = best.ed;
-    // 원호 위의 면은 버린다 (돌면서 들어갈 수 없다)
-    const k0 = clamp(Math.round((best.s - 4) / ed.step), 0, ed.n - 1), k1 = clamp(Math.round((best.s + 4) / ed.step), 0, ed.n - 1);
-    if (Math.abs(wrapPi(ed.h[k1] - ed.h[k0])) > 0.05) return;
-    if (best.s < 3.5 || best.s > ed.len - 3.5) {
-      // 간선 끝에 걸치면 조작 구간이 노드를 넘는다 — 노드에서 3.5 m 안은 두지 않는다
-      return;
-    }
-    const h = ed.at(best.s).h;
-    const ax = Math.cos(h), ay = Math.sin(h);
-    const side = ax * ny - ay * nx > 0 ? 1 : -1;   // +1: 진행방향 왼쪽
-    const st = { id: sid++, level, cx, cy, z, nx, ny, ox, oy, ax, ay, side, ed, s: best.s, state: 'free', car: null, hdg: Math.atan2(ny, nx) };
+    if (th > 0 && en && en.level === level && Math.hypot(cx - en.x, cy - en.y) < th) return false;
+    const ed = best.ed, h = ed.at(best.s).h;
+    if (Math.abs(Math.cos(h) * nx + Math.sin(h) * ny) > 0.02) return false;       // 모서리 원호 — 돌면서 넣을 수 없다
+    const s = clamp(best.s + (ox - ed.at(best.s).x) * Math.cos(h) + (oy - ed.at(best.s).y) * Math.sin(h), 0, ed.len);
+    const { lo, hi } = straightRun(ed, s);
+    // 후면주차(지나쳐 선 뒤 후진)는 앞으로 6.6 m, 전면주차는 뒤로 3.8 m 가 곧아야 한다
+    const out = hi >= 6.6 && lo <= -0.1, inn = hi >= 0.7 && lo <= -3.8;
+    if (!out && !inn) return false;
+    const ax = Math.round(Math.cos(h)), ay = Math.round(Math.sin(h));
+    const side = ax * ny - ay * nx > 0 ? 1 : -1;     // +1: 진행방향 왼쪽
+    const st = { id: sid++, level, cx, cy, z: G.levels[level].z, nx, ny, ox, oy, ax, ay, side, ed, s, lo, hi, out, in: inn, w, state: 'free', car: null, hdg: Math.atan2(ny, nx), type: w > sw ? 'dis' : 'gen', nb: [null, null] };
     ed.stalls.push(st); G.stalls.push(st);
+    return st;
   };
-  const y0s = yb + 3 + 1.0, y1s = yt - 3 - 1.0;
+  G.lvEdges = G.levels.map((L) => G.edges.filter((ed) => ed.level === L.i && (ed.kind === 'loop' || ed.kind === 'aisle') && !ed.flatReturn && !ed.westLane));
+  const m = 0.35;                                     // 가로지르는 통로와 첫 면 사이
   for (let i = 0; i < NL; i++) {
-    const L = G.levels[i];
-    if (!L.park) continue;
-    const isG = i === G.gIdx;
-    const z = L.z;
-    // y 방향 통로 양옆
-    const ry = run(y0s, y1s);
-    for (let j = 0; j < xi.length; j++) {
-      const x = xi[j];
-      for (const cy of ry.cs) {
-        mk(i, x - 5.5, cy, -1, 0);                                  // 서쪽 열 (통로에서 서쪽으로 들어간다)
-        if (j < xi.length - 1 || G.eastRow) mk(i, x + 5.5, cy, 1, 0);
+    if (!G.levels[i].park) continue;
+    const isG = i === G.gIdx, loop = G.loops[i];
+    /** 열 하나 — 진행 순서대로 놓고 이웃을 잇는다 (이웃이 비었는지에 따라 조작이 달라진다) */
+    const row = (R, f) => {
+      let prev = null;
+      const L = R.cs.slice().sort((p, q) => p[0] - q[0]);
+      for (const [c, w] of L) {
+        const s = f(c, w) || null;
+        if (s && prev) {                              // nb[0] 상류 쪽 이웃 · nb[1] 하류 쪽 이웃
+          const fw = prev.ax * (s.ox - prev.ox) + prev.ay * (s.oy - prev.oy) > 0;
+          prev.nb[fw ? 1 : 0] = s; s.nb[fw ? 0 : 1] = prev;
+        }
+        prev = s;
       }
-      // 기둥 — 등을 맞댄 두 열 사이 · 서쪽 벽
-      const bx = x - 8;
-      for (const cy of ry.cols) G.columns.push({ x: bx, y: cy, level: i });
+    };
+    // 층의 장애인전용 수 — 전체의 3 % (장애인등편의법 시행령 별표 2). 코어(북동쪽)에 가장 가까운 열 끝에 둔다
+    const vert = Math.floor((yt - yb - 6 - 2 * m) / 2.7) * 2 * xi.length, hor = e > 0 ? Math.max(0, xf - r - loop.xend) / 2.7 * 2 : 0;
+    let nDis = Math.max(1, Math.round((vert + hor) * 0.03));
+    // 넓은 구획 하나 때문에 열에서 한 면이 밀려나면 하나 줄인다 (2 % 아래로는 줄이지 않는다) — 세로를 키웠는데 면이 주는 일이 없게
+    if (nDis - 1 >= Math.max(1, (vert + hor) * 0.02)) {
+      const [a, b] = e > 0 ? [G.RW + 0.3, xf - r + 1.0] : [yb + 3 + m, yt - 3 - m];
+      if (run(a, b, nDis - 1, 1).cs.length > run(a, b, nDis, 1).cs.length) nDis--;
     }
-    for (const cy of ry.cols) G.columns.push({ x: G.eastRow ? xf + 8 : Math.min(W - 0.3, xf + 3.3), y: cy, level: i });
+    // 남북 통로 양옆
+    const ry = run(yb + 3 + m, yt - 3 - m, 0, -1), rE = e > 0 ? ry : run(yb + 3 + m, yt - 3 - m, nDis, 1);
+    xi.forEach((x, j) => {
+      row(ry, (c, w) => mk(i, x - 5.5, c, -1, 0, w));
+      row(j === xi.length - 1 ? rE : ry, (c, w) => mk(i, x + 5.5, c, 1, 0, w));
+      for (const c of ry.cols) G.columns.push({ x: x - 8, y: c, level: i });      // 기둥 — 등을 맞댄 두 열 사이 · 서쪽 벽
+    });
+    for (const c of rE.cols) G.columns.push({ x: xf + 8, y: c, level: i });
     // 남 · 북 가장자리 열
     if (e > 0) {
-      const loop = G.loops[i];
-      const rx = run(G.RW + 0.3, xf + 3);
-      for (const cx of rx.cs) {
-        if (cx > xf - r - 1.3) continue;
-        if (cx >= loop.xs + 1.6) {
-          let ok = true;
-          if (isG && cx > G.xx - r - 1.4) ok = false;
-          if (ok) mk(i, cx, e / 2, 0, -1);
-        }
-        if (cx >= loop.xend + 1.6) mk(i, cx, D - e / 2, 0, 1);
-      }
-      for (const cx of rx.cols) {
-        if (!(isG && (Math.abs(cx - G.xe) < 3 || Math.abs(cx - G.xx) < 3))) G.columns.push({ x: cx, y: 0.3, level: i });
-        G.columns.push({ x: cx, y: D - 0.3, level: i });
-      }
+      const x1 = isG ? G.xx - r - 1.4 : xf - 1.5, n = run(G.RW + 0.3, xf - r + 1.0, nDis, 1), so = run(G.RW + 0.3, x1, 0, -1);
+      row(n, (c, w) => mk(i, c, D - e / 2, 0, 1, w));
+      row(so, (c, w) => mk(i, c, e / 2, 0, -1, w));
+      for (const c of n.cols) G.columns.push({ x: c, y: D - 0.3, level: i });
+      for (const c of so.cols) G.columns.push({ x: c, y: 0.3, level: i });
     }
   }
-  /* 전용 구획 — 층마다 (주차장법 · 친환경자동차법 비율에 맞춘다)
-     장애인전용 3 % (계단 · 승강기 동에 가장 가깝게), 전기차 충전 5 % (그다음 가까운 곳),
-     경형 10 % (나머지 가운데 고르게 흩어). 크기는 일반형과 같게 두고 표시와 이용 규칙만 다르다 */
+  /* 나머지 전용 구획 — 전기차 충전 5 % (코어에 가까운 순, 친환경자동차법), 경형 10 % (고르게 흩어).
+     경형 구획은 크기를 일반형과 같게 두고 표시와 이용 규칙만 다르다 */
   for (let i = 0; i < NL; i++) {
-    const ss = G.stalls.filter((s) => s.level === i);
+    const all = G.stalls.filter((s) => s.level === i), ss = all.filter((s) => s.type === 'gen');
     if (!ss.length) continue;
     const d = (s) => Math.hypot(s.cx - xf, s.cy - D);
     ss.sort((a, b) => d(a) - d(b));
-    const nDis = Math.max(1, Math.round(ss.length * 0.03)), nEv = Math.max(1, Math.round(ss.length * 0.05));
-    ss.forEach((s, k) => { s.type = k < nDis ? 'dis' : k < nDis + nEv ? 'ev' : 'gen'; });
-    const rest = ss.filter((s) => s.type === 'gen');
-    const nMini = Math.round(ss.length * 0.10), step = rest.length / Math.max(1, nMini);
-    for (let k = 0; k < nMini; k++) rest[Math.floor(k * step + step * 0.5) % rest.length].type = 'mini';
+    const nEv = Math.max(1, Math.round(all.length * 0.05)), nMini = Math.round(all.length * 0.10);
+    for (let k = 0; k < nEv && k < ss.length; k++) ss[k].type = 'ev';
+    const rest = ss.slice(nEv), step = rest.length / Math.max(1, nMini);
+    for (let k = 0; k < nMini && rest.length; k++) rest[Math.floor(k * step + step * 0.5) % rest.length].type = 'mini';
+  }
+}
+
+/* ---------- 합류점의 충돌 구역 ---------- */
+/**
+ * 합류점마다, 들어오는 간선별로 '여기 서면 다른 길의 차와 닿지 않는' 거리 stop(노드까지 남은 앞범퍼 거리)을 잰다.
+ * ★ 정지선을 노드 바로 앞에 두면 안 된다 — 두 길은 노드보다 4~7 m 앞에서 이미 차폭만큼 겹쳐, 기다리는 차를 본선 차가
+ *   뚫고 지나갔다(움직이는 차의 33~89 % 가 한 번은 겹쳤다).
+ * 가장 큰 차의 차체를 두 길에 0.5 m 마다 세워 보고 정한다. 길이 짧아 앞 노드까지 거슬러 올라가면 그 길도 따라간다.
+ */
+function buildConflicts(G) {
+  const L = 5.15, W = 1.99, wb = 3.09, oh = 1.03, MAXD = 14, pad = 0.22;
+  /** 노드에서 거슬러 오르는 길들 (간선 목록, 노드에 가까운 것부터) */
+  const chains = (ed, need) => {
+    const out = [];
+    const go = (list, len) => {
+      const e = list[list.length - 1];
+      if (len >= need || !e.from.ins.length) { out.push(list); return; }
+      for (const p of e.from.ins) if (!list.includes(p)) go(list.concat(p), len + p.len); 
+    };
+    go([ed], ed.len);
+    return out;
+  };
+  const pt = (list, outE, d) => {                    // 노드까지 d m 남은 점 (음수면 지난 점)
+    if (d < 0) { let o = outE, q = -d, g = 0; while (q > o.len && o.to.outs.length && g++ < 4) { q -= o.len; o = o.to.outs[0]; } return o.at(q); }
+    let k = 0; while (d > list[k].len && k < list.length - 1) { d -= list[k].len; k++; }
+    return list[k].at(list[k].len - d);
+  };
+  const pose = (list, outE, d) => {
+    const f = pt(list, outE, d + oh), r = pt(list, outE, d + oh + wb), l = Math.hypot(f.x - r.x, f.y - r.y) || 1;
+    return [(f.x + r.x) / 2, (f.y + r.y) / 2, (f.x - r.x) / l, (f.y - r.y) / l];
+  };
+  for (const nd of G.nodes) {
+    nd.lock = { e: null, own: new Set(), wait: new Map() };
+    if (nd.ins.length < 2) continue;
+    nd.stop = new Map();
+    const outE = nd.outs[0];
+    if (!outE) continue;
+    const C = nd.ins.map((e) => chains(e, MAXD + 6));
+    nd.ins.forEach((e, a) => {
+      let D = 0;
+      for (const ce of C[a]) {
+        const P = []; for (let d = 0; d <= MAXD; d += 0.5) P.push(pose(ce, outE, d));
+        nd.ins.forEach((f, b) => {
+          if (a === b) return;
+          for (const cf of C[b]) {
+            const cut = cf.findIndex((x) => ce.includes(x));       // 갈라졌다 다시 만나는 길 — 갈라지기 전은 같은 줄이다
+            const lim = cut < 0 ? MAXD : cf.slice(0, cut).reduce((q, x) => q + x.len, 0);
+            for (let d = -L; d <= Math.min(MAXD, lim); d += 0.5) {
+              const q = pose(cf, outE, d);
+              for (let k = P.length - 1; k * 0.5 > D; k--) if (boxPen(P[k][0], P[k][1], P[k][2], P[k][3], L / 2 + pad, W / 2 + pad, q[0], q[1], q[2], q[3], L / 2, W / 2) > 0) { D = k * 0.5; break; }
+            }
+          }
+        });
+      }
+      nd.stop.set(e, D + 0.5);
+    });
+    // 충돌 구역 안에 놓일 수 있는 차체들 — 면의 조작이 이 구역을 쓰는지 볼 때 견준다
+    nd.zp = [];
+    nd.ins.forEach((e, a) => { for (const c of C[a]) for (let d = -L; d < nd.stop.get(e); d += 1) nd.zp.push(pose(c, outE, d)); });
   }
 }
 
