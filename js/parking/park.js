@@ -1027,7 +1027,8 @@ class ParkSim {
     if (M.wait > 0) { M.wait -= dt; v.v = 0; M.sp = 0; v.brake = true; return; }
     const rem = stop - M.u, vm = dir > 0 ? V_MAN_F : V_MAN_R;
     let tgt = last && !inward ? vm : Math.min(vm, Math.sqrt(0.004 + 2 * 0.6 * Math.max(0, rem)));
-    if (this.pedAhead(v, dir)) tgt = 0;
+    // 사람이 비키지 못하면 5 초 뒤 좁게 보고 천천히 간다
+    if (this.pedAhead(v, dir, (M.pw || 0) > 5 ? 0.05 : 0.45)) { tgt = 0; M.pw = (M.pw || 0) + dt; } else M.pw = Math.max(0, (M.pw || 0) - dt * 0.5);
     M.sp = M.sp < tgt ? Math.min(tgt, M.sp + 0.8 * dt) : Math.max(tgt, M.sp - 2 * dt);
     M.u = Math.min(stop, M.u + M.sp * dt);
     v.v = M.sp; v.brake = M.sp < 0.12 || tgt < M.sp;
@@ -1045,11 +1046,11 @@ class ParkSim {
     }
   }
   /** 조작하는 차 바로 앞(후진이면 뒤)에 사람이 있나 — 있으면 멈춘다 */
-  pedAhead(v, dir) {
+  pedAhead(v, dir, tol) {
     for (const p of this.peds) {
       if (p.delay > 0 || Math.abs(p.z - v.z) > 1.3) continue;
       const dx = p.x - v.x, dy = p.y - v.y, al = (dx * v.c + dy * v.sn) * dir, lt = -dx * v.sn + dy * v.c;
-      if (al > v.len / 2 - 0.3 && al < v.len / 2 + 1.3 && Math.abs(lt) < v.wid / 2 + 0.45) return true;
+      if (al > v.len / 2 - 0.3 && al < v.len / 2 + (tol < 0.1 ? 0.5 : 1.3) && Math.abs(lt) < v.wid / 2 + tol) return true;
     }
     return false;
   }
@@ -1255,7 +1256,16 @@ class ParkSim {
         if (near && !(p.wait > 6 && front > c.v * c.v / 3 + 0.8)) { hold = true; break; }
       }
       p.wait = hold ? p.wait + dt : 0;
-      if (!hold) {
+      if (p.dodge > 0) {
+        p.dodge -= dt;
+        let b = null, bd = 25; for (const v of N) { const q = (v.x - p.x) ** 2 + (v.y - p.y) ** 2; if (v.mode !== 'parked' && q < bd) { bd = q; b = v; } }
+        if (!b) p.dodge = 0;
+        else {
+          const lt = -(p.x - b.x) * b.sn + (p.y - b.y) * b.c, g = lt >= 0 ? 1 : -1, L = p.sp * dt;
+          if (Math.abs(lt) < b.wid / 2 + 0.9) { p.x -= b.sn * g * L; p.y += b.c * g * L; p.ph += dt * p.sp * 3.2; }
+        }
+        p.stuck = 0;
+      } else if (!hold) {
         let tx = p.pts[Math.min(p.k + 1, last)][0], ty = p.pts[Math.min(p.k + 1, last)][1], d = Math.hypot(tx - p.x, ty - p.y);
         const step = p.sp * dt;
         /* 갈 자리에 차가 서 있으면 옆으로 비켜 돌아간다. ★ 정해진 선 위로만 걷게 하면 제 차 모서리와 지나는 차를 뚫는다 */
@@ -1278,11 +1288,8 @@ class ParkSim {
           }
           if (!go) p.sd = -(p.sd || 1);
         } else go = true;
-        // 앞이 막혔으면 서 있는 차의 옆으로 비켜선다 — 차도 사람 때문에 서 있으면 서로 기다린다
-        if (!go || p.stuck > 1.5) {
-          let b = null, bd = 16; for (const v of N) { const q = (v.x - p.x) ** 2 + (v.y - p.y) ** 2; if (v.mode !== 'parked' && q < bd) { bd = q; b = v; } }
-          if (b) { const lt = -(p.x - b.x) * b.sn + (p.y - b.y) * b.c, g = lt >= 0 ? 1 : -1; if (Math.abs(lt) < b.wid / 2 + 0.75) { p.x -= b.sn * g * step; p.y += b.c * g * step; } }
-        }
+        // 앞이 막혔으면 서 있는 차의 옆으로 비켜서서 3 초 기다린다 — 비켰다가 곧바로 돌아가면 그 사람 때문에 선 차와 서로 기다린다
+        if (!go || p.stuck > 1.5) { if (!(p.dodge > 0)) p.dodge = 3; }
         if (go) { p.ph += dt * p.sp * 3.2; p.stuck = Math.max(0, (p.stuck || 0) - dt * 0.5); } else p.stuck = (p.stuck || 0) + dt;
         // 다음 점으로 — 닿았거나, 비켜 도느라 지나쳤거나, 그 점이 차 밑이면
         while (p.k < last) {
