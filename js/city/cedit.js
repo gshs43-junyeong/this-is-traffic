@@ -36,10 +36,10 @@ const CEdit = {
     $('#eExport').onclick = () => this.exportMap();
     $('#eImport').onclick = () => $('#eFile').click();
     $('#eFile').onchange = (e) => this.importMap(e.target.files[0]);
-    $('#eDone').onclick = () => this.app.setEdit(false);
+    $('#eDone').onclick = () => this.app.busy(this.app.map.roads.length > 400 ? '도로망을 새로 짓는 중' : '', () => this.app.setEdit(false));
     $('#eStop').onclick = () => { this.chain = null; this.tip(); };
     $('#eMore').onclick = () => { $('#eMore').classList.toggle('on', $('#editBar').classList.toggle('more')); };
-    for (const b of $$('[data-tpl]')) b.onclick = () => this.edit(() => { this.app.map = makeTemplate(b.dataset.tpl, { seed: this.app.cfg.seed | 0, NX: 4, NY: 4, B: 150, lanes: 2 }); this.sel = null; }, true);
+    for (const b of $$('[data-tpl]')) b.onclick = () => this.app.busy(b.dataset.tpl === 'metro' ? '대도시를 짓는 중 — 몇 초 걸립니다' : '', () => this.edit(() => { this.app.map = makeTemplate(b.dataset.tpl, { seed: this.app.cfg.seed | 0, NX: 4, NY: 4, B: 150, lanes: 2 }); this.sel = null; }, true));
     this.syncBar();
   },
   setTool(t) {
@@ -439,7 +439,7 @@ const CEdit = {
       h += this.sel1('용도', 'pKind', Object.entries(BLD_KIND), b.kind);
       h += `<div class="pr two"><span><i>높이 (m)</i><input type="number" id="pH" min="4" max="200" step="1" value="${Math.round(b.h)}"></span><span><i>주차 (대)</i><input type="number" id="pCap" min="0" max="2000" step="5" value="${b.cap || ''}" placeholder="${B ? B.cap : bldCap(b)}"></span></div>`;
       h += `<div class="pr tri"><span><i>가로 (m)</i><input type="number" id="pBw" min="6" max="200" value="${Math.round(b.w)}"></span><span><i>세로 (m)</i><input type="number" id="pBd" min="6" max="200" value="${Math.round(b.d)}"></span><span><i>돌림 (°)</i><input type="number" id="pRot" step="5" value="${Math.round((b.rot || 0) * 180 / Math.PI)}"></span></div>`;
-      h += `<div class="pnote">${B && B.din ? `출입구 — 도로 #${B.acc.road} ${B.acc.side > 0 ? '오른쪽' : '왼쪽'} 길가 차로에서 드나든다.` : '<b style="color:var(--stop)">붙을 길이 없다</b> — 지상 일반도로 가까이(길가에서 ${BLD_REACH} m 안) 옮기세요. 도시 밖 출입로 · 고속도로에는 붙지 않는다.'}</div>`;
+      h += `<div class="pnote">${B && B.lane ? `출입구 — 도로 #${B.acc.road} ${B.acc.side > 0 ? '오른쪽' : '왼쪽'} 길가 차로에서 드나든다.` : '<b style="color:var(--stop)">붙을 길이 없다</b> — 지상 일반도로 가까이(길가에서 ${BLD_REACH} m 안) 옮기세요. 도시 밖 출입로 · 고속도로에는 붙지 않는다.'}</div>`;
       h += `<div class="pbtns"><button id="pFace">가까운 길과 나란히</button><button id="pDel" class="bad">지우기</button></div>`;
     }
     // 머리 — 접기 · 닫기

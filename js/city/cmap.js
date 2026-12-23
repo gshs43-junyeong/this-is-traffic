@@ -382,90 +382,249 @@ function tplHighway(o) {
   return map;
 }
 
-/** 대도시 — 4.8 km 네모: 간선(800 m) · 일반도로(400 m) · 이면도로(200 m) 격자, 도심을 가로지르는 고가 고속도로(동서)와
-    지하 고속도로(남북) · 다이아몬드 나들목 여섯.
-    ★ 고속도로 밑 한 줄(동서 y = 400 · 남북 x = 400)은 길을 내지 않는다 — 나들목 연결로가 그 사이 빈 땅을 쓴다.
-    ★ 고속도로가 땅으로 내려오는 곳(올라가는 곳)은 도시 밖(경계 ± 200 m 넘어)에 둔다 — 안에서 내려오면 길과 같은 높이로 엇갈린다. */
-function tplMetro(o) {
-  const map = newMap(), H = 2400, S = 200, yH = 400, xV = 400, X0 = 2650, XG = 4200;
-  const cs = []; for (let v = -H; v <= H; v += S) cs.push(v);
-  const clsOf = (v) => (v % 800 === 0 ? 'arterial' : v % 400 === 0 ? 'street' : 'local');
-  const lnOf = (c) => (c === 'arterial' ? [3, 3] : c === 'street' ? [2, 2] : [1, 1]);
-  const id = new Map(), at = (x, y) => id.get(x + ',' + y);
-  const ensure = (x, y, lv) => { const k = x + ',' + y; if (!id.has(k)) id.set(k, addNode(map, x, y, lv).id); return id.get(k); };
-  // 나들목 연결로 끝 — 간선 위에 미리 박아 둔다
-  const icX = [-1600, 0, 1600], icY = [-1600, 0, 1600];
-  const extraV = new Map(), extraH = new Map();         // 남북 길(x) 위 · 동서 길(y) 위의 덧 노드
-  for (const X of icX) extraV.set(X, [yH - 100, yH + 100]);
-  for (const Y of icY) extraH.set(Y, [xV - 100, xV + 100]);
-  // 동서 길 — y 마다 (고속도로 줄은 뺀다)
-  for (const y of cs) {
-    if (y === yH) continue;
-    const c = clsOf(y), xsRow = cs.filter((x) => x !== xV || c === 'arterial' || true).concat(extraH.get(y) || []).sort((a, b) => a - b);
-    for (let i = 0; i + 1 < xsRow.length; i++) {
-      const a = xsRow[i], b = xsRow[i + 1];
-      addRoadRaw(map, ensure(a, y), ensure(b, y), { cls: c, lanes: lnOf(c) });
+/* ---------- 대도시 ---------- */
+/** 물 · 공원 안인가 — areas: [{ kind: 'river', pts: [[x, y] …], w }, { kind: 'park', pts: 다각형 }] */
+function inArea(areas, x, y, m, kind) {
+  for (const a of areas || []) {
+    if (kind && a.kind !== kind) continue;
+    if (a.kind === 'river') {
+      for (let i = 0; i + 1 < a.pts.length; i++) {
+        const p = a.pts[i], q = a.pts[i + 1], dx = q[0] - p[0], dy = q[1] - p[1], t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy), 0, 1);
+        if (Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) < a.w / 2 + m) return true;
+      }
+    } else {
+      let c = false; const P = a.pts;
+      for (let i = 0, k = P.length - 1; i < P.length; k = i++) {
+        if ((P[i][1] > y) !== (P[k][1] > y) && x < (P[k][0] - P[i][0]) * (y - P[i][1]) / (P[k][1] - P[i][1]) + P[i][0]) c = !c;
+        if (m > 0) { const dx = P[i][0] - P[k][0], dy = P[i][1] - P[k][1], t = clamp(((x - P[k][0]) * dx + (y - P[k][1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); if (Math.hypot(x - P[k][0] - dx * t, y - P[k][1] - dy * t) < m) return true; }
+      }
+      if (c) return true;
     }
   }
-  // 남북 길 — x 마다 (지하 고속도로 줄은 뺀다)
-  for (const x of cs) {
-    if (x === xV) continue;
-    const c = clsOf(x), ysCol = cs.filter((y) => y !== yH).concat(extraV.get(x) || []).sort((a, b) => a - b);
-    for (let i = 0; i + 1 < ysCol.length; i++) addRoadRaw(map, ensure(x, ysCol[i]), ensure(x, ysCol[i + 1]), { cls: c, lanes: lnOf(c) });
+  return false;
+}
+/** 긴 곡선들을 겹쳐 그린 그림 → 노드와 도로. 곡선은 { cls, f(t) → [x, y], t0, t1, keep(x, y), gate } — 만나는 점마다 노드를 두고
+    사이를 그 자리의 접선으로 휜 베지어로 잇는다. 막다른 토막 · 너무 짧은 토막 · 비스듬히 스치는 이면도로는 뺀다 */
+function weave(map, curves, lnOf) {
+  const RANK = { local: 0, street: 1, arterial: 2 }, cell = 60, grid = new Map(), segs = [];
+  curves.forEach((c, ci) => {
+    c.P = []; c.cuts = [];
+    let run = null;
+    const n = Math.ceil(Math.abs(c.t1 - c.t0) / c.dt);
+    for (let i = 0; i <= n; i++) {
+      const p = c.f(c.t0 + (c.t1 - c.t0) * i / n);
+      if (c.keep && !c.keep(p[0], p[1])) { run = null; continue; }
+      if (!run) c.P.push(run = []);
+      run.push(p);
+    }
+    c.P.forEach((q, i) => { q.full = i === c.P.length - 1 && run === q; });      // 끝까지 간 토막만 도시 밖으로 이어진다
+    c.P = c.P.filter((q) => q.length > 3);
+    c.P.forEach((q, ri) => { let s = 0; q.S = [0]; for (let i = 1; i < q.length; i++) q.S.push(s += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1])); q.cuts = []; });
+    c.P.forEach((q, ri) => { for (let i = 0; i + 1 < q.length; i++) { const g = { ci, q, i, a: q[i], b: q[i + 1] }; segs.push(g); const k = Math.floor((g.a[0] + g.b[0]) / 2 / cell) + ',' + Math.floor((g.a[1] + g.b[1]) / 2 / cell); (grid.get(k) || grid.set(k, []).get(k)).push(g); } });
+  });
+  // 만나는 점
+  const pts = [];
+  for (const g of segs) {
+    const kx = Math.floor((g.a[0] + g.b[0]) / 2 / cell), ky = Math.floor((g.a[1] + g.b[1]) / 2 / cell);
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const h of grid.get((kx + a) + ',' + (ky + b)) || []) {
+      if (h.ci <= g.ci) continue;
+      const r = segX(g.a[0], g.a[1], g.b[0], g.b[1], h.a[0], h.a[1], h.b[0], h.b[1]); if (!r) continue;
+      pts.push({ x: g.a[0] + (g.b[0] - g.a[0]) * r[0], y: g.a[1] + (g.b[1] - g.a[1]) * r[0], at: [[g.q, g.q.S[g.i] + (g.q.S[g.i + 1] - g.q.S[g.i]) * r[0]], [h.q, h.q.S[h.i] + (h.q.S[h.i + 1] - h.q.S[h.i]) * r[1]]], rk: RANK[curves[g.ci].cls] + RANK[curves[h.ci].cls] });
+    }
   }
-  // x = 400 줄의 동서 길 노드는 남북 길이 없어 두 갈래 — 그냥 지나가는 점이므로 지운다 (도로를 합친다)
-  const merge = (nid) => {
-    const rs = map.roads.filter((r) => r.a === nid || r.b === nid);
-    if (rs.length !== 2) return;
-    const [r1, r2] = rs, a = r1.a === nid ? r1.b : r1.a, b = r2.a === nid ? r2.b : r2.a;
-    map.roads.splice(map.roads.indexOf(r1), 1); map.roads.splice(map.roads.indexOf(r2), 1);
-    addRoadRaw(map, a, b, { cls: r1.cls, lanes: r1.lanes });
+  // 가까운 점은 하나로 (38 m) — 큰 길의 점을 남긴다
+  pts.sort((a, b) => b.rk - a.rk);
+  const nodes = [];
+  for (const p of pts) {
+    let n = nodes.find((q) => Math.hypot(q.x - p.x, q.y - p.y) < 38);
+    if (!n) nodes.push(n = { x: p.x, y: p.y, rk: p.rk });
+    for (const [q, s] of p.at) q.cuts.push({ s, n });
+  }
+  const E = [];
+  for (const c of curves) for (const q of c.P) {
+    if (c.gate && q.full) for (const s of c.gate === 2 ? [0, q.S[q.length - 1]] : [q.S[q.length - 1]]) { const p = s ? q[q.length - 1] : q[0], n = { x: p[0], y: p[1], gate: true }; nodes.push(n); q.cuts.push({ s, n }); }
+    q.cuts.sort((a, b) => a.s - b.s);
+    const dir = (s) => { let i = 0; while (i < q.length - 2 && q.S[i + 1] < s) i++; const a = q[Math.max(0, i - 1)], b = q[Math.min(q.length - 1, i + 2)], L = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+    const add = (A, B) => {
+      if (A.n === B.n) return null;
+      const k = E.findIndex((e) => (e.a === A.n && e.b === B.n) || (e.a === B.n && e.b === A.n)), pr = (z) => z.pr || RANK[z.cls];
+      if (k >= 0) { if (pr(E[k].c) >= pr(c)) return null; E.splice(k, 1); }        // 같은 두 점을 잇는 길이 둘이면 큰 길을 남긴다
+      const e = { a: A.n, b: B.n, da: dir(A.s), db: dir(B.s), L: B.s - A.s, cls: c.cls, c }; E.push(e); return e;
+    };
+    for (let i = 0; i + 1 < q.cuts.length; i++) add(q.cuts[i], q.cuts[i + 1]);
+    if (c.ring && q.cuts.length > 2 && c.P.length === 1) { const A = q.cuts[q.cuts.length - 1], B = q.cuts[0], T = q.S[q.length - 1]; const e = add(A, { s: B.s + T, n: B.n }); if (e) e.db = dir(B.s); }
+  }
+  // 다듬기 — 스치는 각 · 짧은 토막 · 막다른 끝
+  const ctl = (e) => { const d = Math.hypot(e.b.x - e.a.x, e.b.y - e.a.y), k = Math.min(e.L, d * 1.3) / 3; return [[e.a.x + e.da[0] * k, e.a.y + e.da[1] * k], [e.b.x - e.db[0] * k, e.b.y - e.db[1] * k]]; };
+  const out = (e, n) => { const c = ctl(e), p = e.a === n ? c[0] : c[1]; return Math.atan2(p[1] - n.y, p[0] - n.x); };
+  const rk = (e) => e.c.pr || RANK[e.cls], neg = (v) => [-v[0], -v[1]];
+  const around = () => { const at = new Map(); for (const e of E) for (const n of [e.a, e.b]) (at.get(n) || at.set(n, []).get(n)).push(e); return at; };
+  const heal = () => {                 // 두 갈래만 남은 점은 지우고 곧게 이어지는 두 토막을 하나로
+    for (let again = true; again;) {
+      again = false;
+      for (const [n, es] of around()) {
+        if (es.length !== 2 || n.gate || es[0].cls !== es[1].cls || es[0].L + es[1].L > 700) continue;
+        const [e, h] = es, far = (q) => (q.a === n ? q.b : q.a); if (far(e) === far(h) || Math.abs(Math.abs(wrapPi(out(e, n) - out(h, n))) - Math.PI) > 0.5) continue;
+        const f = {}; if (e['fix' + (e.a !== n)]) f.fixtrue = true; if (h['fix' + (h.a !== n)]) f.fixfalse = true;
+        E.splice(E.indexOf(e), 1); E.splice(E.indexOf(h), 1);
+        E.push(Object.assign({ a: far(e), b: far(h), da: e.a === n ? neg(e.db) : e.da, db: h.a === n ? h.db : neg(h.da), L: e.L + h.L, cls: e.cls, c: e.c }, f)); again = true; break;
+      }
+    }
   };
-  for (const y of cs) if (y !== yH && !(extraH.get(y))) { const n = at(xV, y); if (n) merge(n); }
-  // 도시 밖 출입로 — 간선 끝마다
-  const st = 250;
-  for (const v of cs) {
-    if (clsOf(v) !== 'arterial') continue;
-    const ln = lnOf('arterial');
-    addRoadRaw(map, addNode(map, v, -H - st).id, at(v, -H), { cls: 'arterial', lanes: ln });
-    addRoadRaw(map, at(v, H), addNode(map, v, H + st).id, { cls: 'arterial', lanes: ln });
-    addRoadRaw(map, addNode(map, -H - st, v).id, at(-H, v), { cls: 'arterial', lanes: ln });
-    addRoadRaw(map, at(H, v), addNode(map, H + st, v).id, { cls: 'arterial', lanes: ln });
+  for (let pass = 0; pass < 30; pass++) {
+    heal();
+    let again = false;
+    const at = around(), kill = new Set(), far = (e, n) => (e.a === n ? e.b : e.a);
+    const weakest = (n, not) => at.get(n).filter((q) => q !== not && !kill.has(q)).sort((p, q) => rk(p) - rk(q) || p.L - q.L)[0];
+    for (const [n, es] of at) {
+      if (es.length === 1 && !n.gate) { kill.add(es[0]); continue; }
+      for (let i = 0; i < es.length; i++) for (let k = i + 1; k < es.length; k++) {
+        if (kill.has(es[i]) || kill.has(es[k])) continue;
+        const ang = wrapPi(out(es[i], n) - out(es[k], n));
+        if (Math.abs(ang) >= 0.82) continue;
+        const i2 = rk(es[i]) !== rk(es[k]) ? rk(es[i]) < rk(es[k]) : es[i].L < es[k].L, e = i2 ? es[i] : es[k], o = i2 ? es[k] : es[i];
+        if (e['fix' + (e.a === n)] || es.some((q) => q !== e && q.c === e.c)) { kill.add(e); continue; }
+        // 여기서 끝나는 길이면 끝을 휘어 직각으로 붙인다 — 비스듬히 스치는 고리와 강변도로가 만나는 자리
+        if (e.L <= 150) { const w = weakest(far(e, n), e); if (w && rk(w) < rk(e) && at.get(far(e, n)).length > 2) { kill.add(w); continue; } kill.add(e); continue; }
+        const w = out(o, n) + (i2 ? Math.sign(ang) : -Math.sign(ang)) * 1.45, v = [Math.cos(w), Math.sin(w)];
+        if (e.a === n) e.da = v; else e.db = neg(v);
+        e['fix' + (e.a === n)] = true; again = true;
+      }
+      if (es.length > 5) { const w = weakest(n); if (w && es.filter((e) => !kill.has(e)).length > 5) kill.add(w); }
+    }
+    for (const e of E) {
+      if (kill.has(e) || e.a.gate || e.b.gate) continue;
+      const d = Math.hypot(e.a.x - e.b.x, e.a.y - e.b.y);
+      if (rk(e) < 2 && d < 75) kill.add(e);
+      else if (rk(e) >= 2 && d < 100) {          // 간선이 너무 짧게 끊기면 그 끝의 작은 길을 뺀다 (두 교차로의 정지선이 겹친다)
+        const w = [e.a, e.b].map((n) => weakest(n, e)).filter((q) => q && rk(q) < 2)[0]; if (w) kill.add(w);
+      }
+    }
+    if (!kill.size && !again) break;
+    for (let i = E.length - 1; i >= 0; i--) if (kill.has(E[i])) E.splice(i, 1);
   }
-  const hw = { cls: 'highway', lanes: [3, 3] };
-  // 동서 고가 고속도로 — 서 → 동이 A → B (동쪽으로 가는 차는 남쪽 차도)
-  const ew = [addNode(map, -XG, yH).id, addNode(map, -X0, yH, 'bridge').id];
-  const rpB = { cls: 'ramp', lanes: [1, 0], level: 'bridge' };
-  for (const X of icX) {
-    const n1 = addNode(map, X - 180, yH, 'bridge'), n2 = addNode(map, X + 180, yH, 'bridge');
-    const tS = mapNode(map, at(X, yH - 100)), tN = mapNode(map, at(X, yH + 100));
-    addRoadRaw(map, n1.id, tS.id, Object.assign({ c1: [n1.x + 90, yH - 8], c2: [X - 40, tS.y + 6] }, rpB));
-    addRoadRaw(map, tS.id, n2.id, Object.assign({ c1: [X + 40, tS.y + 6], c2: [n2.x - 90, yH - 8] }, rpB));
-    addRoadRaw(map, n2.id, tN.id, Object.assign({ c1: [n2.x - 90, yH + 8], c2: [X + 40, tN.y - 6] }, rpB));
-    addRoadRaw(map, tN.id, n1.id, Object.assign({ c1: [X - 40, tN.y - 6], c2: [n1.x + 90, yH + 8] }, rpB));
-    ew.push(n1.id, n2.id);
+  heal();
+  const id = new Map(), nid = (n) => { if (!id.has(n)) { const m = addNode(map, n.x, n.y); if (n.gate) m.gate = true; id.set(n, m.id); } return id.get(n); };
+  for (const e of E) { const [c1, c2] = ctl(e); addRoadRaw(map, nid(e.a), nid(e.b), { cls: e.cls, lanes: lnOf(e.cls), c1: c1.map(Math.round), c2: c2.map(Math.round) }); }
+}
+/** 대도시 — 강을 사이에 둔 두 도심. 북쪽은 고리와 방사로가 겹겹인 옛 도심, 남쪽은 강을 따라 휜 새 시가지. 강 남쪽 기슭을 따라
+    고가 고속도로가, 남북으로는 지하 고속도로가 지나고 나들목이 셋씩 있다. 다리 다섯, 공원 넷.
+    ★ 고속도로가 땅으로 내려오는 곳은 도시 밖(경계 넘어)에 둔다 — 안에서 내려오면 길과 같은 높이로 엇갈린다. */
+function tplMetro(o) {
+  const map = newMap(), rng = new RNG('metro:' + (o.seed | 0));
+  const lnOf = (c) => (c === 'arterial' ? [3, 3] : c === 'street' ? [2, 2] : [1, 1]);
+  const ph = rng.range(-0.25, 0.25), RY = (x) => 150 * Math.sin(x / 1050 + ph) + 90 * Math.sin(x / 560 + 1.1 + ph);
+  const C = [-150, RY(-150) + 1290];                          // 북쪽 도심
+  const WX = (x, d) => x + 115 * Math.sin(d / 640 + x / 1000 + ph) + x * d * 0.00002;     // 남북으로 뻗는 길이 굽는 모양
+  const W2 = 2500, river = { kind: 'river', w: 230, pts: [] };
+  for (let x = -5200; x <= 5200; x += 100) river.pts.push([x, Math.round(RY(x))]);
+  const parkAt = (cx, cy, r, k) => ({ kind: 'park', pts: Array.from({ length: 14 }, (_, i) => { const a = i / 14 * TAU, q = r * (1 + 0.22 * Math.sin(a * 2 + k) + 0.1 * Math.sin(a * 3 + k * 2)); return [Math.round(cx + Math.cos(a) * q), Math.round(cy + Math.sin(a) * q * 0.8)]; }) });
+  const parks = [parkAt(C[0] - 1120, C[1] + 620, 330, rng.range(0, 6)), parkAt(C[0] + 640, C[1] + 1330, 270, rng.range(0, 6)), parkAt(-1500, RY(-1500) - 1500, 300, rng.range(0, 6)), parkAt(1900, RY(1900) - 1900, 280, rng.range(0, 6)), parkAt(C[0], C[1], 105, 1)];
+  map.areas = [river].concat(parks);
+  map.cores = [{ x: C[0], y: C[1], r: 1250, h: 80 }, { x: 300, y: RY(300) - 1200, r: 1300, h: 95 }];
+  const park = (x, y) => inArea(parks, x, y, 12);
+  const north = (x, y) => y > RY(x) + 185, curves = [];
+  const add = (c) => curves.push(Object.assign({ dt: 12 }, c));
+  // 북쪽 — 고리 (반지름이 방향마다 조금씩 달라 동그라미가 아니다) · 방사로
+  const rr = (r, a) => r * (1 + (0.055 * Math.sin(2 * a + 0.8 + ph) + 0.04 * Math.sin(3 * a + 2)) * clamp(r / 900, 0.3, 1)), pol = (r, a) => [C[0] + Math.cos(a) * rr(r, a), C[1] + Math.sin(a) * rr(r, a)];
+  const RING = [[190, 'street'], [420, 'local'], [640, 'arterial'], [850, 'local'], [1060, 'street'], [1270, 'local'], [1480, 'arterial'], [1690, 'local'], [1900, 'street'], [2110, 'local'], [2330, 'arterial']];
+  for (const [r, cls] of RING) add({ cls, ring: true, pr: cls === 'arterial' ? 2.5 : 0, t0: 0, t1: TAU, dt: 12 / r, f: (a) => pol(r, a), keep: (x, y) => north(x, y) && (cls === 'arterial' || !park(x, y)) });
+  const NR = 12;
+  for (let k = 0; k < NR * 4; k++) {
+    const a0 = (k / (NR * 4)) * TAU + 0.06, bend = 0.1 * Math.sin(k * 1.7 + ph), main = k % 8 === 0, mid = k % 4 === 0, half = k % 2 === 0;
+    const r0 = mid ? 190 : half ? 640 : 1480, cls = main ? 'arterial' : mid ? 'street' : 'local';
+    add({ cls, t0: r0 - 6, t1: main ? 2590 : 2336, f: (r) => pol(r, a0 + bend * (r - 190) / 2000), gate: main ? 1 : 0, keep: (x, y) => north(x, y) && (cls === 'arterial' || !park(x, y)) });
   }
-  ew.push(addNode(map, X0, yH, 'bridge').id, addNode(map, XG, yH).id);
-  for (let i = 0; i + 1 < ew.length; i++) addRoadRaw(map, ew[i], ew[i + 1], Object.assign({ level: i === 0 || i === ew.length - 2 ? 'ground' : 'bridge' }, hw));
-  // 남북 지하 고속도로 — 남 → 북이 A → B (북쪽으로 가는 차는 동쪽 차도)
-  const ns = [addNode(map, xV, -XG).id, addNode(map, xV, -X0, 'tunnel').id];
-  const rpT = { cls: 'ramp', lanes: [1, 0], level: 'tunnel' };
-  for (const Y of icY) {
-    const n1 = addNode(map, xV, Y - 180, 'tunnel'), n2 = addNode(map, xV, Y + 180, 'tunnel');
-    const tE = mapNode(map, at(xV + 100, Y)), tW = mapNode(map, at(xV - 100, Y));
-    addRoadRaw(map, n1.id, tE.id, Object.assign({ c1: [xV + 8, n1.y + 90], c2: [tE.x + 6, Y - 40] }, rpT));
-    addRoadRaw(map, tE.id, n2.id, Object.assign({ c1: [tE.x + 6, Y + 40], c2: [xV + 8, n2.y - 90] }, rpT));
-    addRoadRaw(map, n2.id, tW.id, Object.assign({ c1: [xV - 8, n2.y - 90], c2: [tW.x - 6, Y + 40] }, rpT));
-    addRoadRaw(map, tW.id, n1.id, Object.assign({ c1: [tW.x - 6, Y - 40], c2: [xV - 8, n1.y + 90] }, rpT));
-    ns.push(n1.id, n2.id);
+  // 강가 — 북쪽 강변도로는 간선, 남쪽은 일반
+  add({ cls: 'arterial', pr: 4, t0: -W2 - 200, t1: W2 + 200, f: (x) => [x, RY(x) + 215], gate: 2 });
+  // 남쪽 — 강을 따라 휜 가로 · 굽은 세로
+  const DROW = [[640, 'arterial'], [860, 'local'], [1080, 'street'], [1300, 'local'], [1530, 'arterial'], [1760, 'local'], [1990, 'street'], [2220, 'local'], [2460, 'arterial'], [2680, 'local']];
+  const SY = (x, d) => RY(x) * Math.exp(-(d - 420) / 1500) - d + 105 * Math.sin(x / 820 + d / 760 + ph);
+  for (const [d, cls] of DROW) add({ cls, pr: cls === 'arterial' ? 3 : 0, t0: -W2 - (cls === 'arterial' ? 260 : 0), t1: W2 + (cls === 'arterial' ? 260 : 0), f: (x) => [WX(x, d), SY(x, d)], gate: cls === 'arterial' ? 2 : 0, keep: (x, y) => cls === 'arterial' || !park(x, y) });
+  const xT = 1010;                                             // 지하 고속도로 줄 — 세로 길과 같은 모양으로 굽는다
+  const COL = [[-2480, 'street'], [-2260, 'local'], [-2030, 'arterial'], [-1800, 'local'], [-1570, 'street'], [-1340, 'local'], [-1110, 'arterial'], [-880, 'local'], [-650, 'street'], [-420, 'local'], [-190, 'arterial'], [50, 'local'], [290, 'street'], [530, 'local'], [770, 'arterial'], [1260, 'street'], [1480, 'local'], [1700, 'arterial'], [1930, 'local'], [2170, 'street'], [2440, 'local']];
+  for (const [x, cls] of COL) {
+    const br = cls === 'arterial';
+    add({ cls, pr: br ? 3 : 0, t0: br ? -222 : 632, t1: br ? 2920 : 2686, f: (d) => (d < 420 ? [WX(x, 420) + (WX(x, 430) - WX(x, 420)) * (d - 420) / 10, RY(WX(x, 420)) - d] : [WX(x, d), SY(x, d)]), gate: br ? 1 : 0, keep: (px, py) => br || !park(px, py) });
   }
-  ns.push(addNode(map, xV, X0, 'tunnel').id, addNode(map, xV, XG).id);
-  for (let i = 0; i + 1 < ns.length; i++) addRoadRaw(map, ns[i], ns[i + 1], Object.assign({ level: i === 0 || i === ns.length - 2 ? 'ground' : 'tunnel' }, hw));
-  // 간선끼리 만나는 곳 · 나들목 끝 교차로는 좌회전 전용 차로
-  for (const r of map.roads) if (r.cls === 'arterial') { r.ends.a = { bl: 1 }; r.ends.b = { bl: 1 }; }
-  map.nodes = map.nodes.filter((n) => map.roads.some((r) => r.a === n.id || r.b === n.id));
+  weave(map, curves, lnOf);
+  // 이면도로를 군데군데 빼 블록 크기를 흩는다 (끊기지 않게 — 두 끝이 세 갈래 넘는 것만)
+  const deg = new Map(); for (const r of map.roads) for (const n of [r.a, r.b]) deg.set(n, (deg.get(n) || 0) + 1);
+  for (const r of map.roads.slice()) if (r.cls === 'local' && deg.get(r.a) > 3 && deg.get(r.b) > 3 && rng.chance(0.1)) { map.roads.splice(map.roads.indexOf(r), 1); deg.set(r.a, deg.get(r.a) - 1); deg.set(r.b, deg.get(r.b) - 1); }
+
+  // 고속도로 — 곡선 위에 나들목 자리를 정해 마디를 두고, 간선과 만나는 곳에 다이아몬드 나들목
+  const along = (f, t) => { const p = f(t), q = f(t + 1), L = Math.hypot(q[0] - p[0], q[1] - p[1]); return { p, d: [(q[0] - p[0]) / L, (q[1] - p[1]) / L] }; };
+  const express = (f, t0, tIn0, icT, tIn1, t1, level, prefer) => {
+    const nodes = [{ t: t0, lv: 'ground' }, { t: tIn0, lv: level }], ics = [];
+    for (const [a, b] of icT) {                                // [a, b] 사이에서 간선과 직각에 가깝게 만나는 자리
+      let best = null;
+      for (const r of map.roads) {
+        if (r.cls !== 'arterial') continue;
+        const g = shapeOf(map, r); if (g.L < 200) continue;
+        for (let t = a; t < b; t += 8) {
+          const { p, d } = along(f, t);
+          for (let i = 0; i < g.n; i += 3) if (Math.hypot(g.x[i] - p[0], g.y[i] - p[1]) < 6) {
+            const x = Math.abs(Math.sin(g.h[i]) * d[0] - Math.cos(g.h[i]) * d[1]), room = Math.min(i, g.n - i) * g.step, sc = x * 2 + Math.min(1, room / 240);
+            if (x > 0.93 && (!best || sc > best.sc)) best = { sc, t, r, x: g.x[i], y: g.y[i], s: i * g.step };
+          }
+        }
+      }
+      if (best) ics.push(best);
+    }
+    for (const c of ics) {
+      const { d } = along(f, c.t), rt = [d[1], -d[0]];
+      // 연결로가 쓰는 땅의 길을 치운다 — 만나는 간선만 남긴다
+      const inZ = (x, y) => { const u = (x - c.x) * d[0] + (y - c.y) * d[1], v = Math.abs((x - c.x) * rt[0] + (y - c.y) * rt[1]); return Math.abs(u) < 205 && v < 135; };
+      for (const r of map.roads.slice()) { if (r === c.r || r.cls === 'highway' || r.cls === 'ramp') continue; const g = shapeOf(map, r); let cross = r.cls === 'arterial', in_ = false; for (let i = 0; i < g.n; i += 5) if (inZ(g.x[i], g.y[i])) { in_ = true; if (Math.abs((g.x[i] - c.x) * d[0] + (g.y[i] - c.y) * d[1]) > 60) cross = false; } if (in_ && !cross) deleteRoad(map, r.id); }
+      healTwo(map, (n) => inZ(n.x, n.y));
+      const ar = map.roads.filter((r) => r.cls === 'arterial'); let hit = null, bd = 9;
+      for (const r of ar) { const g = shapeOf(map, r); for (let i = 0; i < g.n; i++) { const q = Math.hypot(g.x[i] - c.x, g.y[i] - c.y); if (q < bd) { bd = q; hit = { r, s: i * g.step, L: g.L }; } } }
+      if (!hit || hit.s < 130 || hit.s > hit.L - 130) continue;
+      const M1 = splitRoad(map, hit.r.id, hit.s - 100), r2 = map.roads[map.roads.length - 1], M2 = splitRoad(map, r2.id, 200);
+      const side = (n) => (n.x - c.x) * rt[0] + (n.y - c.y) * rt[1], tR = side(M1) > 0 ? M1 : M2, tL = tR === M1 ? M2 : M1;
+      nodes.push({ t: c.t - 180, lv: level, ic: c, tR, tL }, { t: c.t + 180, lv: level });
+    }
+    nodes.push({ t: tIn1, lv: level }, { t: t1, lv: 'ground' }); nodes.sort((a, b) => a.t - b.t);
+    for (const n of nodes) { const { p, d } = along(f, n.t); n.d = d; n.n = addNode(map, p[0], p[1], n.lv); }
+    const hw = { cls: 'highway', lanes: [3, 3] };
+    for (let i = 0; i + 1 < nodes.length; i++) {
+      const a = nodes[i], b = nodes[i + 1], k = Math.hypot(b.n.x - a.n.x, b.n.y - a.n.y) / 3;
+      addRoadRaw(map, a.n.id, b.n.id, Object.assign({ level: a.lv === 'ground' || b.lv === 'ground' ? 'ground' : level, c1: [a.n.x + a.d[0] * k, a.n.y + a.d[1] * k], c2: [b.n.x - b.d[0] * k, b.n.y - b.d[1] * k] }, hw));
+      if (!a.ic) continue;
+      // 연결로 넷 — 진행 방향 오른쪽으로 나가고 오른쪽에서 붙는다
+      const rp = { cls: 'ramp', lanes: [1, 0], level }, off = (n, u, v, w) => [n.x + w[0] * u + w[1] * v, n.y + w[1] * u - w[0] * v], dm = along(f, a.ic.t).d;
+      const n1 = a.n, n2 = b.n, d1 = a.d, d2 = b.d, tR = a.tR, tL = a.tL;
+      addRoadRaw(map, n1.id, tR.id, Object.assign({ c1: off(n1, 90, 8, d1), c2: off(tR, -40, -6, dm) }, rp));
+      addRoadRaw(map, tR.id, n2.id, Object.assign({ c1: off(tR, 40, -6, dm), c2: off(n2, -90, 8, d2) }, rp));
+      addRoadRaw(map, n2.id, tL.id, Object.assign({ c1: off(n2, -90, -8, d2), c2: off(tL, 40, 6, dm) }, rp));
+      addRoadRaw(map, tL.id, n1.id, Object.assign({ c1: off(tL, -40, 6, dm), c2: off(n1, 90, -8, d1) }, rp));
+    }
+    return nodes.filter((n) => n.ic).length;
+  };
+  // 강 남쪽 기슭의 고가 (서 → 동) · 남북 지하 (남 → 북)
+  express((x) => [x, RY(x) - 420], -4300, -2800, [[-1900, -700], [-600, 500], [1300, 2100]], 2800, 4300, 'bridge');
+  const TX = (y) => { const d = clamp(-y, -400, 3400); return WX(xT, d) + 40 * Math.sin(y / 900); };
+  express((y) => [TX(y), y], -4600, -3150, [[-2750, -2150], [-1850, -1300], [700, 2600]], C[1] + 2600, C[1] + 4000, 'tunnel');
+  // 강을 건너는 간선은 다리로
+  for (const r of map.roads) if (r.cls === 'arterial' && r.level === 'ground') { const g = shapeOf(map, r); let w = 0; for (let i = 0; i < g.n; i += 4) if (inArea([river], g.x[i], g.y[i], 0)) w++; if (w > 12) r.level = 'bridge'; }
+  leftBays(map);
+  dropLone(map, map.nodes.map((n) => n.id));
   map.name = '대도시';
   return map;
+}
+/** 두 갈래만 남은 노드를 지우고 두 도로를 하나로 (같은 종류 · 곧게 이어질 때) */
+function healTwo(map, at) {
+  for (const n of map.nodes.slice()) {
+    if (!at(n)) continue;
+    const rs = map.roads.filter((r) => r.a === n.id || r.b === n.id); if (rs.length !== 2 || rs[0].cls !== rs[1].cls) continue;
+    const [e, h] = rs, far = (r) => (r.a === n.id ? r.b : r.a), cE = roadCtl(mapNode(map, e.a), mapNode(map, e.b), e), cH = roadCtl(mapNode(map, h.a), mapNode(map, h.b), h);
+    if (far(e) === far(h)) continue;
+    const A = mapNode(map, far(e)), B = mapNode(map, far(h)), pa = e.a === n.id ? cE[2] : cE[1], pb = h.a === n.id ? cH[2] : cH[1], L = shapeOf(map, e).L + shapeOf(map, h).L;
+    const out = (P, p) => { const d = Math.hypot(p[0] - P.x, p[1] - P.y) || 1; return [P.x + (p[0] - P.x) / d * L / 3, P.y + (p[1] - P.y) / d * L / 3]; };
+    map.roads.splice(map.roads.indexOf(e), 1); map.roads.splice(map.roads.indexOf(h), 1);
+    addRoadRaw(map, A.id, B.id, { cls: e.cls, lanes: e.lanes, c1: out(A, pa), c2: out(B, pb) });
+    dropLone(map, [n.id]);
+  }
 }
 
 /* ---------- 건물 채우기 ---------- */
@@ -492,6 +651,7 @@ function autofill(map, seed, density) {
   };
   const fits = (b) => {
     const P = bldCorners(b), rad = Math.hypot(b.w, b.d) / 2;
+    if (map.areas && inArea(map.areas, b.x, b.y, rad * 0.8 + 4)) return false;       // 강 · 공원에는 짓지 않는다
     for (const o of near(b.x, b.y, rad + 40)) if (distRect(o.x, o.y, b) < o.r) return false;
     for (let i = Math.floor((b.x - 80) / cell); i <= Math.floor((b.x + 80) / cell); i++) for (let j = Math.floor((b.y - 80) / cell); j <= Math.floor((b.y + 80) / cell); j++) {
       const a = bgrid.get(i + ',' + j); if (!a) continue;
@@ -520,10 +680,10 @@ function autofill(map, seed, density) {
         const nx = Math.sin(qq.h) * side, ny = -Math.cos(qq.h) * side;
         const b = { x: qq.x + nx * off, y: qq.y + ny * off, w: front - rng.range(2, 5), d: dep, rot: qq.h };
         if (rng.next() < dens && fits(b)) {
-          const cen = clamp(1 - Math.hypot(b.x - cx, b.y - cy) / (rmax * 1.25), 0, 1);
+          const cen = map.cores ? Math.max(0, ...map.cores.map((k) => 1 - Math.hypot(b.x - k.x, b.y - k.y) / k.r)) : clamp(1 - Math.hypot(b.x - cx, b.y - cy) / (rmax * 1.25), 0, 1);
           const u = rng.next();
           b.kind = u < 0.05 ? 'parking' : u < 0.12 ? 'shop' : cen > 0.55 ? (u < 0.75 ? 'office' : 'apart') : (u < 0.35 ? 'office' : u < 0.8 ? 'apart' : 'shop');
-          b.h = b.kind === 'shop' ? rng.range(4, 11) : b.kind === 'parking' ? rng.range(10, 18) : rng.range(10, 22) + cen * cen * rng.range(10, 80);
+          b.h = b.kind === 'shop' ? rng.range(4, 11) : b.kind === 'parking' ? rng.range(10, 18) : map.cores ? rng.range(14, 34) + cen * rng.range(8, 95) : rng.range(10, 22) + cen * cen * rng.range(10, 80);
           b.id = map.nid++;
           b.acc = { road: R.id, sc: Math.round((sc + front / 2) * 10) / 10, side };
           b.x = Math.round(b.x * 10) / 10; b.y = Math.round(b.y * 10) / 10; b.w = Math.round(b.w * 10) / 10; b.d = Math.round(b.d * 10) / 10; b.h = Math.round(b.h);
@@ -560,6 +720,6 @@ function deleteBld(map, id) { const i = map.blds.findIndex((b) => b.id === id); 
 function makeTemplate(kind, o) {
   o = o || {};
   const map = kind === 'organic' ? tplOrganic(o) : kind === 'highway' ? tplHighway(o) : kind === 'metro' ? tplMetro(o) : tplGrid(o);
-  autofill(map, o.seed | 0, kind === 'metro' ? 0.55 : 1);
+  autofill(map, o.seed | 0, kind === 'metro' ? 0.9 : 1);
   return map;
 }

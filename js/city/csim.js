@@ -49,10 +49,10 @@ class CitySim {
     this.time = 0; this.cars = [];
     this.pendGate = []; this.pendBld = [];
     this.st = { done: 0, trips: [], spawned: 0, hist: [], lost: 0, gaveUp: 0, noWay: 0, unjam: 0, detour: 0, bIn: 0, bOut: 0 };
-    for (const B of net.blds) B.occ = B.din ? Math.round(B.cap * 0.5) : 0;
+    for (const B of net.blds) B.occ = B.lane ? Math.round(B.cap * 0.5) : 0;
     // 들어오는 곳과 나가는 곳은 따로 — 일방통행 출입구는 한쪽만 한다
     this.gIn = net.gates.filter((g) => g.inL); this.gOut = net.gates.filter((g) => g.outL);
-    this.bldOK = net.blds.filter((B) => B.din);
+    this.bldOK = net.blds.filter((B) => B.lane);
     this.tTrip = this.nextExp(cfg.demand);
     this.histT = 0;
     this.retime();
@@ -586,8 +586,8 @@ class CitySim {
     this.st.hist.push({ t: this.time, n: S.n, vAvg: S.vAvg, done: this.st.done, queued: S.queued });
     if (this.st.hist.length > 720) this.st.hist.shift();
     for (const N of this.net.nodes) {
-      if (N.dN) { const d = N.dSum / N.dN; N.dEma = N.dEma ? N.dEma * 0.7 + d * 0.3 : d; N.dSum = 0; N.dN = 0; }
-      N.los = losCity(N.dEma);
+      if (N.dN) { const d = N.dSum / N.dN; N.seen = true; N.dEma = N.dEma ? N.dEma * 0.7 + d * 0.3 : d; N.dSum = 0; N.dN = 0; }
+      if (N.dEma || N.seen) { N.seen = true; N.los = losCity(N.dEma); }
     }
   }
   summary() {

@@ -15,7 +15,7 @@
 const CCOL = {
   grass: '#6b7c4b', field: '#7d8a55', walk: '#b5b2a9', curb: '#c9c6bd', asphalt: '#3c3e42', asphaltH: '#46484c', yellow: '#e2b93b', white: '#e9e8e1',
   pole: '#5b6067', head: '#202328', lampOff: '#2c2f34', park: '#5d8848', tree: '#3d6a34', tree2: '#4b7a3a', trunk: '#5a4632',
-  drive: '#5a5c60', roof: '#8e9194', deck: '#a7a7a0', pier: '#b3b2aa', wall: '#a9a69c', barrier: '#c7c6bf', pad: '#a9a69c',
+  drive: '#5a5c60', roof: '#8e9194', deck: '#a7a7a0', pier: '#b3b2aa', wall: '#a9a69c', water: '#5a88a0', bank: '#a59d88', pathway: '#b7a988', barrier: '#c7c6bf', pad: '#a9a69c',
 };
 const CBLD = ['#c9c2b3', '#a9b1b8', '#d6d0c4', '#8f99a3', '#b7a58f', '#9fa89a', '#c4b9a8', '#7f8b95', '#d9d4cb', '#a39a8c', '#b9b0a2', '#9aa6ae'];
 const CGLASS = ['#6f8aa0', '#5f7890', '#7c94a6', '#58707f'];
@@ -31,32 +31,67 @@ const CScene = {
   init(net, sim, night, seed) {
     this.net = net; this.sim = sim; PNIGHT = !!night; this.seed = seed | 0;
     this.buildStatic();
-    this.uploaded = false;
     if (!this.dP) { this.dP = new Float32Array(3 * 120000); this.dC = new Uint8Array(4 * 120000); }
     this.dn = 0;
   },
   initGL(gl) { PScene.initGL.call(this, gl); },
 
   /* ---------- 고정 메쉬 ---------- */
+  /** 고정 메쉬를 네모 조각(TILE m)으로 나눠 빚는다. ★ 조각마다 든 것들의 지문이 그대로면 다시 빚지 않는다 — 대도시에서 점 하나를
+      옮길 때마다 온 도시(정점 500 만)를 새로 빚고 올리느라 3~4 초씩 멈췄다. 그릴 때는 화면 밖 조각을 건너뛴다 */
   buildStatic() {
-    const net = this.net, M = new MeshB(), rng = new RNG('cityart:' + this.seed);
+    const net = this.net, TILE = 400, old = this.tiles || new Map(), tiles = new Map();
     /* ★ 큰 도시(구간 1500 넘게)는 거칠게 — 노면 · 노면표시를 6 m 마다, 가로수를 두 배 간격으로, 주차빌딩 안 차는 뺀다.
        대도시를 그대로 빚으면 정점이 1400 만 개(1 fps)였다 */
     this.coarse = net.links.length > 1500;
     this.bldByLink = new Map();
     for (const Bd of net.blds) { if (!this.bldByLink.has(Bd.link)) this.bldByLink.set(Bd.link, []); this.bldByLink.get(Bd.link).push(Bd); }
-    this.lamps = []; this.heads = []; this.lids = []; this.signs = [];
-    this.ground(M);
-    for (const L of net.links) this.linkSurface(M, L, rng);
-    for (const R of net.roads) this.roadStructure(M, R);
-    for (const N of net.nodes) this.nodeSurface(M, N);
-    for (const N of net.nodes) if (N.gores) for (const g of N.gores) this.gore(M, g);
-    for (const L of net.links) this.markings(M, L);
-    for (const N of net.nodes) if (N.ctl === 'signal') for (const L of N.inLinks) this.signalMast(M, L);
-    for (const N of net.nodes) if (N.ctl === 'stop') for (const L of N.inLinks) if (N.conns.some((c) => c.from.link === L && c.minor)) this.stopSign(M, L);
-    for (const B of net.blds) this.building(M, rng, B);
-    M.done();
-    this.mesh = M;
+    // 지문 — 글자들을 53 비트 수 하나로
+    const H = (h, v) => { for (let i = 0; i < v.length; i++) h = Math.imul(h ^ v.charCodeAt(i), 16777619); return h | 0; };
+    const base = H(17, `${PNIGHT},${this.seed},${this.coarse}`), n1 = (v) => (v == null ? '' : v.toFixed ? v.toFixed(2) : v);
+    const put = (x, y, sig, draw) => { const k = Math.floor(x / TILE) + ',' + Math.floor(y / TILE); let T = tiles.get(k); if (!T) tiles.set(k, T = { sig: base, a: base, draw: [] }); T.sig = Math.imul(T.sig ^ sig, 16777619) | 0; T.a = (T.a + Math.imul(sig, 2654435761)) | 0; T.draw.push(draw); };
+    for (const R of net.roads) {
+      const L = R.links.filter(Boolean);
+      R._sg = H(base, [R.id, R.g.P, R.cls, R.level, R.n, n1(R.sa), n1(R.sb), R.A.ctl, R.B.ctl, R.A.gate, R.B.gate, R.A.z, R.B.z, L.map((q) => q.slots.map((o) => o.type + n1(o.t0) + n1(o.t1)) + '/' + q.endLanes.map((e) => e.mv) + '/' + (this.bldByLink.get(q) || []).map((b) => n1(b.sIn))).join(), (R.noBar || []).map((q) => q.side + n1(q.a) + n1(q.b))].join('|'));
+    }
+    for (const R of net.roads) { const o = shapeAt(R.g, R.L / 2, {}); put(o.x, o.y, R._sg, (M) => { const rng = new RNG('road:' + this.seed + ':' + R.id); for (const L of R.links) if (L) this.linkSurface(M, L, rng); this.roadStructure(M, R); for (const L of R.links) if (L) this.markings(M, L); }); }
+    for (const N of net.nodes) put(N.x, N.y, H(base, [N.id, N.x, N.y, N.z, N.ctl, N.legs.map((l) => l.road._sg + l.end), N.conns.length].join()), (M) => {
+      this.nodeSurface(M, N);
+      if (N.gores) for (const g of N.gores) this.gore(M, g);
+      if (N.ctl === 'signal') for (const L of N.inLinks) this.signalMast(M, L);
+      if (N.ctl === 'stop') for (const L of N.inLinks) if (N.conns.some((c) => c.from.link === L && c.minor)) this.stopSign(M, L);
+    });
+    for (const B of net.blds) { const b = B.m; put(b.x, b.y, H(base, [b.id, b.x, b.y, b.w, b.d, b.h, n1(b.rot), b.kind, B.lane ? B.link.road._sg + ',' + n1(B.sIn) + ',' + n1(B.door.x) + ',' + n1(B.door.y) : 0].join()), (M) => this.building(M, new RNG('bld:' + this.seed + ':' + b.id), B)); }
+    {   // 땅 — 둘레와 지하 구간 · 강 · 공원이 바뀔 때만
+      const b = this.bounds(), un = net.roads.filter((R) => R.level === 'tunnel' || R.A.z < -1 || R.B.z < -1).map((R) => R._sg);
+      const ar = net.map.areas, sg = H(base, [b.x0, b.y0, b.x1, b.y1, un, ar ? JSON.stringify(ar) + net.roads.length : ''].join());
+      tiles.set('ground', { sig: sg, a: sg, draw: [(M) => this.ground(M)] });
+    }
+    let built = 0;
+    for (const [k, T] of tiles) {
+      const q = old.get(k);
+      if (q && q.sig === T.sig && q.a === T.a) { tiles.set(k, q); old.delete(k); for (const h of q.heads) { h.N = net.nodeById.get(h.nid); h.L = net.roadById.get(h.rid).links[h.k]; } continue; }
+      const M = new MeshB(); built++;
+      this.lamps = T.lamps = []; this.heads = T.heads = []; this.lids = T.lids = [];
+      for (const f of T.draw) f(M);
+      T.draw = null; M.done(); T.P = M.P; T.C = M.C; T.n = M.n; T.box = this.boxOf(M.P); T.buf = null;
+    }
+    for (const T of old.values()) if (T.buf && this.gl) { this.gl.deleteBuffer(T.buf[0]); this.gl.deleteBuffer(T.buf[1]); }
+    this.tiles = tiles; this.built = built;
+    this.lamps = []; this.heads = []; this.lids = []; this.vertsAll = 0;
+    for (const T of tiles.values()) { this.lamps.push(...T.lamps); this.heads.push(...T.heads); this.lids.push(...T.lids); this.vertsAll += T.n; }
+  },
+  boxOf(P) {
+    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < P.length; i += 3) for (let k = 0; k < 3; k++) { const v = P[i + k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; }
+    return P.length ? { x: (b[0] + b[3]) / 2, y: (b[1] + b[4]) / 2, z: (b[2] + b[5]) / 2, r: Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2 } : { x: 0, y: 0, z: 0, r: 0 };
+  },
+  /** 공(가운데 · 반지름)이 화면에 걸리나 */
+  seen(q) {
+    const dx = q.x - Render.cx, dy = q.y - Render.cy, dz = q.z - Render.cz, d = dx * Render.fx + dy * Render.fy + dz * Render.fz;
+    if (d < -q.r) return false;
+    const tw = Render.W / 2 / Render.focal, th = Render.H / 2 / Render.focal;
+    return Math.abs(dx * Render.rx + dy * Render.ry + dz * Render.rz) < d * tw + q.r * Math.hypot(1, tw) && Math.abs(dx * Render.ux + dy * Render.uy + dz * Render.uz) < d * th + q.r * Math.hypot(1, th);
   },
   /** 지도 범위 */
   bounds() {
@@ -78,7 +113,7 @@ const CScene = {
       if (L.road.level === 'ground' && L.from.z > -1 && L.to.z > -1) continue;
       for (let t = 0; t <= L.len; t += 0.7) {
         L.center(t, o);
-        if (o.z > UG) continue;
+        if (o.z > UG || this.wet(o)) continue;
         const w1 = L.outer(t) + L.road.cl.sh + 0.2, w0 = L.road.twoWay ? 0 : L.base - L.road.cl.sh - 0.2, sn = Math.sin(o.h), c = Math.cos(o.h);
         for (let a = w0; a <= w1; a += 0.7) {
           const x = Math.floor(o.x + sn * a - gx0), y = Math.floor(o.y - c * a - gy0), i = x / S | 0, j = y / S | 0;
@@ -88,6 +123,15 @@ const CScene = {
           m[(y - j * S) * S + (x - i * S)] = 1;
         }
       }
+    }
+    // 강 · 공원 — 그 안쪽 칸은 풀밭을 비우고 따로 깐다 (겹쳐 깔면 멀리서 두 면이 다투어 얼룩진다)
+    const AR = (this.net.map.areas || []);
+    for (const a of AR) {
+      const xs = a.pts.map((p) => p[0]), ys = a.pts.map((p) => p[1]), w = (a.w || 0) / 2;
+      const i0 = Math.max(0, Math.floor((Math.min(...xs) - w - gx0) / cs)), i1 = Math.min(nx - 1, Math.floor((Math.max(...xs) + w - gx0) / cs)), j0 = Math.max(0, Math.floor((Math.min(...ys) - w - gy0) / cs)), j1 = Math.min(ny - 1, Math.floor((Math.max(...ys) + w - gy0) / cs));
+      if (a.kind === 'river') { for (let i = i0; i <= i1; i++) { const x = gx0 + (i + 0.5) * cs; let k = 0; while (k < a.pts.length - 2 && a.pts[k + 1][0] < x) k++; const p = a.pts[k], q = a.pts[k + 1], y = p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]); for (let j = Math.max(0, Math.ceil((y - w * 0.93 - gy0) / cs)); j < Math.min(ny, Math.floor((y + w * 0.93 - gy0) / cs)); j++) if (!trench.has(j * nx + i)) cut[j * nx + i] = 1; } }
+      else for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (!trench.has(j * nx + i) && inArea([a], gx0 + (i + 0.5) * cs, gy0 + (j + 0.5) * cs, 0) && !this.nearEdge(a, gx0 + (i + 0.5) * cs, gy0 + (j + 0.5) * cs, cs)) cut[j * nx + i] = 1;
+      this.area(M, a, gx0, gx1);
     }
     const g = NX(CCOL.grass), z = -0.06, e = 0.1;    // ★ e — 줄끼리 조금 겹친다. 칸 수가 다른 줄이 맞닿는 틈으로 하늘이 흰 점처럼 비쳤다
     const row = (xa, xb, ya, yb) => M.quad([xa - e, ya - e, z], [xb + e, ya - e, z], [xb + e, yb + e, z], [xa - e, yb + e, z], g);
@@ -110,6 +154,34 @@ const CScene = {
     M.quad([gx0 - F, gy1, zf], [gx1 + F, gy1, zf], [gx1 + F, gy1 + F, zf], [gx0 - F, gy1 + F, zf], f);
     M.quad([gx0 - F, gy0, zf], [gx0, gy0, zf], [gx0, gy1, zf], [gx0 - F, gy1, zf], f);
     M.quad([gx1, gy0, zf], [gx1 + F, gy0, zf], [gx1 + F, gy1, zf], [gx1, gy1, zf], f);
+  },
+  /** 물 밑인가 — 강 밑 지하 고속도로는 다 묻혀 있다 */
+  wet(o) { const a = this.net.map.areas; return !!a && inArea(a, o.x, o.y, 2, 'river'); },
+  nearEdge(a, x, y, m) { const P = a.pts; for (let i = 0, k = P.length - 1; i < P.length; k = i++) { const dx = P[i][0] - P[k][0], dy = P[i][1] - P[k][1], t = clamp(((x - P[k][0]) * dx + (y - P[k][1]) * dy) / (dx * dx + dy * dy || 1), 0, 1); if (Math.hypot(x - P[k][0] - dx * t, y - P[k][1] - dy * t) < m) return true; } return false; },
+  /** 강(물 · 호안) · 공원(잔디 · 산책로 · 나무) */
+  area(M, a, gx0, gx1) {
+    const P = a.pts;
+    if (a.kind === 'river') {
+      const wat = NX(CCOL.water), bank = NX(CCOL.bank), N = P.map((p, i) => { const u = P[Math.max(0, i - 1)], v = P[Math.min(P.length - 1, i + 1)], L = Math.hypot(v[0] - u[0], v[1] - u[1]); return [-(v[1] - u[1]) / L, (v[0] - u[0]) / L]; });
+      const at = (i, d, z) => [P[i][0] + N[i][0] * d, P[i][1] + N[i][1] * d, z], w = a.w / 2;
+      for (let i = 0; i + 1 < P.length; i++) {
+        if (P[i + 1][0] < gx0 || P[i][0] > gx1) continue;
+        M.quad(at(i, -w, -0.03), at(i + 1, -w, -0.03), at(i + 1, w, -0.03), at(i, w, -0.03), wat);
+        for (const s of [-1, 1]) M.quad(at(i, s * w, -0.02), at(i + 1, s * w, -0.02), at(i + 1, s * (w + 5), -0.02), at(i, s * (w + 5), -0.02), bank);
+      }
+      return;
+    }
+    let cx = 0, cy = 0; for (const p of P) { cx += p[0] / P.length; cy += p[1] / P.length; }
+    const lawn = NX(CCOL.park), path = NX(CCOL.pathway), rng = new RNG('park:' + Math.round(cx) + ',' + Math.round(cy)), ring = (k) => P.map((p) => [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k]);
+    for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; M.tri([cx, cy, -0.03], [p[0], p[1], -0.03], [q[0], q[1], -0.03], lawn); }
+    const A = ring(0.8), B = ring(0.8 - 7 / Math.max(60, Math.hypot(P[0][0] - cx, P[0][1] - cy)));
+    for (let i = 0; i < P.length; i++) { const k = (i + 1) % P.length; M.quad([A[i][0], A[i][1], -0.005], [A[k][0], A[k][1], -0.005], [B[k][0], B[k][1], -0.005], [B[i][0], B[i][1], -0.005], path); }
+    const big = Math.max(...P.map((p) => Math.hypot(p[0] - cx, p[1] - cy))), near = this.net.roads.filter((R) => R.g.x.some((x, i) => i % 12 === 0 && Math.hypot(x - cx, R.g.y[i] - cy) < big + 20));
+    for (let t = 0; t < Math.min(150, big * 0.42); t++) {
+      const u = rng.range(0, TAU), v = Math.sqrt(rng.next()) * big, x = cx + Math.cos(u) * v, y = cy + Math.sin(u) * v;
+      if (!inArea([a], x, y, 0) || near.some((R) => { for (let i = 0; i < R.g.n; i += 6) if (Math.hypot(R.g.x[i] - x, R.g.y[i] - y) < roadHalf(R) + R.cl.sw + 5) return true; return false; })) continue;
+      this.tree(M, rng, x, y, -0.03, rng.range(1.1, 1.9));
+    }
   },
   /** 구간 하나의 노면 · 보도 (구간 방향 오른쪽 몫, 일방통행이면 양쪽) */
   linkSurface(M, L, rng) {
@@ -223,6 +295,7 @@ const CScene = {
           M.quad(pt(sa, ea, za + 1.05), pt(sb, eb, zb + 1.05), pt(sb, ib, zb + 1.05), pt(sa, ia, za + 1.05), shade(CCOL.barrier, 1.08));
         }
       }
+      if (und && this.wet(o)) { lid = null; continue; }
       if (und) {          // 지하 — 양쪽 옹벽(땅 위 0.6 m 까지)
         for (const [ea, eb, s] of [[la, lb, 1], [ra, rb, -1]]) {
           M.quad(pt(sa, ea, za), pt(sb, eb, zb), pt(sb, eb, 0.6), pt(sa, ea, 0.6), shade(wall, 0.8));
@@ -496,7 +569,7 @@ const CScene = {
       const P = (a, b) => [lx + rx * a, ly + ry * a, hz + 0.25 + b];
       M.quad(P(-0.17, -0.17), P(0.17, -0.17), P(0.17, 0.17), P(-0.17, 0.17), CCOL.lampOff);
     }
-    this.heads.push({ L, N, f: [fx, fy], r: [rx, ry], lamps });
+    this.heads.push({ L, N, nid: N.id, rid: L.road.id, k: L.d > 0 ? 0 : 1, f: [fx, fy], r: [rx, ry], lamps });
   },
   /** 일시정지 표지 — 작은 길 정지선 오른쪽 */
   stopSign(M, L) {
@@ -612,11 +685,6 @@ const CScene = {
   drawStatic(gl, n, F) {
     if (!this.prog) return;
     const Lc = this.loc, W = gl.canvas.width, H = gl.canvas.height;
-    if (!this.uploaded) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.sp); gl.bufferData(gl.ARRAY_BUFFER, this.mesh.P, gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.sc); gl.bufferData(gl.ARRAY_BUFFER, this.mesh.C, gl.STATIC_DRAW);
-      this.uploaded = true;
-    }
     gl.useProgram(this.prog);
     gl.uniform3f(Lc.E, Render.cx, Render.cy, Render.cz);
     gl.uniform3f(Lc.R, Render.rx, Render.ry, Render.rz);
@@ -633,7 +701,17 @@ const CScene = {
       gl.bindBuffer(gl.ARRAY_BUFFER, bc); gl.enableVertexAttribArray(Lc.c); gl.vertexAttribPointer(Lc.c, 4, gl.UNSIGNED_BYTE, true, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, count);
     };
-    draw(this.buf.sp, this.buf.sc, this.mesh.n);
+    this.vertsSeen = 0; this.calls = 0;
+    for (const T of this.tiles.values()) {
+      if (!T.n || !this.seen(T.box)) continue;
+      if (!T.buf) {
+        T.buf = [gl.createBuffer(), gl.createBuffer()];
+        gl.bindBuffer(gl.ARRAY_BUFFER, T.buf[0]); gl.bufferData(gl.ARRAY_BUFFER, T.P, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, T.buf[1]); gl.bufferData(gl.ARRAY_BUFFER, T.C, gl.STATIC_DRAW);
+        T.P = T.C = null;             // 올린 뒤에는 GPU 만 갖고 있는다
+      }
+      draw(T.buf[0], T.buf[1], T.n); this.vertsSeen += T.n; this.calls++;
+    }
     if (this.dn) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cp); gl.bufferData(gl.ARRAY_BUFFER, this.dP.subarray(0, this.dn * 3), gl.STREAM_DRAW);
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cc); gl.bufferData(gl.ARRAY_BUFFER, this.dC.subarray(0, this.dn * 4), gl.STREAM_DRAW);
@@ -672,7 +750,9 @@ const CScene = {
     if (sim) for (const hd of this.heads) this.headLamps(em, hd);
     // 지하차도 덮개 — 반투명 (안의 차가 비친다)
     ctx.globalAlpha = opt.edit ? 0.35 : 0.62; Render.layer = 1;
-    for (const lid of this.lids) for (const q of lid) { Render.begin(); for (const p of q) Render.add(p[0], p[1], p[2]); Render.fill(PNIGHT ? '#20252c' : '#7d8a62'); }
+    for (const lid of this.lids) for (const q of lid) {
+      const dp = Render.depth(q[0][0], q[0][1], 0); if (dp < -30 || dp > 3000) continue;
+      Render.begin(); for (const p of q) Render.add(p[0], p[1], p[2]); Render.fill(PNIGHT ? '#20252c' : '#7d8a62'); }
     ctx.globalAlpha = 1; Render.layer = 0;
     if (opt.flow && sim) this.flowMap(ctx);
     if (opt.selN) this.ring(ctx, opt.selN.x, opt.selN.y, opt.selN.z + 0.1, Math.max(8, ...opt.selN.legs.map((l) => l.sb)) + 2, '#5fd0ff');
@@ -762,7 +842,7 @@ const CScene = {
       const s = Math.max(6, ...N.legs.map((l) => l.sb)) * 0.7;
       ctx.globalAlpha = 0.45; Render.begin();
       for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; Render.add(N.x + Math.cos(a) * s, N.y + Math.sin(a) * s, N.z + 0.05); }
-      Render.fill(LOS_COL[N.los]); ctx.globalAlpha = 0.72;
+      Render.fill(LOS_COL[N.los] || '#8a9096'); ctx.globalAlpha = 0.72;
     }
     ctx.globalAlpha = 1; Render.layer = 0;
   },
