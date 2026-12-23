@@ -16,7 +16,7 @@
     <nav class="switch plate" aria-label="시뮬레이터"></nav>
 
     <div id="lvBox" class="plate side a">
-      <div id="fullSign" class="full">빈자리</div>
+      <div id="fullSign" class="full">빈자리</div><div id="fullWhy"></div>
       <div class="hero"><b id="occPct">0%</b><span id="occAll">0 / 0</span></div>
       <div id="lvList"></div>
     </div>
@@ -66,21 +66,21 @@
       <div class="tabpage on" data-page="set" data-folds>
       <div class="sect">빠른 설정</div>
       <div class="presets long duo">
-        <button data-preset="tower"><b>주차타워</b><span>지상 6층</span></button>
+        <button data-preset="tower"><b>주차빌딩</b><span>지상 5층</span></button>
         <button data-preset="under"><b>지하주차장</b><span>지하 3층</span></button>
-        <button data-preset="mixed"><b>지상과 지하</b><span>지상 4층 · 지하 2층</span></button>
+        <button data-preset="mixed"><b>지상과 지하</b><span>지상 3층 · 지하 1층</span></button>
         <button data-preset="helix"><b>꼬불이 주차빌딩</b><span>나선 경사로</span></button>
         <button data-preset="mech"><b>기계식 주차타워</b><span>4기 × 12단</span></button>
         <button data-preset="office"><b>회사의 하루</b><span>아침 7시부터 출근과 퇴근</span></button>
-        <button data-preset="rush"><b>출근 몰림</b><span>한 시간에 520대 입차</span></button>
-        <button data-preset="leave"><b>퇴근 몰림</b><span>한 시간에 600대 출차</span></button>
+        <button data-preset="rush"><b>출근 몰림</b><span>한 시간에 520대가 온다</span></button>
+        <button data-preset="leave"><b>퇴근 몰림</b><span>한 시간에 600대가 나가려 한다</span></button>
       </div>
       <div class="sect">규모 <small>새로 지어야 반영</small></div>
       <div class="grid">
         <div class="fld"><label>형식</label><select id="c_kind"><option value="ramp">자주식 — 경사로로 직접 운전 (주차빌딩 · 지하주차장)</option><option value="mech">기계식 주차타워 — 승강기가 차를 넣고 꺼낸다</option></select><div class="hint">기계식은 가로 9.4 m 마다 탑 1기, 지상 층수 = 칸 단수(층마다 좌우 2칸), 지하 = 피트 단수. 세로는 쓰지 않는다.</div></div>
         <div class="fld"><label>층간 이동</label><select id="c_ramp"><option value="straight">평행 경사로 (분리형 직선)</option><option value="helix">꼬불이 (나선형 경사로 탑)</option></select><div class="hint">꼬불이는 건물 서쪽 벽 밖에 붙은 원통 탑 둘(북쪽 상행 · 남쪽 하행)을 한 층에 한 바퀴씩 돌고, 층마다 벽에 뚫린 출입구로 드나든다. 세로 58 m 이상.</div></div>
-        <div class="fld"><label>가로 (동서) <span class="val" id="v_W"></span></label><input type="range" id="c_W" min="36" max="160" step="2"><div class="hint">서쪽 7.6 m 는 경사로 칸. 통로 하나가 양쪽 주차열과 함께 16 m 를 쓴다.</div></div>
-        <div class="fld"><label>세로 (남북) <span class="val" id="v_D"></span></label><input type="range" id="c_D" min="34" max="120" step="2"><div class="hint">45 m 이상이면 남 · 북 가장자리에도 주차열을 둔다. 경사로 길이도 세로를 따른다.</div></div>
+        <div class="fld"><label>가로 (동서) <span class="val" id="v_W"></span></label><input type="range" id="c_W" min="40" max="168" step="16"><div class="hint">서쪽 7.6 m 는 경사로 칸. 통로 하나가 양쪽 주차열과 함께 16 m 를 써서 16 m 씩 늘어난다.</div></div>
+        <div class="fld"><label>세로 (남북) <span class="val" id="v_D"></span></label><input type="range" id="c_D" min="36" max="120" step="2"><div class="hint">46 m 이상이면 남 · 북 가장자리에도 주차열을 둔다. 경사로 길이도 세로를 따라, 36 m 에서 17 % 로 가장 가파르다.</div></div>
         <div class="fld"><label>지상 층수 <span class="val" id="v_U"></span></label><input type="range" id="c_U" min="0" max="15" step="1"><div class="hint">1층이 입구층. 0 이면 지면은 광장이고 주차는 지하에만.</div></div>
         <div class="fld"><label>지하 층수 <span class="val" id="v_B"></span></label><input type="range" id="c_B" min="0" max="8" step="1"><div class="hint">층고 3.2 m, 지하층은 옹벽으로 둘러싸인다.</div></div>
         <div class="fld"><label>시작 점유율 <span class="val" id="v_initOcc"></span></label><input type="range" id="c_initOcc" min="0" max="1" step="0.05"></div>
@@ -169,6 +169,7 @@
 <script src="js/util.js"></script>
 <script src="js/traffic.js"></script>
 <script src="js/render.js"></script>
+<script src="js/parking/maneuver.js"></script>
 <script src="js/parking/garage.js"></script>
 <script src="js/parking/park.js"></script>
 <script src="js/parking/pscene.js"></script>

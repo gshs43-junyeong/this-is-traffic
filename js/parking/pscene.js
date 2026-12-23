@@ -96,13 +96,14 @@ function carMesh(emit, v, x, y, z, h, p, covered, full) {
       emit.quad(P(F[0] * L + 0.012, yf - 0.18, lz0), P(F[0] * L + 0.012, yf + 0.18, lz0), P(F[0] * L + 0.012, yf + 0.18, lz1), P(F[0] * L + 0.012, yf - 0.18, lz1), '#e9eef2');
       q += 2;
     }
-    // 바퀴 — 바깥 면만 (차체가 위를 가린다)
-    const wr = 0.33, ax2 = L * 0.62;
-    for (const wx of [ax2, -ax2 * 0.98]) for (const sd of [1, -1]) {
+    // 바퀴 — 옆면 하나와, 앞뒤에서 볼 때의 두께 한 장 (옆면만 두면 앞 · 뒤에서 가는 막대로 보였다). 앞바퀴는 조향각만큼 돌린다
+    const wr = 0.33, st = v.mode === 'parked' ? 0 : v.steer || 0, cs = Math.cos(st), ss = Math.sin(st);
+    for (const wx of [L * 0.6, -L * 0.6]) for (const sd of [1, -1]) {
       // 바퀴 면을 차체 옆면보다 조금 안쪽에 두면 문턱 아래로만 보여 바퀴집처럼 보인다
-      const yy = (Wd - 0.13) * sd;
-      emit.quad(P(wx - wr, yy, 0.03), P(wx + wr, yy, 0.03), P(wx + wr, yy, wr * 1.6), P(wx - wr, yy, wr * 1.6), '#1c1e21');
-      q++;
+      const f = wx > 0, c = f ? cs : 1, s = f ? ss : 0, W = (a, b, z) => P(wx + a * c - b * s, (Wd - 0.13) * sd + a * s + b * c, z), t = -0.21 * sd;
+      emit.quad(W(-wr, 0, 0.03), W(wr, 0, 0.03), W(wr, 0, wr * 1.6), W(-wr, 0, wr * 1.6), '#1c1e21');
+      emit.quad(W(0, 0, 0.03), W(0, t, 0.03), W(0, t, wr * 1.5), W(0, 0, wr * 1.5), '#17191b');
+      q += 2;
     }
   }
   return q;
@@ -151,7 +152,12 @@ const PScene = {
   },
 
   /** 정점이 간선 위 높이로 어느 층에 속하나 */
-  lvAt(z) { const G = this.G; return clamp(Math.floor((z + 0.4) / G.H + G.B), 0, G.NL - 1); },
+  lvAt(z) {
+    const G = this.G;
+    // 기계식 탑 — 지상 칸은 1층 입고실 높이만큼 떠 있어 층고로 나눠서는 한 층 높게 나온다
+    if (G.mech) { let b = 0; for (const L of G.levels) if (L.z <= z + 0.4) b = L.i; return b; }
+    return clamp(Math.floor((z + 0.4) / G.H + G.B), 0, G.NL - 1);
+  },
 
   buildStatic() {
     const G = this.G, M = new MeshB(), H = G.H, W = G.W, D = G.D, RW = G.RW || PK.RW, SL = PK.slab;
@@ -238,6 +244,7 @@ const PScene = {
         A.quad([fx, y0 - 0.05, fz], [fx + 1.4, y0 - 0.05, fz], [fx + 1.4, y0 - 0.05, fz + 1.3], [fx, y0 - 0.05, fz + 1.3], lit2 ? '#f0d28a' : NX('#5d6a78'));
       }
     }
+    if (G.mech) A.quad([-0.6, 0, gz], [W + 0.6, 0, gz], [W + 0.6, D, gz], [-0.6, D, gz], NX(PCOL.pave));      // 탑 밑 바닥 (건물 자리는 지면을 비워 두었다)
     if (G.mech) this.mechFrame(A);          // 기계식 주차타워 — 강철 골조 (mech.js)
     else {
     /* --- 층 --- */
@@ -273,17 +280,17 @@ const PScene = {
       for (const s of G.stalls) {
         if (s.level !== i) continue;
         for (const sd of [-1, 1]) {
-          const lx = s.cx + s.ax * 1.25 * sd, ly = s.cy + s.ay * 1.25 * sd;
+          const lx = s.cx + s.ax * s.w / 2 * sd, ly = s.cy + s.ay * s.w / 2 * sd;
           const key = Math.round(lx * 10) + ',' + Math.round(ly * 10);
           if (seen.has(key)) continue; seen.add(key);
           M.rect(lx, ly, z + 0.022, s.hdg, PK.stallL / 2, 0.06, PCOL.line);
         }
         // 면 앞 끝선 (통로 경계) — 짧은 끝 표시
         const fx = s.cx - s.nx * 2.45, fy = s.cy - s.ny * 2.45;
-        M.rect(fx, fy, z + 0.022, s.hdg + Math.PI / 2, 1.25, 0.05, PCOL.line);
+        M.rect(fx, fy, z + 0.022, s.hdg + Math.PI / 2, s.w / 2, 0.05, PCOL.line);
         // 전용 구획 — 바닥색과 충전기
         if (s.type === 'dis' || s.type === 'ev') {
-          M.rect(s.cx, s.cy, z + 0.016, s.hdg, 2.4, 1.16, s.type === 'dis' ? '#2f5fa8' : '#2f8a55');
+          M.rect(s.cx, s.cy, z + 0.016, s.hdg, 2.4, s.w / 2 - 0.09, s.type === 'dis' ? '#2f5fa8' : '#2f8a55');
           // 바닥 표지 (흰 네모 안 기호 대신 단순한 흰 판)
           M.rect(s.cx - s.nx * 1.2, s.cy - s.ny * 1.2, z + 0.02, s.hdg, 0.45, 0.45, '#e8ecef');
           if (s.type === 'ev') {            // 면 안쪽 끝의 충전기

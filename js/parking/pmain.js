@@ -4,19 +4,19 @@
 'use strict';
 
 const PCFG_DEFAULT = {
-  W: 64, D: 52, U: 4, B: 2,
+  W: 56, D: 52, U: 3, B: 1,
   inRate: 220, outRate: 200, thruRate: 240, initOcc: 0.55,
   revShare: 0.7, gate: 'lpr', guide: false, balk: 7, seed: 7, lanes: 1, kind: 'ramp', pattern: 'flat', throat: 0, road: 1, fullGate: 'stop', ramp: 'straight',
 };
 const PPRESETS = {
-  tower: { W: 52, D: 46, U: 6, B: 0, inRate: 200, outRate: 160, initOcc: 0.5, label: '주차타워' },
+  tower: { W: 56, D: 46, U: 5, B: 0, inRate: 200, outRate: 160, initOcc: 0.5, label: '주차타워' },
   under: { W: 72, D: 56, U: 0, B: 3, inRate: 240, outRate: 220, initOcc: 0.6, label: '지하주차장' },
-  mixed: { W: 64, D: 52, U: 4, B: 2, inRate: 220, outRate: 200, initOcc: 0.55, label: '복합' },
-  rush: { W: 64, D: 52, U: 3, B: 2, inRate: 520, outRate: 60, initOcc: 0.7, label: '출근 몰림' },
-  leave: { W: 64, D: 52, U: 3, B: 2, inRate: 40, outRate: 600, initOcc: 0.95, label: '퇴근 몰림' },
-  office: { W: 64, D: 52, U: 3, B: 2, inRate: 300, outRate: 300, initOcc: 0.05, pattern: 'office', label: '업무시설 하루' },
+  mixed: { W: 56, D: 52, U: 3, B: 1, inRate: 220, outRate: 200, initOcc: 0.55, label: '복합' },
+  rush: { W: 56, D: 52, U: 3, B: 1, inRate: 520, outRate: 60, initOcc: 0.7, label: '출근 몰림' },
+  leave: { W: 56, D: 52, U: 3, B: 1, inRate: 40, outRate: 600, initOcc: 0.95, label: '퇴근 몰림' },
+  office: { W: 56, D: 52, U: 3, B: 1, inRate: 300, outRate: 300, initOcc: 0.05, pattern: 'office', label: '업무시설 하루' },
   mech: { kind: 'mech', W: 40, D: 52, U: 12, B: 0, inRate: 120, outRate: 100, initOcc: 0.6, label: '기계식 주차타워' },
-  helix: { ramp: 'helix', W: 72, D: 60, U: 5, B: 1, inRate: 220, outRate: 200, initOcc: 0.55, label: '꼬불이 주차빌딩' },
+  helix: { ramp: 'helix', W: 72, D: 60, U: 4, B: 1, inRate: 220, outRate: 200, initOcc: 0.55, label: '꼬불이 주차빌딩' },
 };
 
 /** 기계식 승강기 단계 → 고른 차 칸의 상태 글 */
@@ -66,6 +66,8 @@ const PApp = {
     const c = this.cfg;
     c.U = clamp(c.U | 0, 0, 20); c.B = clamp(c.B | 0, 0, 10);
     if (c.U + c.B < 1) c.U = 1;
+    if (c.kind !== 'mech') c.W = Math.round(gridW(c.W));      // 통로 간격에 맞춘 실제 폭 (예전 설정의 어중간한 폭도 여기서 맞춘다)
+    c.D = Math.max(MIN_D, c.D);
     const mech = c.kind === 'mech';
     this.G = mech ? buildMech(c) : buildGarage(c);
     this.sim = mech ? new MechSim(this.G, c) : new ParkSim(this.G, c);
@@ -74,7 +76,8 @@ const PApp = {
     this.sim.onPed = (p) => { if (this.sel === p.car && !p.toCar && (this.mode === 'follow' || this.mode === 'driver')) { this.sel = p; if (this.mode === 'driver') this.setMode('follow'); } };
     this.sim.onPedEnd = (p) => { if (this.sel === p) { this.sel = p.car; if (!p.toCar) this.setMode('orbit'); } };
     if (Render.gl) PScene.uploaded = false;
-    this.cut = this.G.NL - 1;
+    // 처음 보이는 층 — 맨 위의 주차하는 층 (지하뿐이면 광장을 걷고 지하 1층부터)
+    this.cut = this.G.NL - 1; while (this.cut > 0 && !this.G.levels[this.cut].park) this.cut--;
     this.sel = null; this.mode = 'orbit';
     const G = this.G;
     this.cam.tx = G.W / 2; this.cam.ty = G.D / 2 - 4; this.cam.tz = G.levels[this.cut].z;
@@ -137,6 +140,14 @@ const PApp = {
     if (this.mode === 'driver' && (!this.sel || this.sel.pts)) this.mode = 'follow';
     if (this.mode === 'follow' && this.sel) {
       const s = this.sel;
+      if (G.mech && s.stall && s.stall.tower && s.mode !== 'drive' && !s.pts) {      // 탑 안의 차 — 앞에서 같은 높이로 오르내리며 본다
+        const w = [s.stall.tower.x + 5, -13, Math.max(3, s.z + 2.5)];
+        this.fPos = this.fPos ? this.fPos.map((p, i) => p + (w[i] - p) * (1 - Math.exp(-dt / 0.3))) : w;
+        const [px, py, pz] = this.fPos, dx = s.x - px, dy = s.y - py;
+        this.camPose = { x: px, y: py, z: pz, yaw: Math.atan2(dy, dx), pitch: Math.atan2(s.z + 0.8 - pz, Math.hypot(dx, dy)) };
+        this.cut = G.NL - 1; this.fYaw = null;
+        return;
+      }
       const k = 1 - Math.exp(-dt / 0.35);
       const wantYaw = s.h;
       this.fYaw = this.fYaw == null ? wantYaw : this.fYaw + wrapPi(wantYaw - this.fYaw) * k;
@@ -318,7 +329,7 @@ const PApp = {
     if (pick.kind === 'tower') {
       this.setMode('orbit');
       Object.assign(this.cam, { tx: pick.T.x + 0.6, ty: 1.5, dist: 20 + Math.random() * 8, yaw: Math.PI / 2 + (Math.random() - 0.5) * 0.9, pitch: -0.32 });
-      this.cut = 0;
+      this.cut = G.NL - 1;                               // ★ 아래층만 남기면 그 위의 차가 모두 숨어 탑이 빈 것으로 보인다
       this.tourT = 16 + Math.random() * 6;
     } else {
       this.setMode('follow');
@@ -326,7 +337,7 @@ const PApp = {
     }
   },
   followRandom() {
-    const c = this.sim.cars.filter((v) => (v.mode === 'drive' && v.inside) || v.mode === 'man');
+    const c = this.sim.cars.filter((v) => (v.mode === 'drive' && v.inside) || v.mode === 'man' || v.mode === 'mech');
     if (!c.length) { this.toast('지금 움직이는 차가 없습니다', 2); return; }
     this.sel = this.sim.rng.pick(c);
     this.setMode('follow');
@@ -614,24 +625,42 @@ const PApp = {
     } catch (e) { $('#estOut').textContent = '배치 불가: ' + e.message; }
   },
 
+  /** 층 목록. ★ 줄은 한 번만 만들고 값만 바꾼다 — 0.25 초마다 다시 만들면 누르는 사이 줄이 사라져 마우스로 열에 넷이 안 먹었다 */
+  levelList(S) {
+    const G = this.G;
+    if (this.lvG !== G) {
+      this.lvG = G; this.lvRows = [];
+      const box = $('#lvList'); box.innerHTML = '';
+      for (let i = G.NL - 1; i >= 0; i--) {
+        const L = G.levels[i], und = L.z < -0.5, g0 = !und && (i === 0 || G.levels[i - 1].z < -0.5), el = document.createElement('div');
+        el.className = 'lv' + (und ? ' und' : '') + (g0 ? ' g0' : ''); el.tabIndex = 0; el.setAttribute('role', 'button');
+        el.innerHTML = `<b>${L.name}</b><span class="bar"><i></i></span><em></em>`;
+        el.onclick = () => this.setCut(i);
+        el.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.setCut(i); } };
+        box.appendChild(el);
+        this.lvRows[i] = { el, bar: el.querySelector('i'), em: el.querySelector('em') };
+      }
+    }
+    for (let i = 0; i < G.NL; i++) {
+      const R = this.lvRows[i], p = S.per[i], f = p.n ? p.occ / p.n : 0, t = p.n ? String(p.free) : '광장';
+      R.el.classList.toggle('cur', i === this.cut); R.el.setAttribute('aria-pressed', String(i === this.cut));
+      R.bar.style.width = (f * 100).toFixed(1) + '%'; R.bar.style.background = f > 0.95 ? 'var(--stop)' : f > 0.8 ? 'var(--slow)' : 'var(--go)';
+      if (R.em.textContent !== t) { R.em.textContent = t; R.el.setAttribute('aria-label', `${G.levels[i].name} ${p.n ? '빈자리 ' + p.free : '광장'}`); }
+    }
+  },
   hud() {
     const S = this.sim.summary(), G = this.G;
     this.lastS = S;
-    // 층별 점유
-    let h = '';
-    for (let i = G.NL - 1; i >= 0; i--) {
-      const L = G.levels[i], p = S.per[i];
-      const f = p.n ? p.occ / p.n : 0;
-      const col = f > 0.95 ? 'var(--stop)' : f > 0.8 ? 'var(--slow)' : 'var(--go)', und = L.z < -0.5, g0 = !und && (i === 0 || G.levels[i - 1].z < -0.5);
-      h += `<div class="lv${i === this.cut ? ' cur' : ''}${und ? ' und' : ''}${g0 ? ' g0' : ''}" data-lv="${i}"><b>${L.name}</b><span class="bar"><i style="width:${(f * 100).toFixed(1)}%;background:${col}"></i></span><em>${p.n ? p.n - p.occ : '광장'}</em></div>`;
-    }
-    $('#lvList').innerHTML = h;
-    for (const el of $$('#lvList .lv')) el.onclick = () => this.setCut(+el.dataset.lv);
+    this.levelList(S);
     $('#occAll').textContent = `${S.occ} / ${S.total}`;
     $('#occPct').textContent = Math.round(S.occ / Math.max(1, S.total) * 100) + '%';
-    const full = S.free <= S.hunting;
+    /* 간판의 수는 층별 빈 면을 모두 더한 값과 늘 같다. 만차는 차단기가 일반 차를 막는 때(park.js admit)와 같은 셈 —
+       빈 면이 남았는데 만차면 왜 그런지 아래에 적는다 */
+    const full = S.open <= 0;
     $('#fullSign').className = full ? 'full on' : 'full';
-    $('#fullSign').innerHTML = full ? '만차' : `빈자리<b>${Math.max(0, S.free - S.hunting)}</b>`;
+    $('#fullSign').innerHTML = full ? '만차' : `빈자리<b>${S.free}</b>`;
+    const N = { dis: '장애인', ev: '충전', mini: '경형' }, only = Object.keys(N).filter((k) => S.freeBy[k]).map((k) => `${N[k]} ${S.freeBy[k]}`).join(' · ');
+    $('#fullWhy').textContent = !full || !S.free ? '' : S.freeBy.gen ? `빈 ${S.free}면 — 찾는 차 몫` : `전용 면만 남음 — ${only}`;
     const st = (id, v) => { $(id).textContent = v; };
     if (this.G.mech) {
       st('#kHunt', '도는 승강기'); st('#kMan', '넣고 빼는 중'); st('#kQin', '입고 대기');
@@ -761,7 +790,7 @@ const PApp = {
       }
       // 입구 · 출구
       // 입구 안내판 — 빈자리 수 (찾는 차 몫은 뺀다) · 만차
-      const S = this.lastS || this.sim.summary(), freeN = Math.max(0, S.free - S.hunting);
+      const S = this.lastS || this.sim.summary(), freeN = S.open > 0 ? S.free : 0;
       const openG = this.cfg.fullGate === 'open';
       for (const [ed, t] of [[G.gated.find((e) => e.kind === 'entry'), freeN ? `입구 · 빈자리 ${freeN}` : openG ? '입구 · 만차 (들여보냄)' : '입구 · 만차'], [G.gated.find((e) => e.kind === 'exit'), '출구']]) {
         const q0 = ed.at(ed.gate.s - 6), q = Render.point(q0.x, q0.y, 2.6);

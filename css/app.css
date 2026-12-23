@@ -333,3 +333,13 @@ body.spec #keys { display: none !important; }
 #ribbon { position: relative; }
 #mapTip { position: absolute; bottom: 100%; left: 0; margin-bottom: -10px; background: #0a0c0df0; border-radius: 4px; padding: 5px 10px; font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 2; } #mapTip b { font-size: 15px; }
 @media (min-width: 761px) and (max-width: 1240px) and (min-height: 481px) { #specBar { top: calc(var(--edge) + var(--sat) + 158px); } #specBar .lbl { display: none; } body.spec #toast { top: calc(var(--edge) + var(--sat) + 216px); } }
+
+/* ===== 주차장 전용 ===== */
+#fullWhy { font-size: 12.5px; color: var(--mute); margin: -7px 0 10px; } #fullWhy:empty { display: none; }
+.lv:focus-visible { outline: 3px solid var(--lead); outline-offset: -2px; }
+/* 휴대폰 세로 — 흐름 칸은 다섯 줄만 (도표 · 기록은 설정의 분석 탭에) */
+@media (max-width: 760px) {
+  .park #flowBox { display: block; right: 10px; left: 198px; width: auto; padding: 8px 11px; } .park #flowBox .row { font-size: 13px; } .park #flowBox > canvas, .park #flowBox > .leg, .park #flowBox > #evLog, .park #flowBox > .more { display: none; }
+  body.park.drawer #flowBox, body.park.picked #flowBox { display: none; }
+}
+/* ===== 주차장 전용 끝 ===== */

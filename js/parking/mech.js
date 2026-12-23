@@ -89,6 +89,7 @@ function buildMech(cfg) {
   G.parkEdges = [];
   G.entry = G.towers[0].lin; G.exit = G.towers[0].lout; G.entryEnd = G.towers[0].bayIn;
   G.yt = D; G.yb = 0; G.y_rt = D; G.y_rb = 0;
+  buildConflicts(G);
   return G;
 }
 
@@ -114,8 +115,7 @@ class MechSim extends ParkSim {
     if (!v.towerPick) {
       let best = null, bc = Infinity;
       for (const T of this.G.towers) {
-        const free = this.G.stalls.some((s) => s.tower === T && s.state === 'free');
-        if (!free) continue;
+        if (this.room(T) <= 0) continue;
         const c = T.lin.cars.length * 1.0 + T.q.length * 0.8 + (T.state !== 'idle' ? 0.5 : 0) + this.rng.next() * 0.3;
         if (c < bc) { bc = c; best = T; }
       }
@@ -141,7 +141,14 @@ class MechSim extends ParkSim {
     this.peds.push(p);
     v.mechPed = p;
   }
-  admit() { return this.G.stalls.some((s) => s.state === 'free'); }
+  /** 탑의 빈 칸에서 이미 줄 선 차 몫을 뺀 수 — ★ 빈 칸만 보면 마지막 한 칸을 보고 여러 대가 들어와 문 앞에서 끝없이 기다린다 */
+  room(T) {
+    let n = 0; for (const s of this.G.stalls) if (s.tower === T && s.state === 'free') n++;
+    for (const c of T.lin.cars) n--;
+    for (const c of this.G.streetIn.cars) if (c.towerPick === T) n--;
+    return n;
+  }
+  admit() { return this.G.towers.some((T) => this.room(T) > 0); }
   sub(dt) {
     super.sub(dt);
     for (const T of this.G.towers) this.towerStep(T, dt);
@@ -230,7 +237,8 @@ class MechSim extends ParkSim {
         }
         break;
       case 'board':
-        if (f >= 1) { T.p1 = { x: T.x - 1.4, y: -0.6 - v.len / 2 }; go('out', 3.5); v.driverAway = false; }
+        // 진출로에 앞서 나간 차가 아직 서 있으면(도로가 막힌 때) 기다린다
+        if (f >= 1 && !T.lout.cars.some((c) => c.s - c.len < v.len + 0.8)) { T.p1 = { x: T.x - 1.4, y: -0.6 - v.len / 2 }; go('out', 3.5); v.driverAway = false; }
         break;
       case 'out':
         v.x = lerp(T.x, T.p1.x, ease); v.y = lerp(T.cy, T.p1.y, ease); v.z = 0;

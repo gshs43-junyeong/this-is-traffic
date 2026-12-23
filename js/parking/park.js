@@ -600,11 +600,12 @@ class ParkSim {
       // 길이 끝 (경로가 안 정해졌다)
       let nx = v.route[k + 1];
       if (!nx && dN < look + 12 && !G.sinks.has(nd.id) && nd.outs.length && !v.plan) { this.planAhead(v, k - v.ri + 1); nx = v.route[k + 1]; }
-      if (!nx) { if (!G.sinks.has(nd.id)) { obst(Math.max(0.05, dN), 0, 'end'); room = Math.min(room, dN); } break; }
+      if (!nx) { if (!G.sinks.has(nd.id)) { obst(Math.max(0.05, dN), 0, 'end'); if (!nd.outs.length) room = Math.min(room, dN); } break; }
       base += ed.len; k++;
       ed = nx;
       if (base > look + 12) break;
     }
+    v.zby = lead;
     v.leadGap = lead ? leadD - lead.len : Infinity;
     // 내 차체가 쓸고 갈 자리에 걸린 것
     if (fresh) W.curv = curv; else curv = W.curv;
@@ -612,7 +613,7 @@ class ParkSim {
     for (let i = 0; i < W.h.length; i += 3) {
       const g = Math.max(0, W.h[i] - (v.s - W.s)), vl = W.h[i + 1];
       obst(Math.max(0.05, g + v.s0 - 0.45), vl, W.h[i + 2]);
-      room = Math.min(room, g + (vl > 0.8 ? vl * 2 : 0));
+      const r = g + (vl > 0.8 ? vl * 2 : 0); if (r < room) { room = r; v.zby = W.h[i + 2]; }
     }
     // 합류점 — 충돌 구역을 통째로 잡아야 정지선을 넘는다
     for (let i = 0; i < M.length; i++) {
@@ -655,11 +656,11 @@ class ParkSim {
    */
   takeZone(v, M, i, room, lead, leadD) {
     let j = i;
-    while (j + 1 < M.length && M[j + 1].stop < M[j].d + v.len + 0.8) j++;
+    while (j + 1 < M.length && M[j + 1].stop < M[j].d + v.len - 0.4) j++;
     // 너머에 설 자리가 없거나 고리가 꽉 찼으면 못 들어간다 — 그런 차는 기다린 시간을 내세우지도 못한다(zok). 안 그러면
     // 들어갈 수 없는 차의 차례를 지키느라 들어갈 수 있는 차까지 선다
     v.zring = false;
-    v.zok = room >= M[j].d + v.len + 0.8;
+    v.zok = room >= M[j].d + v.len - 0.2;
     for (let k = i; k <= j && v.zok; k++) if (this.ringFull(M[k].nd.outs[0], M[k].ed)) { v.zok = false; v.zring = true; }
     if (!v.zok) return false;
     const waited = v.zw === M[i].nd ? this.time - (M[i].nd.lock.wait.get(M[i].ed) || { t: this.time }).t : 0;
@@ -672,7 +673,7 @@ class ParkSim {
       for (const [e, w] of L.wait) {
         if (w.v.zw !== m.nd || w.v.mode !== 'drive') { L.wait.delete(e); continue; }
         // 자리가 모자라 못 든 차라도 나와 같은 곳으로 가면, 내가 들 자리가 생겼을 때 그 차도 들 수 있다
-        if (e !== m.ed && (w.v.zok || (!w.v.zring && this.after(w.v, m.nd) === this.after(v, m.nd))) && this.time - w.t > this.patience(m.nd, e) && this.time - w.t > waited && (v.v < 0.6 || m.stop > v.v * v.v / 3.2)) return false;
+        if (e !== m.ed && (w.v.zok || (!w.v.zring && w.v.zby !== v && this.after(w.v, m.nd) === this.after(v, m.nd))) && this.time - w.t > this.patience(m.nd, e) && this.time - w.t > waited && (v.v < 0.6 || m.stop > v.v * v.v / 3.2)) return false;
       }
     }
     // 곁가지에서 들어가는 차는 본선 차가 2.8 초 안에 닿으면 기다린다. 3 초를 넘기면 끼어든다
@@ -716,9 +717,9 @@ class ParkSim {
     for (let k = v.res.length - 1; k >= 0; k--) {
       const nd = v.res[k];
       let passed = true, acc = 0;
-      for (let i = v.ri; i >= 0; i--) {                 // 지나온 쪽 — 꽁무니가 노드를 0.8 m 넘었나
+      for (let i = v.ri; i >= 0; i--) {                 // 지나온 쪽 — 꽁무니가 노드를 넘었나 (정지선을 0.5 m 넉넉히 잡아 두어 조금 걸쳐도 닿지 않는다)
         const e = v.route[i];
-        if (e.from === nd) { passed = acc + v.s - v.len > 0.8; break; }
+        if (e.from === nd) { passed = acc + v.s - v.len > -0.3; break; }
         if (i > 0) acc += v.route[i - 1].len;
       }
       // 아직 앞에 있으면 쥐고 있는다 — 다만 한 바퀴 돌아 다시 만날 먼 앞은 셈하지 않는다(쥔 채로 층을 돌아 모두를 막았다)
@@ -1324,23 +1325,26 @@ class ParkSim {
   summary() {
     const G = this.G;
     let occ = 0, res = 0;
-    const per = G.levels.map(() => ({ n: 0, occ: 0 }));
+    const per = G.levels.map(() => ({ n: 0, occ: 0, free: 0 }));
     for (const s of G.stalls) {
       per[s.level].n++;
       if (s.state === 'occ' || s.state === 'leave') { occ++; per[s.level].occ++; }
       else if (s.state === 'res') res++;
+      else per[s.level].free++;
     }
     let hunting = 0, man = 0, qIn = 0, qOut = 0, inside = 0, wantOut = 0;
     for (const v of this.cars) {
       if (v.mode === 'man') man++;
       if (v.inside && v.mode === 'drive') inside++;
       if (v.inside && v.searching) hunting++;
-      if (v.mode === 'parked' && v.leaving) wantOut++;
+      if (v.mode === 'parked' && v.leaving && !v.driverAway) wantOut++;      // 운전자가 아직 걸어오는 차는 기다리는 차가 아니다
       if (v.mode === 'drive' && v.role === 'park' && !v.inside && !v.done && (v.edge.kind === 'entry' || (v.edge === G.street[0] && v.v < 1.5 && v.edge.len - v.s < 60))) qIn++;
       if (v.mode === 'drive' && v.leaving && !v.done && (v.edge.kind === 'exit' || (v.edge === G.exit.from.ins[0] && v.v < 0.5))) qOut++;
     }
     const avg = (a, n) => { const b = a.slice(-n); return b.length ? b.reduce((p, q) => p + q, 0) / b.length : 0; };
+    const V = this.vacancy();
     return {
+      open: G.mech ? (this.admit() ? 1 : 0) : V.gen, freeBy: V.free,      // open: 일반 차가 더 들어올 수 있는 수 (만차 판정과 같은 셈)
       total: G.stalls.length, occ, res, free: G.stalls.length - occ - res, per,
       hunting, man, qIn, qOut, inside, wantOut, coming: (this.pending | 0) + (this.batch | 0),
       inN: this.st.inN, outN: this.st.outN, lost: this.st.lost, gaveUp: this.st.gaveUp, unjam: this.st.unjam | 0,
