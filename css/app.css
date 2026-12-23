@@ -335,7 +335,7 @@ body.spec #keys { display: none !important; }
 @media (min-width: 761px) and (max-width: 1240px) and (min-height: 481px) { #specBar { top: calc(var(--edge) + var(--sat) + 158px); } #specBar .lbl { display: none; } body.spec #toast { top: calc(var(--edge) + var(--sat) + 216px); } }
 
 /* ================= 도시 편집기 — 작은 화면 · 넘친 수요 ================= */
-.city #capMsg { margin: 9px 0 0; padding: 7px 9px; border-radius: 4px; background: var(--wash); border-left: 3px solid var(--slow); font-size: 13.5px; line-height: 1.4; }
+.city .row[hidden] { display: none; } .city #capMsg { margin: 9px 0 0; padding: 7px 9px; border-radius: 4px; background: var(--wash); border-left: 3px solid var(--slow); font-size: 13.5px; line-height: 1.4; }
 #editBar .efix { display: inline-flex; gap: 6px; } #eMore { display: none; } #eMore svg { width: 15px; height: 15px; margin-left: 2px; }
 #eTip { display: flex; align-items: center; gap: 10px; min-height: 22px; } #eStop { min-height: 30px; padding: 0 12px; font-size: 13px; border: 1px solid var(--rule); } #eStop[hidden] { display: none; }
 #propBox .hd { margin: 0 0 8px; } #propBox .hd .fold { all: unset; cursor: pointer; flex: 1; display: flex; align-items: center; gap: 6px; } #propBox .hd .fold:focus-visible { outline: 2px solid var(--lead); outline-offset: 2px; } #propBox .hd .fold svg { width: 16px; height: 16px; opacity: .7; }

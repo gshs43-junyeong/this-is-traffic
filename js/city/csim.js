@@ -55,8 +55,12 @@ class CitySim {
     this.bldOK = net.blds.filter((B) => B.lane);
     this.tTrip = this.nextExp(cfg.demand);
     this.histT = 0;
+    this.ped = null;
     this.retime();
+    if (cfg.ped > 0 && typeof CPeds !== 'undefined') this.ped = new CPeds(this, cfg.ped);
   }
+  /** 보행자를 켜고 끈다 — 달리는 차는 그대로 (신호 계획은 부르는 쪽이 새로) */
+  setPed(level) { if (this.ped) { this.ped.drop(); this.ped = null; } if (level > 0) this.ped = new CPeds(this, level); }
   nextExp(rate) { return rate > 0 ? this.rng.exp(3600 / rate) : Infinity; }
   /** 신호 시작 어긋남 — 연동이면 동쪽으로 가는 직진 녹색이 45 km/h 로 번지게 */
   retime() {
@@ -183,6 +187,7 @@ class CitySim {
     if (t.o.bld) {                                  // 건물 문 → 진출로
       const B = t.o.bld, p = B.dout;
       if (p.cars.length && p.cars[0].s < v.len + 4) return false;
+      if (this.ped && !this.ped.free(B)) return false;            // 문 앞 보도를 사람이 지나는 중
       v.edge = p; v.s = 0; v.v = 0; p.cars.unshift(v);
       B.queue--; B.occ--; B.nOut++; this.st.bOut++;
     } else {
@@ -271,6 +276,7 @@ class CitySim {
       if (v.teleport || this.advance(v)) fin.push(v);
     }
     for (const v of fin) this.finish(v);
+    if (this.ped) this.ped.step(dt);
     this.histT += dt;
     if (this.histT >= 10) { this.histT = 0; this.record(); }
   }
@@ -281,7 +287,7 @@ class CitySim {
     const L = e.link, want = this.wantLanes(v, L), dEnd = e.len - v.s, ok = want.includes(e);
     const c = e.cAt(v.s);
     // ★ 끝내 차로를 못 바꿔 서 있으면 이 차로에서 갈 수 있는 길로 바꾼다 (안 그러면 그 차로가 영영 막힌다)
-    if (!ok && dEnd < 4 && v.v < 0.5 && v.stopT > 8 && e.outTo.size) { this.detour(v); return; }
+    if (!ok && e.stopS - v.s < 4 && v.v < 0.5 && v.stopT > 8 && e.outTo.size) { this.detour(v); return; }
     let dir = 0;
     if (!ok) { let best = want[0]; for (const w of want) if (Math.abs(w.r - e.r) < Math.abs(best.r - e.r)) best = w; dir = best.r > e.r ? 1 : -1; }
     if (!ok && dEnd < Math.max(80, v.v * 5)) { const t = this.side(e, dir, c); if (t) t.req.push(v); }
@@ -299,6 +305,7 @@ class CitySim {
       }
     }
     if (!target) return;
+    if (this.ped && L.xin && L.xin.ps.length && e.stopS - v.s < v.v * v.v / 7 + 5) return;      // 횡단보도에 사람이 있으면 정지선 앞에서 끼어들지 않는다 — 옮긴 차로의 사람 앞에서 못 섰다
     const s2 = target.sAtC(c);
     const { lead, fol } = this.around(target, s2);
     let gL = lead ? lead.s - lead.len - s2 : 1e9, gF = fol ? s2 - v.len - fol.s : 1e9;
@@ -356,7 +363,7 @@ class CitySim {
     let rear = out.len;                              // 마지막 차가 섰을 때의 꼬리
     for (let i = q.length - 1; i >= 0; i--) { const c = q[i]; rear = (c.v < 1 ? c.s : Math.max(c.s, Math.min(out.len, rear - 2))) - c.len; }
     for (const k of out.inConns) for (const c of k.cars) rear -= c.len + 2;
-    return rear > v.len + 2.5;
+    return rear > v.len + 2.5 + (this.ped && out.link.xout ? 4.2 : 0);      // 보행자가 있으면 건너편 횡단보도도 비워 둔다
   }
   /** 교차로 안이 비었나 — 엇갈리는 길 위에 아직 엇갈림 점을 못 지난 차가 있으면 아니다.
       ahead 면 나보다 먼저인 길(높은 순위, onlyGreen 이면 녹색인 길)로 곧 들어올 차도 본다 */
@@ -440,12 +447,18 @@ class CitySim {
       if (v.dest.bld && v.dest.bld.lane === e && last) {
         const ds = v.dest.bld.sIn - v.s;
         if (ds > -0.5) { const va = Math.sqrt(2 * 1.8 * Math.max(0, ds)) + 3.5; if (va < vDes) vDes = va; lim(1e4, 0); }
+        if (this.ped && ds > -0.5 && ds < 12 && ((lead && lead.s < v.dest.bld.sIn) || !this.ped.claim(v.dest.bld, v))) lim(Math.max(0.05, ds - 0.4), v.v);
         if (lead && ds < 15 && gap - ds < 4) lim(Math.max(0.1, ds + 0.5), v.v);      // 앞차 꼬리가 꺾을 자리를 막고 있다
       }
       const N = L.to;
+      if (this.ped && v.conn) {
+        const sd = e.stopS - v.s;
+        if (sd > 0.3 && sd < 45 && this.ped.holdIn(v, v.conn, sd)) { lim(Math.max(0.05, sd - 0.2), v.v); if (v.go && sd > -0.2) v.go = false; }
+        else if (sd <= 0.3 && this.ped.holdOn(v, e)) lim(0.1, v.v);
+      }
       if (N.ctl !== 'gate') {
         if (!v.conn) {
-          if (!(v.dest.bld && v.dest.bld.link === L && last)) lim(Math.max(0.05, dist - 0.4), v.v);
+          if (!(v.dest.bld && v.dest.bld.link === L && last)) lim(Math.max(0.05, (e.stopS - v.s > -0.3 ? e.stopS - v.s : dist - 0.4) - 0.1), v.v);      // 차로를 못 바꾼 차도 정지선에 선다 (횡단보도를 막고 섰다)
         } else if (!v.go) {
           // ★ '정지선에 닿았다'는 IDM 정지 간격(s0, 1.6~2.4 m) 만큼 여유를 둔다 — 2 m 로 재면 영영 닿지 않아 일시정지에서 섰다
           const cn = v.conn, sd = e.stopS - v.s, near = v.s0 + 1.4;
@@ -473,6 +486,8 @@ class CitySim {
           if (stop) lim(Math.max(0.05, (N.ctl === 'signal' || N.ctl === 'stop' ? sd : dist - 0.4) - 0.2), v.v);
         }
       }
+    } else if (this.ped && e.kind === 'conn' && dist < 25 && this.ped.holdOut(v, e, dist)) {
+      lim(Math.max(0.05, dist - 0.3), v.v);
     } else if (e.kind === 'dout') {
       // 길가 차로로 끼어들 틈이 날 때까지 진출로 끝에서 기다린다
       const w = e.bld.sWait - v.s;
@@ -497,7 +512,7 @@ class CitySim {
     // 목적지 건물 — 길가 차로에서 진입로로
     if (e.kind === 'lane' && v.dest.bld && v.dest.bld.link === e.link && (v.ri === v.route.length - 1 || v.route[v.ri] !== e.link)) {
       const B = v.dest.bld;
-      if (e === B.lane && v.s >= B.sIn - 0.3) {
+      if (e === B.lane && v.s >= B.sIn - 0.3 && (!this.ped || this.ped.claim(B, v))) {
         this.remove(e, v); v.edge = B.din; v.s = 0; v.v = Math.min(v.v, 5); B.din.cars.unshift(v);
         return false;
       }
@@ -532,6 +547,7 @@ class CitySim {
       } else if (cur.kind === 'dout') {
         const B = cur.bld;
         this.remove(cur, v); v.edge = B.lane; v.s = B.sOut + (v.s - cur.len); v.prevE = cur; this.insertSorted(B.lane, v);
+        if (this.ped && B.pz) B.pz.tail = v;
         v.tLink = this.time; v.ri = 0; v.go = false;
         this.pickConn(v);
         return false;

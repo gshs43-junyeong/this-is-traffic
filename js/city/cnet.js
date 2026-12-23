@@ -565,7 +565,7 @@ function buildConns(net, N, nextId) {
         const k = Math.max(8, ch * 1.1);
         c1 = [P0.x + d0x * k, P0.y + d0y * k]; c2 = [P1.x - d1x * k, P1.y - d1y * k];
       } else if (t0 > 0.5 && t1 > 0.5 && t0 < ch * 2 && t1 < ch * 2) {
-        const k0 = t0 * 0.6, k1 = t1 * 0.6;
+        const f = mv === 'R' ? 0.72 : 0.6, k0 = t0 * f, k1 = t1 * f;      // 우회전은 모퉁이에서 덜 안으로 — 0.6 이면 보도 끝을 긁었다
         c1 = [P0.x + d0x * k0, P0.y + d0y * k0]; c2 = [P1.x - d1x * k1, P1.y - d1y * k1];
       } else {
         const k = Math.max(1, ch * 0.38);
@@ -701,9 +701,23 @@ function signalPlanNode(N, sig) {
   let wsum = 0;
   for (const p of P) { p.w = new Set(p.conns.map((c) => c.from)).size + 0.5; wsum += p.w; }
   for (const p of P) p.g = Math.max(7, av * p.w / wsum);
+  if (sig.ped) walkPlan(N, P);
   P.forEach((p, i) => { for (const c of p.conns) c.greens.push(i); });
   N.plan = { ph: P, cyc: P.reduce((a, p) => a + p.g + CN.Y + CN.AR, 0), phase };
   if (!P.length) { N.ctl = 'none'; rankConns(N); }
+}
+/** 보행 신호 — 다리마다 그 길을 가로지르는 직진 · 좌회전이 없는 현시에 건넌다 (우회전 차는 사람을 보고 멈춘다).
+    녹색이 진입 7 초 + 횡단 거리 ÷ 1.0 m/s 보다 짧으면 늘리고, 그런 현시가 없으면 사람만 건너는 현시를 붙인다 */
+function walkPlan(N, P) {
+  let solo = null;
+  for (const l of N.legs) {
+    l.walk = null; if (!l.road.cl.sw) continue;
+    const need = 7 + l.wL + l.wR, ok = [];
+    P.forEach((p, i) => { if (!p.walk && !p.conns.some((c) => (c.from.link === l.inLink || c.to.link === l.outLink) && c.mv !== 'R')) ok.push(i); });
+    if (!ok.length) { if (!solo) P.push(solo = { conns: [], legs: [], walk: true, g: 0 }); solo.g = Math.max(solo.g, need); l.walk = [P.indexOf(solo)]; continue; }
+    l.walk = ok;
+    const best = ok.reduce((a, b) => (P[b].g > P[a].g ? b : a)); P[best].g = Math.max(P[best].g, need);
+  }
 }
 /** 우선순위 — 일시정지 교차로는 큰 길(짝 지은 다리 중 가장 큰 쪽)이 먼저, 합류는 본선이 먼저 */
 function rankConns(N) {

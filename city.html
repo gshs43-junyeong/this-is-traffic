@@ -29,6 +29,7 @@
       <div class="row" title="출발(대기 포함) ~ 도착"><span class="k">평균 통행 시간</span><span class="v" id="sTT">—</span></div>
       <div class="row" title="제한속도로 막힘 없이 달렸을 때보다 더 걸린 시간"><span class="k">평균 지체</span><span class="v" id="sDelay">—</span></div>
       <div class="row"><span class="k">통행당 정지</span><span class="v" id="sStops">—</span></div>
+      <div class="row" id="rPed" hidden title="걷는 사람 수 · 횡단보도 앞에서 기다린 평균 시간"><span class="k">보행자 · 횡단 대기</span><span class="v" id="sPed">—</span></div>
       <div class="row" title="건물 주차장에 세워 둔 차 / 주차 대수"><span class="k">건물 주차</span><span class="v" id="sPark">—</span></div>
       <div class="row" title="건물로 들어간 차 · 건물에서 나온 차 (누계)"><span class="k">건물 들어감 · 나옴</span><span class="v" id="sBio">0 · 0</span></div>
       <div class="row" title="교차로가 서로 막혀 4 분 넘게 못 움직인 차를 도로망에서 뺀 수 · 놓친 회전을 다른 길로 바꾼 수"><span class="k">교착 해소 · 우회</span><span class="v" id="sJam">0 · 0</span></div>
@@ -108,6 +109,7 @@
         <div class="fld"><label>통행 수요 <span class="val" id="v_demand"></span></label><input type="range" id="c_demand" min="200" max="60000" step="200"><div class="hint">도시 전체에서 한 시간에 출발하는 차 (포아송 도착).</div></div>
         <div class="fld"><label>건물 출발 · 도착 비율 <span class="val" id="v_inner"></span></label><input type="range" id="c_inner" min="0" max="1" step="0.05"><div class="hint">나머지는 도시 밖 출입구(끝이 열린 도로)에서 오고 간다. 건물은 세워 둔 차가 있어야 출발하고, 빈 자리가 있어야 도착한다.</div></div>
         <div class="fld"><label>고속도로 통과 교통 <span class="val" id="v_through"></span></label><input type="range" id="c_through" min="0" max="1" step="0.05"><div class="hint">고속도로 끝에서 들어온 차 가운데 나들목으로 빠지지 않고 도시를 가로질러 반대쪽 끝으로 가는 몫.</div></div>
+        <div class="fld"><label>보행자</label><select id="c_ped"><option value="0">없음</option><option value="1">적음</option><option value="2">보통</option><option value="3">많음</option></select><div class="hint">고르면 바로 바뀐다. 사람들이 보도와 횡단보도로 건물 사이를 걷는다. 신호 교차로는 나란한 직진 녹색에 건너고, 보행 시간(7 초 + 1 m 에 1 초)보다 짧은 녹색은 늘린다. 신호 없는 횡단보도에서는 차가 멈춘다. 도는 차가 사람을 기다려 교차로가 받아 내는 차가 줄어든다.</div></div>
         <div class="fld"><label>시드 <span class="val" id="v_seed"></span></label><input type="range" id="c_seed" min="1" max="99" step="1"><div class="hint">차와 출발지가 바뀐다. 견본 도시를 다시 고르면 그 건물 배치도 바뀐다.</div></div>
       </div>
       <div class="sect">신호 기본값 <small>교차로마다 편집에서 따로 정할 수 있다</small></div>
@@ -162,6 +164,7 @@
 <script src="js/city/cnet.js"></script>
 <script src="js/city/cmap.js"></script>
 <script src="js/city/csim.js"></script>
+<script src="js/city/cped.js"></script>
 <script src="js/city/cscene.js"></script>
 <script src="js/city/cedit.js"></script>
 <script src="js/city/cmain.js"></script>

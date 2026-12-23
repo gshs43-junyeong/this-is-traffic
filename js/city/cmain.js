@@ -7,7 +7,7 @@
    ========================================================================== */
 'use strict';
 
-const CCFG_DEFAULT = { demand: 2000, inner: 0.5, seed: 1, coord: false, through: 0.7 };
+const CCFG_DEFAULT = { demand: 2000, inner: 0.5, seed: 1, coord: false, through: 0.7, ped: 0 };
 const SIDE_KO = { N: '북', E: '동', S: '남', W: '서' };
 const MV_KO = { L: '좌회전', S: '직진', R: '우회전' };
 const MAP_KEY = 'citymap2', WARM = 240;
@@ -53,6 +53,7 @@ const CApp = {
 
   /** 지도 → 도로망 → (편집 중이 아니면) 시뮬레이션 → 그림 */
   rebuild(reframe) {
+    this.map.sig.ped = this.cfg.ped > 0; this.map.sig.coord = !!this.cfg.coord;
     this.net = compileNet(this.map);
     if (this.editing) this.sim = null;
     else {
@@ -190,7 +191,12 @@ const CApp = {
     if ((this.mode === 'follow' || this.mode === 'driver') && !s) { this.mode = 'orbit'; this.updMode(); }
     if (this.mode === 'top') c.pitch = approach(c.pitch, -1.5, 0.25, dt);
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
-    const x = c.tx - Math.cos(c.yaw) * cp * c.dist, y = c.ty - Math.sin(c.yaw) * cp * c.dist, z = c.tz - sp * c.dist;
+    let x, y, z, d = c.dist;
+    for (let k = 0; k < 24; k++) {          // 카메라가 건물 속이면 밖으로 나올 때까지 다가간다 — 벽 안쪽 한 색만 보였다
+      x = c.tx - Math.cos(c.yaw) * cp * d; y = c.ty - Math.sin(c.yaw) * cp * d; z = c.tz - sp * d;
+      if (d > 260 || d < 12 || !this.net.blds.some((B) => B.m.h + 1 > z && Math.abs(B.m.x - x) < 60 && Math.abs(B.m.y - y) < 60 && distRect(x, y, B.m) < 0.8)) break;
+      d *= 0.9;
+    }
     this.camPose = { x, y, z: Math.max(z, 2), yaw: c.yaw, pitch: c.pitch };
     this.fPos = null; this.fYaw = null; this.dYaw = null;
   },
@@ -349,9 +355,16 @@ const CApp = {
     this.resignal();
     this.toast(this.cfg.coord ? '동쪽으로 45 km/h 로 가면 녹색이 이어집니다' : '신호 연동을 껐습니다');
   },
+  /** 보행자 — 바로 바뀐다. 켜면 보행 시간에 맞게 신호도 새로 짠다 */
+  setPeds(level) {
+    const was = this.cfg.ped > 0; this.cfg.ped = level; this.map.sig.ped = level > 0;
+    if (was !== level > 0) this.resignal(); else { if (this.sim) this.sim.setPed(level); this.save(); }
+    this.toast(level ? `보행자 ${this.sim && this.sim.ped ? fmt0(this.sim.ped.target) + '명' : PED.names[level]} — 보행 신호 시간만큼 녹색이 늘고, 도는 차는 사람을 기다립니다` : '보행자를 뺐습니다', 4);
+  },
   resignal() {
+    if (this.sim) this.sim.setPed(0);          // 보행 신호는 신호 계획에 매인다 — 새 계획으로 다시 놓는다
     for (const N of this.net.nodes) if (N.ctl === 'signal') { for (const c of N.conns) c.greens = []; signalPlanNode(N, this.map.sig); N.dEma = 0; N.dSum = 0; N.dN = 0; }
-    if (this.sim) { this.sim.cfg = this.cfg; this.sim.retime(); }
+    if (this.sim) { this.sim.cfg = this.cfg; this.sim.retime(); if (this.cfg.ped > 0) this.sim.setPed(this.cfg.ped); }
     this.save(); this.updBtns(); this.fillPanel();
   },
   updBtns() {
@@ -397,6 +410,7 @@ const CApp = {
     };
     for (const b of $$('[data-ptpl]')) b.onclick = () => this.busy(b.dataset.ptpl === 'metro' ? '대도시를 짓는 중 — 몇 초 걸립니다' : '', () => build(b));
     for (const el of $$('#panel input, #panel select')) el.addEventListener('input', () => this.readPanel(true));
+    $('#c_ped').onchange = (e) => this.setPeds(+e.target.value);
     Shell.onTab = (k) => { if (k === 'ana') this.analysis(); };
     Shell.onX($('#selBox'), () => { this.sel = this.selN = this.selB = null; if (this.mode === 'follow' || this.mode === 'driver') this.setMode('orbit'); this.hud(); });
     this.setSpeed(1);
@@ -407,7 +421,7 @@ const CApp = {
   },
   fillPanel() {
     const c = this.cfg;
-    $('#c_demand').value = c.demand; $('#c_inner').value = c.inner; $('#c_through').value = c.through == null ? 0.7 : c.through; $('#c_seed').value = c.seed; $('#c_coord').checked = !!c.coord;
+    $('#c_demand').value = c.demand; $('#c_inner').value = c.inner; $('#c_through').value = c.through == null ? 0.7 : c.through; $('#c_seed').value = c.seed; $('#c_coord').checked = !!c.coord; $('#c_ped').value = c.ped || 0;
     $('#c_phase').value = this.map.sig.phase || 'lead'; $('#c_cycle').value = this.map.sig.cycle || 100;
     this.readPanel(true);
   },
@@ -446,6 +460,7 @@ const CApp = {
     $('#sV').textContent = fmt0(S.vAvg * MS2K);
     $('#sQ').textContent = fmt0(S.queued);
     $('#sPerH').textContent = fmt0(S.perH) + ' 대/시';
+    { const P = sim.ped, el = $('#rPed'); el.hidden = !P; if (P) { const q = P.stats(); $('#sPed').textContent = `${fmt0(q.n)}명 · ${q.wait.toFixed(0)}초`; } }
     $('#sWait').textContent = `${fmt0(S.waiting)} · ${fmt0(S.gaveUp)}`;
     {   // 길이 받아 내지 못하는 수요 — 안 알리면 6 만 대를 골라도 도로 위 2 천 대만 보였다
       const el = $('#capMsg'), over = S.waiting > Math.max(30, S.n * 0.1), cut = S.noWay > 5 && S.noWay > S.done * 0.02;
@@ -526,7 +541,7 @@ const CApp = {
   dirName(L) { const o = L.center(L.len, {}), h = wrapPi(o.h + Math.PI), a = ((h * 180 / Math.PI) + 360) % 360; return ['동', '북동', '북', '북서', '서', '남서', '남', '남동'][Math.round(a / 45) % 8] + '쪽'; },
   phaseName(N, p) {
     const dirs = [...new Set(p.legs.map((l) => this.dirName(l.inLink).replace('쪽', '')))].join('·');
-    return dirs + (p.kind === 'S' ? ' 직진' : p.kind === 'L' ? ' 좌회전' : ' 진입');
+    return p.walk ? '보행' : dirs + (p.kind === 'S' ? ' 직진' : p.kind === 'L' ? ' 좌회전' : ' 진입');
   },
   /** 소통 지도일 때 교차로 서비스 수준 글자 · 편집 덧그림 */
   overlay() {

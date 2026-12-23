@@ -549,7 +549,7 @@ const CScene = {
     const inEnd = L.center(L.len, {}), hIn = inEnd.h, fx = Math.cos(hIn), fy = Math.sin(hIn), rx = fy, ry = -fx;
     let pole, head;
     if (cS) {
-      const Lo = cS.to.link, o = Lo.center(Math.min(3, Lo.len), {}), w = Lo.outer(0) + Lo.road.cl.sh + 1.0;
+      const Lo = cS.to.link, o = Lo.center(Math.min(5.8, Lo.len), {}), w = Lo.outer(0) + Lo.road.cl.sh + 1.0;
       pole = offPt(o, w); head = offPt(o, Lo.base + Lo.road.cl.LW * Lo.nThru / 2);
     } else {
       const o = L.center(L.len - CN.stopBack + 1, {}), w = L.outer(L.len) + L.road.cl.sh + 1.0;
@@ -747,6 +747,7 @@ const CScene = {
       else this.carBox(v);           // 먼 차는 상자 하나 — 대도시 1 만 대를 다 빚으면 프레임마다 정점 수백만 개였다
       if (dist < 420) this.lights(v, t, dist);
     }
+    if (sim && sim.ped) this.people(sim.ped, t);
     if (sim) for (const hd of this.heads) this.headLamps(em, hd);
     // 지하차도 덮개 — 반투명 (안의 차가 비친다)
     ctx.globalAlpha = opt.edit ? 0.35 : 0.62; Render.layer = 1;
@@ -767,6 +768,42 @@ const CScene = {
       Render.glow(x, y, z - 0.2, clamp(2600 / d, 6, 60) * k, '#ffe9b0', '#ffe9b044', 0.45);
     }
     if (Render.gl) { Render.preFlush = (gl, n, F) => this.drawStatic(gl, n, F); Render.glFlush(); }
+  },
+  /** 보행자 — 차와 같은 버퍼에 네모 몇 장으로 (그리기 호출은 늘지 않는다). 90 m 안은 머리 · 몸통 · 두 다리,
+      그 밖 240 m 까지는 카메라를 보는 두 장, 더 멀면 그리지 않는다. 길 토막 단위로 먼저 거른다 */
+  people(P, t) {
+    const o = {}, TOP = ['#c8553d', '#3f6fa8', '#d9d4c7', '#4f7a56', '#8a5a86', '#2f3338'], LEG = ['#2b3442', '#46423c', '#5b6b84'], rx = Render.rx, ry = Render.ry;
+    let n = 0; const fr = t * 1000;
+    for (const p of P.list) {
+      const e = p.r[p.k].e;
+      if (e._f !== fr) { e._f = fr; const d = Render.depth(e.cx, e.cy, 0); e._v = d > -e.r - 2 && d < 240 + e.r && Math.hypot(e.cx - Render.cx, e.cy - Render.cy) < 250 + e.r; }
+      if (!e._v) continue;
+      P.pose(p, o); const d = Render.depth(o.x, o.y, o.z + 1); if (d < 0.5 || d > 240) continue;
+      n++;
+      const h = 1.58 + (p.id % 7) * 0.035, top = TOP[p.col], z = o.z, leg = LEG[p.id % 3], skin = '#caa283', hair = p.id % 3 ? '#26211f' : '#4a3a2c';
+      const B = (a, z0, z1, c) => this.dquad([o.x - rx * a, o.y - ry * a, z + z0], [o.x + rx * a, o.y + ry * a, z + z0], [o.x + rx * a, o.y + ry * a, z + z1], [o.x - rx * a, o.y - ry * a, z + z1], c);
+      if (d > 90) { B(0.2, 0, h * 0.86, top); B(0.1, h * 0.86, h, hair); continue; }
+      const c = Math.cos(o.h), s = Math.sin(o.h), hx = 0.2, hy = 0.12, sw = p.still ? 0 : Math.sin(p.ph + p.s * 4.4) * 0.26;
+      const Q = (a, b, zz) => [o.x + c * a - s * b, o.y + s * a + c * b, z + zz], z0 = h * 0.47, z1 = h * 0.84;
+      for (const k of [1, -1]) { const a = sw * k; this.dquad(Q(a - 0.07, k * 0.1 - 0.06, 0), Q(a + 0.07, k * 0.1 + 0.06, 0), Q(0.07, k * 0.1 + 0.06, z0), Q(-0.07, k * 0.1 - 0.06, z0), leg); }
+      const sh = shade(top, 0.8);
+      this.dquad(Q(hy, -hx, z0 - 0.05), Q(hy, hx, z0 - 0.05), Q(hy, hx, z1), Q(hy, -hx, z1), top); this.dquad(Q(-hy, hx, z0 - 0.05), Q(-hy, -hx, z0 - 0.05), Q(-hy, -hx, z1), Q(-hy, hx, z1), top);
+      this.dquad(Q(-hy, -hx, z0 - 0.05), Q(hy, -hx, z0 - 0.05), Q(hy, -hx, z1), Q(-hy, -hx, z1), sh); this.dquad(Q(hy, hx, z0 - 0.05), Q(-hy, hx, z0 - 0.05), Q(-hy, hx, z1), Q(hy, hx, z1), sh);
+      this.dquad(Q(-hy, -hx, z1), Q(hy, -hx, z1), Q(hy, hx, z1), Q(-hy, hx, z1), shade(top, 1.08));
+      B(0.095, z1 + 0.02, h - 0.06, skin); B(0.105, h - 0.1, h, hair);
+    }
+    this.peopleSeen = n;
+    // 보행 신호등 — 건너는 양 끝, 가까운 교차로만. 녹색 · 깜빡임(남은 시간이 건너는 시간보다 짧다) · 적색
+    for (const x of P.xs) {
+      if (!x.sig) continue;
+      const N = x.N, d = Render.depth(N.x, N.y, 2); if (d < -30 || d > 150) continue;
+      const lf = P.left(x), g = lf > x.W ? 1 : lf > 0 ? (Math.floor(t * 2) & 1 ? 1 : 2) : 0;
+      for (const sd of [-1, 1]) {
+        const q = x.l.ped.at(sd < 0 ? -(x.wR + 0.55) : x.wL + 0.55, 4.9), z = q[2], B = (a, z0, z1, k, c) => this.dquad([q[0] - rx * a + Render.fx * -k, q[1] - ry * a + Render.fy * -k, z + z0], [q[0] + rx * a + Render.fx * -k, q[1] + ry * a + Render.fy * -k, z + z0], [q[0] + rx * a + Render.fx * -k, q[1] + ry * a + Render.fy * -k, z + z1], [q[0] - rx * a + Render.fx * -k, q[1] - ry * a + Render.fy * -k, z + z1], c);
+        B(0.05, 0, 2.3, 0, CCOL.pole); B(0.17, 2.3, 3.0, 0.02, CCOL.head);
+        B(0.11, 2.68, 2.92, 0.05, g === 0 ? '#ff3b2e' : CCOL.lampOff); B(0.11, 2.38, 2.62, 0.05, g === 1 ? '#3df07a' : CCOL.lampOff);
+      }
+    }
   },
   /** 먼 차 — 윗면과 카메라 쪽 옆면 둘 */
   carBox(v) {
