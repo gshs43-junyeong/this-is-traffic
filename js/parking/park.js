@@ -201,7 +201,7 @@ class ParkSim {
       }
     }
     // 간선 위 차 정렬
-    for (const ed of G.edges) if (ed.cars.length > 1) sortByS(ed.cars);
+    for (const v of this.act) if (v.edge && v.edge.cars.length > 1 && v.edge.sortT !== this.time) { v.edge.sortT = this.time; sortByS(v.edge.cars); }
     if (this.peds.length) this.walk(dt);
     if (this.brokenCar && this.time > this.brokenCar.brokenUntil) { this.brokenCar.broken = false; this.brokenCar.blink = 0; this.brokenCar = null; }
     // 교착 풀기 — 합류점 앞에서 4 분 넘게 선 차는 경로 앞의 빈자리로 옮긴다 (SUMO 의 teleport 와 같은 장치)
@@ -441,10 +441,10 @@ class ParkSim {
     for (const a of B.values()) a.length = 0;
     for (const v of this.act) {
       if (v.mode === 'parked' && !v.fp) continue;
-      const k = Math.floor((v.z + 1.6) / 3.2); let a = B.get(k); if (!a) B.set(k, a = []);
-      a.push(v);
+      this.binAdd(v);
     }
   }
+  binAdd(v) { const B = this.bins, k = Math.floor((v.z + 1.6) / 3.2); let a = B.get(k); if (!a) B.set(k, a = []); if (!a.includes(v)) a.push(v); }
   /** v 근처(같은 높이)의 움직이는 차마다 f(c) — true 를 돌려주면 멈춘다 */
   nearBodies(v, r, f) {
     const k0 = Math.floor((v.z + 1.6) / 3.2);
@@ -487,6 +487,16 @@ class ParkSim {
     }
     return false;
   }
+  /** 자리 fp 로 파고든 깊이 (가장 깊은 곳) */
+  fpPen(fp, x, y, c, s, hl, hw) {
+    const R = (hl + fp.hl + 0.6) ** 2, a = fp.a; let m = 0;
+    if ((x - fp.x) ** 2 + (y - fp.y) ** 2 > (fp.r + hl + 0.3) ** 2) return 0;
+    for (let k = fp.from * 4; k < fp.n * 4; k += 4) {
+      const dx = a[k] - x, dy = a[k + 1] - y;
+      if (dx * dx + dy * dy < R) { const p = boxPen(x, y, c, s, hl, hw, a[k], a[k + 1], a[k + 2], a[k + 3], fp.hl, fp.hw); if (p > m) m = p; }
+    }
+    return m;
+  }
   /** c 가 내 앞길 위에 통째로 있는가 — 그러면 경로 거리로 재는 앞차 추종이 맡는다 */
   onRoute(v, c) {
     for (let i = v.ri, b = -v.s; i < v.route.length && b < 25; b += v.route[i++].len) {   // 한 바퀴 돌아 다시 지날 먼 간선은 앞길이 아니다
@@ -506,8 +516,9 @@ class ParkSim {
     let m = 0;                                          // 지금까지 만든 표본 수
     const P = (k) => { while (m <= k) { this.poseAt(v, v.s + m * step, S[m] || (S[m] = {})); m++; } return S[k]; };
     const hl = v.len / 2, hw = v.wid / 2 + 0.1;
-    const scan = (test) => {                            // 이미 닿아 있으면(좁은 곳) 더 파고들 때만 막는다
+    const scan = (test, out) => {                       // 이미 닿아 있으면(좁은 곳) 더 파고들 때만 막는다
       const p0 = test(P(0));
+      if (out && p0 > 0) return -1;                     // 찜한 자리 안에 있던 차는 막지 않는다 — 빠져나가야 그 자리가 빈다
       for (let k = 1; k <= N; k++) { const p = test(P(k)); if (p > 0 && p > p0 + 0.03) return (k - 1) * step; }
       return -1;
     };
@@ -524,7 +535,7 @@ class ParkSim {
       if (c.fp && !(c.claim && v.res.some((nd) => c.claimZ.includes(nd)))) {
         const fp = c.fp;
         if ((fp.x - v.x) ** 2 + (fp.y - v.y) ** 2 < (look + fp.r + 4) ** 2) {
-          const g = scan((q) => (this.fpHit(fp, q.x, q.y, q.c, q.s, hl, hw) ? 1 : 0));
+          const g = scan((q) => this.fpPen(fp, q.x, q.y, q.c, q.s, hl, hw), !!c.claim);
           if (g >= 0) hit(g, 0, c);
         }
       }
@@ -549,9 +560,11 @@ class ParkSim {
     };
     let leaderFound = false, lead = null, leadD = 0, room = Infinity;          // room: 앞으로 비어 있는 거리 (합류점 너머에 설 자리가 있는지)
     const M = this._M || (this._M = []); M.length = 0;  // 앞으로 지날 합류점
+    const W = v.sw || (v.sw = { t: -1, s: 0, h: [], curv: Infinity });
+    const fresh = this.time - W.t > (v.v < 0.05 ? 0.19 : 0.09) || W.e !== v.edge;      // 곡률 · 쓸고 갈 자리는 0.1 초마다 (멈춘 차는 0.2 초)
     for (let guard = 0; guard < 12 && ed; guard++) {
       // 곡률
-      for (let d = Math.max(0, -base); d < ed.len && base + d < 14; d += 1.0) {
+      if (fresh) for (let d = Math.max(0, -base); d < ed.len && base + d < 14; d += 1.0) {
         const vc = ed.vcAt(d), dd = Math.max(0, base + d);
         const va = Math.sqrt(vc * vc + 2 * 0.9 * dd);
         if (va < curv) curv = va;
@@ -594,10 +607,13 @@ class ParkSim {
       if (base > look + 12) break;
     }
     // 내 차체가 쓸고 갈 자리에 걸린 것
-    this.sweep(v, brake + 4, (g, vl, c) => {
-      obst(Math.max(0.05, g + v.s0 - 0.45), vl, c);
+    if (fresh) W.curv = curv; else curv = W.curv;
+    if (fresh) { W.t = this.time; W.e = v.edge; W.s = v.s; W.h.length = 0; this.sweep(v, brake + 4, (g, vl, c) => W.h.push(g, vl, c)); }
+    for (let i = 0; i < W.h.length; i += 3) {
+      const g = Math.max(0, W.h[i] - (v.s - W.s)), vl = W.h[i + 1];
+      obst(Math.max(0.05, g + v.s0 - 0.45), vl, W.h[i + 2]);
       room = Math.min(room, g + (vl > 0.8 ? vl * 2 : 0));
-    });
+    }
     // 합류점 — 충돌 구역을 통째로 잡아야 정지선을 넘는다
     for (let i = 0; i < M.length; i++) {
       const m = M[i];
@@ -613,11 +629,17 @@ class ParkSim {
     }
     // 차 앞을 건너는 사람 — 차체 폭 + 0.6 m 안, 9 m 앞까지
     if (this.peds.length && v.inside !== false) {
+      // 4 초 넘게 서로 서 있으면 틈을 좁혀 본다 — 옆에 비켜 선 사람 때문에 통로가 막히지 않게
+      const tol = v.stopT > 4 ? 0.15 : 0.6;
       const ch = v.c, sh = v.sn, fx = v.x + ch * v.len / 2, fy = v.y + sh * v.len / 2;
       for (const p of this.peds) {
         if (p.delay > 0 || Math.abs(p.z - v.z) > 1.3) continue;
         const dx = p.x - fx, dy = p.y - fy, al = dx * ch + dy * sh, lt = -dx * sh + dy * ch;
-        if (al > -0.6 && al < 9 && Math.abs(lt) < v.wid / 2 + 0.6) obst(Math.max(0.1, al - 0.9), 0, p);
+        if (al > -0.6 && al < 9 && Math.abs(lt) < v.wid / 2 + tol) obst(Math.max(0.1, al - 0.9), 0, p);
+        else if (Math.abs(v.steer) > 0.08 && dx * dx + dy * dy < 36) for (let d = 0.8; d < 4; d += 0.8) {      // 돌고 있으면 쓸고 갈 자리로
+          const q = this.poseAt(v, v.s + d, this._pq || (this._pq = {})), ex = p.x - q.x, ey = p.y - q.y;
+          if (Math.abs(ex * q.c + ey * q.s) < v.len / 2 && Math.abs(-ex * q.s + ey * q.c) < v.wid / 2 + Math.min(tol, 0.35)) { obst(Math.max(0.1, d - 0.8), 0, p); break; }
+        }
       }
     }
     v.why = why;
@@ -636,8 +658,9 @@ class ParkSim {
     while (j + 1 < M.length && M[j + 1].stop < M[j].d + v.len + 0.8) j++;
     // 너머에 설 자리가 없거나 고리가 꽉 찼으면 못 들어간다 — 그런 차는 기다린 시간을 내세우지도 못한다(zok). 안 그러면
     // 들어갈 수 없는 차의 차례를 지키느라 들어갈 수 있는 차까지 선다
+    v.zring = false;
     v.zok = room >= M[j].d + v.len + 0.8;
-    for (let k = i; k <= j && v.zok; k++) if (this.ringFull(M[k].nd.outs[0], M[k].ed)) v.zok = false;
+    for (let k = i; k <= j && v.zok; k++) if (this.ringFull(M[k].nd.outs[0], M[k].ed)) { v.zok = false; v.zring = true; }
     if (!v.zok) return false;
     const waited = v.zw === M[i].nd ? this.time - (M[i].nd.lock.wait.get(M[i].ed) || { t: this.time }).t : 0;
     for (let k = i; k <= j; k++) {
@@ -648,7 +671,8 @@ class ParkSim {
       // 다른 길에서 4 초 넘게 기다린 차가 있으면 줄지어 지나가지 않고 양보한다 (교대 합류)
       for (const [e, w] of L.wait) {
         if (w.v.zw !== m.nd || w.v.mode !== 'drive') { L.wait.delete(e); continue; }
-        if (e !== m.ed && w.v.zok && this.time - w.t > this.patience(m.nd, e) && this.time - w.t > waited && (v.v < 0.6 || m.stop > v.v * v.v / 3.2)) return false;
+        // 자리가 모자라 못 든 차라도 나와 같은 곳으로 가면, 내가 들 자리가 생겼을 때 그 차도 들 수 있다
+        if (e !== m.ed && (w.v.zok || (!w.v.zring && this.after(w.v, m.nd) === this.after(v, m.nd))) && this.time - w.t > this.patience(m.nd, e) && this.time - w.t > waited && (v.v < 0.6 || m.stop > v.v * v.v / 3.2)) return false;
       }
     }
     // 곁가지에서 들어가는 차는 본선 차가 2.8 초 안에 닿으면 기다린다. 3 초를 넘기면 끼어든다
@@ -668,6 +692,8 @@ class ParkSim {
    * 번갈아 들이면 1층 순환로 줄이 출구 갈림목을 덮어, 나가는 차와 들어오는 차가 서로를 막았다
    */
   patience(nd, e) { return e.kind === 'entry' ? 20 : 4; }
+  /** 합류점을 지난 다음다음 간선 — 두 차가 같은 곳으로 가는지 본다 */
+  after(v, nd) { for (let i = v.ri; i < v.route.length; i++) if (v.route[i].to === nd) return v.route[i + 2] || null; return null; }
   /** 간선 to 가 든 순환 고리가 (from 에서 오는 차까지 받으면) 꽉 차는가 — from 이 같은 고리면 자리를 옮길 뿐이라 늘지 않는다 */
   ringFull(to, from) {
     if (!to || !to.rings) return false;
@@ -919,7 +945,12 @@ class ParkSim {
    * calm: 다가오는 차가 브레이크를 밟게 하지 않는다 (출차가 처음 몇 초 동안 양보하는 몫)
    */
   commit(v, s, P, dx, calm) {
-    const fp = this.footprint(v, s, P, dx), Z = this.zonesOf(v, s, P, fp);
+    const fp = this.footprint(v, s, P, dx);
+    // 구역을 어느 길로 쓰는가 — 옆 통로에서 돌아 들어오는 차를 면이 있는 길의 차로 적으면 두 길의 차가 함께 들어간다
+    const Z = this.zonesOf(v, s, P, fp).map(([nd, e]) => {
+      if (v.mode === 'drive') for (let i = v.ri, d = -v.s; i < v.route.length && d < 30; d += v.route[i++].len) if (v.route[i].to === nd) return [nd, v.route[i]];
+      return [nd, e];
+    });
     for (const [nd, e] of Z) {
       const L = nd.lock;
       // 이 면이 비기를 기다리며 서 있는 차(s.next)는 궤적 밖에 있다 — 그 차가 쥔 구역 때문에 못 나오면 둘이 서로 기다린다
@@ -941,6 +972,7 @@ class ParkSim {
     });
     if (bad) return false;
     v.fp = fp; v.claim = 0;
+    this.binAdd(v);                                     // 같은 걸음에 옆 차가 겹치는 자리를 또 잡지 않게
     v.zones = Z.map(([nd, e]) => { this.own(v, nd, e); return nd; });
     return true;
   }
@@ -1173,43 +1205,79 @@ class ParkSim {
     pts.push([G.core.x, G.core.doorY - 1.5], [G.core.x, G.core.doorY]);
     return pts;
   }
+  /** 점이 차체(여유 m 포함) 안에 있는가 */
+  inCar(c, x, y, m) { const dx = x - c.x, dy = y - c.y; return Math.abs(dx * c.c + dy * c.sn) < c.len / 2 + m && Math.abs(-dx * c.sn + dy * c.c) < c.wid / 2 + m; }
   walk(dt) {
     let k = 0;
+    const N = this._pn || (this._pn = []);
     for (const p of this.peds) {
       if (p.delay > 0) { p.delay -= dt; this.peds[k++] = p; continue; }
-      // 다가오는 차가 바로 앞이면 기다린다 (차 옆을 지날 때는 그냥 간다)
+      const own = p.car, last = p.pts.length - 1;
+      // 둘레의 차 — 움직이는 차와 제 차 · 옆 차
+      N.length = 0;
+      if (!this.G.mech) {
+        this.nearBodies(p, 9, (c) => { if (c.mode === 'drive' || c.mode === 'man') N.push(c); });
+        if (own && own.stall && own.mode === 'parked' && Math.hypot(own.x - p.x, own.y - p.y) < 7) { N.push(own); for (const n of own.stall.nb) if (n && n.car && n.car.mode === 'parked') N.push(n.car); }
+      }
+      // 다가오는 차가 바로 앞이면 기다린다. 차가 멈춰 비켜 주면 간다 (둘 다 서로 양보하다 서지 않게 멈춘 차는 셈하지 않는다)
       let hold = false;
-      if (p.k > 1) for (const c of this.act) {
-        if (c.mode !== 'drive' || c.v < 0.5 || Math.abs(c.z - p.z) > 1.3) continue;
-        const ch = Math.cos(c.h), sh = Math.sin(c.h), dx = p.x - c.x, dy = p.y - c.y;
-        const al = dx * ch + dy * sh, lt = -dx * sh + dy * ch;
-        if (al > 0 && al < c.len / 2 + 3 + c.v * 1.2 && Math.abs(lt) < c.wid / 2 + 0.7) { hold = true; break; }
+      if (p.k > 1) for (const c of N) {
+        if (c.mode === 'parked' || c.v < 0.35) continue;
+        const dir = c.rev ? -1 : 1, dx = p.x - c.x, dy = p.y - c.y, al = (dx * c.c + dy * c.sn) * dir, lt = -dx * c.sn + dy * c.c;
+        const front = al - c.len / 2;
+        let near = al > 0 && front < 2 + c.v * 1.3 && Math.abs(lt) < c.wid / 2 + 0.7;
+        // 모서리를 도는 차는 옆구리가 다가온다 — 0.6 · 1.2 초 뒤 자리로 본다
+        if (!near && c.mode === 'drive') for (const t of [0.6, 1.2]) { const q = this.poseAt(c, c.s + c.v * t, this._wq || (this._wq = {})); if (Math.abs((p.x - q.x) * q.c + (p.y - q.y) * q.s) < c.len / 2 + 0.3 && Math.abs(-(p.x - q.x) * q.s + (p.y - q.y) * q.c) < c.wid / 2 + 0.35) near = true; }
+        // 6 초 넘게 기다렸으면 차가 설 수 있을 때 건너기 시작한다 — 차가 끊임없이 이어지는 통로에서 몇 분씩 서 있었다
+        if (near && !(p.wait > 6 && front > c.v * c.v / 3 + 0.8)) { hold = true; break; }
       }
       p.wait = hold ? p.wait + dt : 0;
-      if (!hold || p.wait > 6) {
-        let d = p.sp * dt;
-        while (d > 0 && p.k < p.pts.length - 1) {
-          const a = p.pts[p.k], b = p.pts[p.k + 1];
-          const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-          if (p.u + d < L) { p.u += d; d = 0; } else { d -= L - p.u; p.u = 0; p.k++; }
+      if (!hold) {
+        let tx = p.pts[Math.min(p.k + 1, last)][0], ty = p.pts[Math.min(p.k + 1, last)][1], d = Math.hypot(tx - p.x, ty - p.y);
+        const step = p.sp * dt;
+        /* 갈 자리에 차가 서 있으면 옆으로 비켜 돌아간다. ★ 정해진 선 위로만 걷게 하면 제 차 모서리와 지나는 차를 뚫는다 */
+        let go = false;
+        if (d > 1e-3) {
+          const ux = (tx - p.x) / d, uy = (ty - p.y) / d;
+          const hit = (wx, wy) => N.find((v) => { const m = v === own || v.mode === 'parked' ? 0.12 : 0.3; return this.inCar(v, p.x + wx * 0.35, p.y + wy * 0.35, m) && !this.inCar(v, p.x, p.y, m); });
+          const free = (p.stuck || 0) >= 20, b = free ? null : hit(ux, uy);
+          if (!b) p.clr = (p.clr || 0) + dt; else p.clr = 0;
+          if (p.clr > 0.6) p.sd = 0;
+          /* 도는 쪽은 한 번 정하면 바꾸지 않는다 — 걸음마다 가까운 쪽을 고르면 차 옆구리에서 왔다 갔다 하며 못 빠져나온다.
+             차의 뒤쪽 끝으로 돈다 (앞으로 돌면 그 차가 떠날 때 치인다) */
+          if (b && !p.sd) p.sd = ux * -b.sn + uy * b.c > 0 === ((p.x - b.x) * b.c + (p.y - b.y) * b.sn < b.len / 2 - 0.6) ? 1 : -1;
+          for (const a of b || p.sd ? [0, 0.4, 0.8, 1.2, 1.57, 2, 2.5] : [0]) {
+            const g = a * (p.sd || 1), c = Math.cos(g), q = Math.sin(g), wx = ux * c - uy * q, wy = ux * q + uy * c, L = a ? step : Math.min(step, d);
+            if (!free && hit(wx, wy)) continue;
+            p.x += wx * L; p.y += wy * L; go = true;
+            p.h += wrapPi(Math.atan2(wy, wx) - p.h) * Math.min(1, dt * 8);
+            break;
+          }
+          if (!go) p.sd = -(p.sd || 1);
+        } else go = true;
+        // 앞이 막혔으면 서 있는 차의 옆으로 비켜선다 — 차도 사람 때문에 서 있으면 서로 기다린다
+        if (!go || p.stuck > 1.5) {
+          let b = null, bd = 16; for (const v of N) { const q = (v.x - p.x) ** 2 + (v.y - p.y) ** 2; if (v.mode !== 'parked' && q < bd) { bd = q; b = v; } }
+          if (b) { const lt = -(p.x - b.x) * b.sn + (p.y - b.y) * b.c, g = lt >= 0 ? 1 : -1; if (Math.abs(lt) < b.wid / 2 + 0.75) { p.x -= b.sn * g * step; p.y += b.c * g * step; } }
         }
-        p.ph += dt * p.sp * 3.2;
-      }
-      if (p.k >= p.pts.length - 1) {
+        if (go) { p.ph += dt * p.sp * 3.2; p.stuck = Math.max(0, (p.stuck || 0) - dt * 0.5); } else p.stuck = (p.stuck || 0) + dt;
+        // 다음 점으로 — 닿았거나, 비켜 도느라 지나쳤거나, 그 점이 차 밑이면
+        while (p.k < last) {
+          const b = p.pts[p.k + 1], c = p.pts[Math.min(p.k + 2, last)], dd = Math.hypot(b[0] - p.x, b[1] - p.y);
+          const past = p.k + 1 < last && dd < 2.5 && (c[0] - b[0]) * (p.x - b[0]) + (c[1] - b[1]) * (p.y - b[1]) > 0;
+          if (dd < (p.k + 1 < last ? 0.25 : 0.03) || (past && p.k > 0) || (p.k + 1 < last && p.k > 0 && dd < 2.5 && N.some((v) => v.mode !== 'parked' && this.inCar(v, b[0], b[1], 0.35)))) p.k++; else break;
+        }
+      } else p.stuck = Math.max(0, (p.stuck || 0) - dt);
+      if (p.k >= last) {
         if (p.hold) {                                // 기다리는 사람 — 끝점에 서 있다 (기계식 로비)
-          const e = p.pts[p.pts.length - 1]; p.x = e[0]; p.y = e[1]; p.ph = 0;
+          const e = p.pts[last]; p.x = e[0]; p.y = e[1]; p.ph = 0;
           this.peds[k++] = p; continue;
         }
-        if (p.toCar && p.car) { p.car.driverAway = false; p.car.tryT = this.rng.range(2.5, 5); }
+        if (p.toCar && own) { own.driverAway = false; own.tryT = this.rng.range(2.5, 5); }
         p.gone = true;
         if (this.onPedEnd) this.onPedEnd(p);
         continue;                                   // 문에 닿았다 / 차에 탔다
       }
-      const a = p.pts[p.k], b = p.pts[p.k + 1];
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = p.u / L;
-      p.x = a[0] + (b[0] - a[0]) * t; p.y = a[1] + (b[1] - a[1]) * t;
-      const th = Math.atan2(b[1] - a[1], b[0] - a[0]);
-      p.h = p.h + wrapPi(th - p.h) * Math.min(1, dt * 8);
       this.peds[k++] = p;
     }
     this.peds.length = k;
