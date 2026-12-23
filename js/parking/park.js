@@ -331,10 +331,9 @@ class ParkSim {
       for (const ed of u.outs) {
         if (ed.kind === 'exit' || ed.kind === 'street') continue;
         const f = u === nd ? ed : first[u.id];
-        /* ★ 꼭대기 층에서는 줄 선 간선(서 있는 차)을 덜 고른다. 만차 직전에 찾는 차가 옥상 순환로 · 지름길 통로 고리를
-           꽉 채워 서로 막았다(출근 몰림 시드 2: 출차 중앙 1299 s · 교착 풀기 6 → 172 s · 0, 검사 전체 교착 풀기 14 → 8). 모든 층에 걸면
-           퇴근 몰림 · 정산 2차로의 교착 풀기가 늘어(14 → 18) 꼭대기 층만 — 맨 아래층에 더해도 차이 없었다 */
-        let jam = 0; if (ed.level === G.NL - 1) for (const c of ed.cars) if (c.v < 1 && c !== v) jam++;
+        /* ★ 줄 선 간선(서 있는 차)은 덜 고른다 — 가까운 통로로만 몰리면 그 줄이 경사로까지 올라가고, 만차 직전에는
+           찾는 차가 순환 고리를 꽉 채워 서로 막는다 */
+        let jam = 0; for (const c of ed.cars) if (c.v < 1 && c !== v) jam++;
         if (ed.stalls.length && !v.visited.has(ed.id) && !v.route.includes(ed, v.ri)) {      // 이미 가기로 한 통로는 본 것으로 친다 — 아니면 같은 고리를 되풀이해 예약한다
           const dl = ed.level - lv0;
           /* 면이 많은 통로를 먼저 (같은 거리에서 둘레길 3 면보다 통로 16 면을 고른다).
@@ -606,6 +605,7 @@ class ParkSim {
       ed = nx;
       if (base > look + 12) break;
     }
+    v.leadGap = lead ? leadD - lead.len : Infinity;
     // 내 차체가 쓸고 갈 자리에 걸린 것
     if (fresh) W.curv = curv; else curv = W.curv;
     if (fresh) { W.t = this.time; W.e = v.edge; W.s = v.s; W.h.length = 0; this.sweep(v, brake + 4, (g, vl, c) => W.h.push(g, vl, c)); }
@@ -861,6 +861,7 @@ class ParkSim {
       if (v.stopT > 20) { v.fp = null; v.plan = null; this.dropFar(v); this.dropStall(v); v.stopT = 0; this.replan(v); }
       return;
     }
+    if (v.v < 0.1 && v.stopT > 1.5 && (v.nearT = (v.nearT || 0) - dt) <= 0 && !v.guided && !v.waitFor) { v.nearT = 1; if (this.parkHere(v)) return; }
     if (v.stall) { if (!v.waitFor) this.tryPlan(v, dt); return; }
     if (!v.searching) return;
     // 앞쪽 빈 면 고르기 (면마다 한 번만 판단)
@@ -887,6 +888,29 @@ class ParkSim {
       return;
     }
   }
+  /** 앞차가 넣고 빼는 동안 선 차 — 그 자리에서 바로 넣을 수 있는 빈 면이 있으면 그리로 바꾼다 (줄 선 차들이 나란히 주차하게) */
+  parkHere(v) {
+    let base = -v.s;
+    for (let i = v.ri; i < v.route.length && base < 9; base += v.route[i].len, i++) for (const s of v.route[i].stalls) {
+      const d = base + s.s;
+      if (s.state !== 'free' || d < -8 || d > 9 || !stallOk(v, s)) continue;
+      for (const k of this.kinds(v, s, v.revPick == null ? this.rng.chance(this.cfg.revShare) : v.revPick)) {
+        const P = MV.plan(v, k, this.tight(s)), X = P.x0 + v.wb + v.ohF, g = d + X;
+        if (g < 0.1 || g > 5 || v.leadGap < g + 0.3) continue;
+        if (!this.commit(v, s, P, 0, false)) continue;
+        if (v.stall) this.dropStall(v);
+        s.state = 'res'; s.car = v; v.stall = s; this.setPlan(v, s, P, X, 0);
+        return true;
+      }
+    }
+    return false;
+  }
+  /** 조작을 시작할 자리까지 곧장 가는 경로와 계획 */
+  setPlan(v, s, P, X, dx) {
+    const L = laneAt(s, X + dx), i0 = v.route.indexOf(s.ed, v.ri), k = L.list.indexOf(s.ed);
+    if (i0 >= 0) { v.route.length = i0 + 1; for (let q = k + 1; q < L.list.length; q++) v.route.push(L.list[q]); }
+    v.path = null; v.plan = { P, dx, ed: L.ed, s: L.s }; v.holdAt = null; v.blink = s.side;
+  }
   /**
    * 고른 면에 넣을 조작을 정하고, 그 궤적이 쓸 자리를 통째로 잡는다. 못 잡으면 시작할 자리 앞에서 기다리며 다시 본다
    * (먼저 원하던 방법 → 3 초 뒤 다른 방법 → 12 초 뒤 그 면을 놓고 다시 찾는다).
@@ -906,13 +930,11 @@ class ParkSim {
       const P = MV.plan(v, K[i], this.tight(s), K[i] === 'revIn' && ihash(v.id) < 0.4), X = P.x0 + v.wb + v.ohF, d = d0 + X;
       if (d < brake) continue;                          // 시작 자리를 이미 지나쳤다
       hold = Math.min(hold, s.s + X);
+      if (v.leadGap < d + 0.5) continue;                // ★ 앞차 너머의 자리는 잡지 않는다 — 앞차가 내 자리에 막혀 서고 나는 앞차에 막혀 선다
       if (i > 0 && v.planW < 3 && hold < Infinity && K.length > 1 && this.reach(v, s, K[0], d0, brake)) continue;
       const dx = this.rng.range(-0.1, 0.1);
       if (!this.commit(v, s, P, dx, false)) continue;
-      const L = laneAt(s, X + dx), i0 = v.route.indexOf(s.ed, v.ri), k = L.list.indexOf(s.ed);
-      v.route.length = i0 + 1; for (let q = k + 1; q < L.list.length; q++) v.route.push(L.list[q]);
-      if (k > 0 && L.ed !== s.ed && L.list.indexOf(L.ed) < k) { /* 시작 자리가 앞 간선에 있다 — 이미 경로에 들어 있다 */ }
-      v.path = null; v.plan = { P, dx, ed: L.ed, s: L.s }; v.holdAt = null;
+      this.setPlan(v, s, P, X, dx);
       return true;
     }
     if (hold === Infinity || v.planW > 12) {            // 지나쳤거나 끝내 못 넣는다
@@ -1239,7 +1261,7 @@ class ParkSim {
         let go = false;
         if (d > 1e-3) {
           const ux = (tx - p.x) / d, uy = (ty - p.y) / d;
-          const hit = (wx, wy) => N.find((v) => { const m = v === own || v.mode === 'parked' ? 0.12 : 0.3; return this.inCar(v, p.x + wx * 0.35, p.y + wy * 0.35, m) && !this.inCar(v, p.x, p.y, m); });
+          const hit = (wx, wy) => N.find((v) => { const m = v === own || v.mode === 'parked' ? 0.12 : 0.3; const x = p.x + wx * 0.35, y = p.y + wy * 0.35; return this.inCar(v, x, y, 0.06) || (this.inCar(v, x, y, m) && !this.inCar(v, p.x, p.y, m)); });
           const free = (p.stuck || 0) >= 20, b = free ? null : hit(ux, uy);
           if (!b) p.clr = (p.clr || 0) + dt; else p.clr = 0;
           if (p.clr > 0.6) p.sd = 0;
