@@ -582,8 +582,9 @@ function placeStalls(G) {
     if (th > 0 && en && en.level === level && Math.hypot(cx - en.x, cy - en.y) < th) return false;
     const ed = best.ed, h = ed.at(best.s).h;
     if (Math.abs(Math.cos(h) * nx + Math.sin(h) * ny) > 0.02) return false;       // 모서리 원호 — 돌면서 넣을 수 없다
-    const s = clamp(best.s + (ox - ed.at(best.s).x) * Math.cos(h) + (oy - ed.at(best.s).y) * Math.sin(h), 0, ed.len);
-    const { lo, hi } = straightRun(ed, s);
+    // ★ 간선 끝을 조금 넘는 면의 s 를 끝으로 자르면 안 된다 — 나온 차가 그만큼(0.4 m) 튀었다
+    const s = best.s + (ox - ed.at(best.s).x) * Math.cos(h) + (oy - ed.at(best.s).y) * Math.sin(h), sc = clamp(s, 0, ed.len);
+    const run0 = straightRun(ed, sc), lo = run0.lo + sc - s, hi = run0.hi + sc - s;
     // 후면주차(지나쳐 선 뒤 후진)는 앞으로 6.2 m, 전면주차는 뒤로 3.7 m 가 곧아야 한다 (승용 · SUV 기준 — 차마다 다시 본다)
     const out = hi >= 6.2 && lo <= 0, inn = hi >= 0.3 && lo <= -3.7;
     if (!out && !inn) return false;

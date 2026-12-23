@@ -32,7 +32,7 @@ const confs = {
   '기계식 4기': { kind: 'mech', W: 40, U: 12, B: 0, inRate: 120, outRate: 100, initOcc: 0.6 },
   '출근 몰림': { inRate: 520, outRate: 60, initOcc: 0.7, over: 1 },
   '퇴근 몰림': { inRate: 40, outRate: 600, initOcc: 0.95, over: 1 },
-  '업무시설 하루': { inRate: 300, outRate: 300, initOcc: 0.05, pattern: 'office' },
+  '업무시설 하루': { inRate: 300, outRate: 300, initOcc: 0.05, pattern: 'office', T: 7200, s: 3 },      // 7~9 시 — 위층이 다 찬 뒤 두 층을 이은 고리가 막히던 시드
   // 정산기 하나로 모두 나가려 한다 — 줄이 층마다 이어져도 출구가 비는 일은 없어야 한다(찜한 자리에 막혀 전체가 멈췄던 설정)
   '정산 출차 몰림': { gate: 'ticket', inRate: 40, outRate: 1200, initOcc: 0.95, T: 1200, over: 1, minOut: 110, drain: 0 },
   '만차 직전': { initOcc: 0.8, inRate: 320, outRate: 10, T: 1800 },      // 찾는 차가 가장 많은 때 — 고리 교착이 나던 자리
@@ -117,7 +117,7 @@ const only = arg('--only') && arg('--only').split(',');
 for (const [name, c] of Object.entries(confs)) {
   if (only && !only.includes(name)) continue;
   if (long && c.drain === 0) continue;              // 짧게만 보는 설정 (다 빠지는 데 두 시간)
-  if (!long) jobs.push([name, c, 1, c.T || 900]);
+  if (!long) jobs.push([name, c, c.s || 1, c.T || 900]);
   else for (let s = 1; s <= (name === '지하 3층' ? 12 : 4); s++) jobs.push([name, c, s, 14400]);
 }
 jobs.filter((_, i) => i % part[1] === part[0] - 1).forEach((j) => run(...j));
