@@ -640,7 +640,7 @@ const App = {
   holdPlayer(dt) {
     const p = this.player;
     p.v = Math.max(0, p.v - 14 * dt); p.a = p.v > 0 ? -14 : 0; p.brake = 1; p.s += p.v * dt;
-    { const l = this.corrA.lanes[p.lane], o = l[this.corrA.seek(l, p.s - p.len)] === p ? null : l.find((q) => q !== p && q.s > p.s - p.len && q.s - q.len < p.s && Math.abs(q.u - p.u) < 1.6); if (o) { p.s = o.s - o.len - 0.05; p.v = Math.min(p.v, o.v); } }      // 받은 차 속으로 밀려 들어가지 않게
+    { const o = this.corrA.lanes[p.lane].find((q) => q !== p && q.s > p.s - p.len && q.s - q.len < p.s && Math.abs(q.u - p.u) < 1.6); if (o) { p.s = o.s - o.len - 0.05; p.v = Math.min(p.v, o.v); } }      // 받은 차 속으로 밀려 들어가지 않게
     p.holdT -= dt;
     if (p.holdT <= 0) { p.hazard = false; p.holdT = 0; p.stuck = PASS.squeeze; this.setAuto(true); this.syncButtons(); UI.toast('자율주행으로 다시 출발합니다 · 조작하면 넘겨받습니다', 3.5); }
   },
