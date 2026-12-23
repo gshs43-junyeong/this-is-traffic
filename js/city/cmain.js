@@ -440,7 +440,7 @@ const CApp = {
     let h = '<table><tr><th>교차로 (지체 큰 순)</th><th>제어</th><th>평균 지체</th><th>서비스 수준</th><th>멈춘 차</th></tr>';
     for (const n of N) {
       let q = 0; for (const L of n.inLinks) for (const ln of L.lanes) for (const v of ln.cars) if (v.v < 1) q++;
-      h += `<tr><td>#${n.id} (${n.legs.length}갈래)</td><td>${n.ctl === 'signal' ? '신호' : '일시정지'}</td><td>${fmt1(n.dEma)} 초</td><td style="color:${LOS_COL[n.los]};font-weight:700">${n.los}</td><td>${q}</td></tr>`;
+      h += `<tr><td>#${n.id} (${n.legs.length}갈래)</td><td>${n.ctl === 'signal' ? '신호' : '일시정지'}</td><td>${fmt1(n.dEma)} 초</td><td style="color:${LOS_COL[n.los] || 'inherit'};font-weight:700">${n.los || '—'}</td><td>${q}</td></tr>`;
     }
     $('#anaOut').innerHTML = h + '</table>';
   },
@@ -473,7 +473,7 @@ const CApp = {
     $('#sPark').textContent = S.cap ? `${fmt0(S.occ)} / ${fmt0(S.cap)} (${Math.round(S.occ / S.cap * 100)}%)` : '—';
     $('#sBio').textContent = `${fmt0(S.bIn)} · ${fmt0(S.bOut)}`;
     $('#sJam').textContent = `${S.unjam} · ${S.detour}`;
-    $('#clock').classList.toggle('lag', !!this.lag); $('#clock').title = this.lag ? `계산이 밀려 지금은 ×${fmt1(this.rate * this.speed)} 쯤입니다` : ''; $('#clock').textContent = this.warm ? `준비 ${Math.round(sim.time / WARM * 100)}%` : mmss(sim.time);
+    $('#clock').classList.toggle('lag', !!this.lag); $('#clock').title = this.warm ? '차를 채우는 중 — 4 분을 미리 돌린다' : this.lag ? `계산이 밀려 지금은 ×${fmt1(this.rate * this.speed)} 쯤입니다` : ''; $('#clock').textContent = this.warm ? `${Math.round(sim.time / WARM * 100)}%` : mmss(sim.time);
     const cnt = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 };
     for (const N of this.net.nodes) if ((N.ctl === 'signal' || N.ctl === 'stop') && N.los) cnt[N.los]++;      // 아직 지나간 차가 없는 곳은 뺀다
     $('#losBar').innerHTML = Object.keys(cnt).filter((k) => cnt[k]).map((k) => `<i style="background:${LOS_COL[k]};flex:${cnt[k]}">${k}</i>`).join('');
@@ -498,7 +498,7 @@ const CApp = {
         h += `<div class="row"><span class="k">지금</span><span class="v">${inG ? '녹색' : ph.t < P.g + CN.Y ? '황색' : '전적색'} · ${Math.ceil(inG ? P.g - ph.t : ph.left)} 초</span></div>`;
         h += `<div class="row"><span class="k">주기 · 시작 어긋남</span><span class="v">${Math.round(N.plan.cyc)} 초 · ${Math.round(N.offset)} 초</span></div>`;
       }
-      if (N.ctl === 'signal' || N.ctl === 'stop') h += `<div class="row"><span class="k">평균 지체 · 서비스 수준</span><span class="v">${fmt1(N.dEma)} 초 · <b style="color:${LOS_COL[N.los]}">${N.los}</b></span></div>`;
+      if (N.ctl === 'signal' || N.ctl === 'stop') h += `<div class="row"><span class="k">평균 지체 · 서비스 수준</span><span class="v">${fmt1(N.dEma)} 초 · <b style="color:${LOS_COL[N.los] || 'inherit'}">${N.los || '—'}</b></span></div>`;
       for (const L of N.inLinks) {
         let n = 0; for (const ln of L.lanes) for (const v of ln.cars) if (v.v < 1) n++;
         h += `<div class="row"><span class="k">${this.dirName(L)}에서 오는 ${L.road.cl.name} (${L.lanes.map((ln) => ln.mv ? { L: '↰', S: '↑', R: '↱', LS: '↰↑', SR: '↑↱', LSR: '↰↑↱', LR: '↰↱' }[ln.mv] || ln.mv : '').join(' ')})</span><span class="v">${n}</span></div>`;

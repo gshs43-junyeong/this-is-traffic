@@ -129,7 +129,7 @@ const CScene = {
     for (const a of AR) {
       const xs = a.pts.map((p) => p[0]), ys = a.pts.map((p) => p[1]), w = (a.w || 0) / 2;
       const i0 = Math.max(0, Math.floor((Math.min(...xs) - w - gx0) / cs)), i1 = Math.min(nx - 1, Math.floor((Math.max(...xs) + w - gx0) / cs)), j0 = Math.max(0, Math.floor((Math.min(...ys) - w - gy0) / cs)), j1 = Math.min(ny - 1, Math.floor((Math.max(...ys) + w - gy0) / cs));
-      if (a.kind === 'river') { for (let i = i0; i <= i1; i++) { const x = gx0 + (i + 0.5) * cs; let k = 0; while (k < a.pts.length - 2 && a.pts[k + 1][0] < x) k++; const p = a.pts[k], q = a.pts[k + 1], y = p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]); for (let j = Math.max(0, Math.ceil((y - w * 0.93 - gy0) / cs)); j < Math.min(ny, Math.floor((y + w * 0.93 - gy0) / cs)); j++) if (!trench.has(j * nx + i)) cut[j * nx + i] = 1; } }
+      if (a.kind === 'river') { for (let i = i0; i <= i1; i++) { const x = gx0 + (i + 0.5) * cs; let k = 0; while (k < a.pts.length - 2 && a.pts[k + 1][0] < x) k++; const p = a.pts[k], q = a.pts[k + 1], y = p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]); for (let j = Math.max(0, Math.floor((y - w - 2 - gy0) / cs)); j < Math.min(ny, Math.ceil((y + w + 2 - gy0) / cs)); j++) if (!trench.has(j * nx + i)) cut[j * nx + i] = 1; } }
       else for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (!trench.has(j * nx + i) && inArea([a], gx0 + (i + 0.5) * cs, gy0 + (j + 0.5) * cs, 0) && !this.nearEdge(a, gx0 + (i + 0.5) * cs, gy0 + (j + 0.5) * cs, cs)) cut[j * nx + i] = 1;
       this.area(M, a, gx0, gx1);
     }
@@ -167,7 +167,7 @@ const CScene = {
       for (let i = 0; i + 1 < P.length; i++) {
         if (P[i + 1][0] < gx0 || P[i][0] > gx1) continue;
         M.quad(at(i, -w, -0.03), at(i + 1, -w, -0.03), at(i + 1, w, -0.03), at(i, w, -0.03), wat);
-        for (const s of [-1, 1]) M.quad(at(i, s * w, -0.02), at(i + 1, s * w, -0.02), at(i + 1, s * (w + 5), -0.02), at(i, s * (w + 5), -0.02), bank);
+        for (const s of [-1, 1]) M.quad(at(i, s * w, 0.12), at(i + 1, s * w, 0.12), at(i + 1, s * (w + 16), 0.12), at(i, s * (w + 16), 0.12), bank);      // 호안은 빈 칸을 넉넉히 덮는다 — 모자라면 물가가 톱니처럼 다툰다
       }
       return;
     }

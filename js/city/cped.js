@@ -14,7 +14,7 @@
    ========================================================================== */
 'use strict';
 
-const PED = { R: 0.25, mid: 2.7, levels: [0, 0.6, 1.5, 3], cap: [0, 900, 2200, 4000], names: ['없음', '적음', '보통', '많음'] };
+const PED = { R: 0.25, mid: 2.7, levels: [0, 0.6, 1.5, 3], cap: [0, 700, 1500, 3000], names: ['없음', '적음', '보통', '많음'] };
 
 class CPeds {
   constructor(sim, level) {
@@ -148,7 +148,7 @@ class CPeds {
     const h = this.rng.pick(this.homes), g = this.pickTo(h); if (!g) return;
     const r = this.route(h, g); if (!r) return;
     r.unshift({ e: h.door, s0: h.door.len, s1: 0 }); r.push({ e: g.door, s0: 0, s1: g.door.len });
-    const p = { id: ++this.seq, r, k: 0, s: r[0].s0, v: this.rng.range(1.12, 1.5), f: this.rng.range(-0.5, 0.5), jt: this.rng.range(0, 1), col: this.rng.int(0, 5), ph: this.rng.range(0, 6), w: 0, z: null, still: false, on: null, W: null };
+    const p = { id: ++this.seq, r, k: 0, s: r[0].s0, v: this.rng.range(1.12, 1.5), f: this.rng.range(-0.5, 0.5), jt: this.rng.range(0, 1), col: this.rng.int(0, 5), ph: this.rng.range(0, 6), w: 0, z: null, still: false, on: null, nx: null };
     if (any) {                       // 처음에는 길 위 아무 데나 — 횡단보도 · 진입로 위는 빼고
       const k = this.rng.int(1, r.length - 2), q = r[k], s = q.s0 + (q.s1 - q.s0) * this.rng.next();
       if (!q.e.x && !(q.e.zones || []).some((z) => s > z.a - 1 && s < z.b + 1)) { p.k = k; p.s = s; }
@@ -175,6 +175,7 @@ class CPeds {
   walk(p, dt) {
     const q = p.r[p.k], e = q.e, dir = q.s1 >= q.s0 ? 1 : -1; let s = p.s + dir * p.v * dt;
     p.still = false;
+    if (p.nx !== null && (dir > 0 ? s < p.nx : s > p.nx)) { p.s = s; return false; }      // 다음 볼 자리까지는 그냥 걷는다 — 대부분의 걸음이 여기서 끝난다
     if (e.x) {
       const x = e.x, go = (v) => dir > 0 ? v : e.len - v;            // 건너는 쪽에서 본 거리
       const d0 = go(p.s), d1 = go(s), kerb = x.bm - 0.4 - p.jt * 0.55, far = e.len - x.bm;
@@ -198,14 +199,20 @@ class CPeds {
           p.z = z; z.n++; break;
         } else if (p.s > z.a && p.s < z.b && !this.busy(z)) { p.z = z; z.n++; break; }
       }
-      p.s = s;
+      p.s = s; p.nx = this.ahead(e, s, q.s1, dir, p.z);
     }
     if (dir > 0 ? p.s >= q.s1 : p.s <= q.s1) {
       if (p.z) { p.z.n--; p.z = null; }
       if (++p.k >= p.r.length) return true;
-      p.s = p.r[p.k].s0;
+      p.s = p.r[p.k].s0; p.nx = null;
     }
     return false;
+  }
+  /** 이 토막에서 다음에 살필 자리 — 든 진입로의 끝, 다음 진입로 앞, 토막 끝 */
+  ahead(e, s, s1, dir, z) {
+    if (z) return dir > 0 ? Math.min(z.b, s1) : Math.max(z.a, s1);
+    let n = s1; if (e.zones) for (const q of e.zones) { const a = dir > 0 ? q.a - 0.05 : q.b + 0.05; if (dir > 0 ? a > s && a < n : a < s && a > n) n = a; else if (s > q.a && s < q.b) return null; }
+    return n;
   }
   /** 차도 위 옆 자리 q (바깥을 볼 때 왼쪽이 +) 와 가는 쪽 */
   setQ(p, x) { p.q = p.s - x.bm - x.wR; }
