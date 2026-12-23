@@ -23,7 +23,7 @@ const PCLASS = [
   { key: 'van', name: '승합', share: 0.10, len: 5.15, wid: 1.99, hei: 1.86 },
 ];
 const PDT = 0.05;
-const V_MAN_F = 1.35, V_MAN_R = 0.85;
+const V_MAN_F = 1.5, V_MAN_R = 1.0;
 
 let carSeq = 0;
 class PCar {
@@ -335,7 +335,7 @@ class ParkSim {
            꽉 채워 서로 막았다(출근 몰림 시드 2: 출차 중앙 1299 s · 교착 풀기 6 → 172 s · 0, 검사 전체 교착 풀기 14 → 8). 모든 층에 걸면
            퇴근 몰림 · 정산 2차로의 교착 풀기가 늘어(14 → 18) 꼭대기 층만 — 맨 아래층에 더해도 차이 없었다 */
         let jam = 0; if (ed.level === G.NL - 1) for (const c of ed.cars) if (c.v < 1 && c !== v) jam++;
-        if (ed.stalls.length && !v.visited.has(ed.id)) {
+        if (ed.stalls.length && !v.visited.has(ed.id) && !v.route.includes(ed, v.ri)) {      // 이미 가기로 한 통로는 본 것으로 친다 — 아니면 같은 고리를 되풀이해 예약한다
           const dl = ed.level - lv0;
           /* 면이 많은 통로를 먼저 (같은 거리에서 둘레길 3 면보다 통로 16 면을 고른다).
              입구에서 들여다보고 빈 면을 본 통로는 더 끌린다 */
@@ -489,7 +489,7 @@ class ParkSim {
   }
   /** c 가 내 앞길 위에 통째로 있는가 — 그러면 경로 거리로 재는 앞차 추종이 맡는다 */
   onRoute(v, c) {
-    for (let i = v.ri; i < v.route.length; i++) {
+    for (let i = v.ri, b = -v.s; i < v.route.length && b < 25; b += v.route[i++].len) {   // 한 바퀴 돌아 다시 지날 먼 간선은 앞길이 아니다
       if (v.route[i] !== c.edge) continue;
       let t = c.s - c.len, j = i, k = c.ri;
       while (t < 0) { j--; k--; if (j < 0 || k < 0 || v.route[j] !== c.route[k]) return false; t += v.route[j].len; }
@@ -634,7 +634,11 @@ class ParkSim {
   takeZone(v, M, i, room, lead, leadD) {
     let j = i;
     while (j + 1 < M.length && M[j + 1].stop < M[j].d + v.len + 0.8) j++;
-    if (room < M[j].d + v.len + 0.8) return false;      // 너머에 설 자리가 없다 (교차로 막기 금지)
+    // 너머에 설 자리가 없거나 고리가 꽉 찼으면 못 들어간다 — 그런 차는 기다린 시간을 내세우지도 못한다(zok). 안 그러면
+    // 들어갈 수 없는 차의 차례를 지키느라 들어갈 수 있는 차까지 선다
+    v.zok = room >= M[j].d + v.len + 0.8;
+    for (let k = i; k <= j && v.zok; k++) if (this.ringFull(M[k].nd.outs[0], M[k].ed)) v.zok = false;
+    if (!v.zok) return false;
     const waited = v.zw === M[i].nd ? this.time - (M[i].nd.lock.wait.get(M[i].ed) || { t: this.time }).t : 0;
     for (let k = i; k <= j; k++) {
       const m = M[k], L = m.nd.lock;
@@ -644,12 +648,12 @@ class ParkSim {
       // 다른 길에서 4 초 넘게 기다린 차가 있으면 줄지어 지나가지 않고 양보한다 (교대 합류)
       for (const [e, w] of L.wait) {
         if (w.v.zw !== m.nd || w.v.mode !== 'drive') { L.wait.delete(e); continue; }
-        if (e !== m.ed && this.time - w.t > 4 && this.time - w.t > waited && m.stop > v.v * v.v / 3.2) return false;
+        if (e !== m.ed && w.v.zok && this.time - w.t > this.patience(m.nd, e) && this.time - w.t > waited && (v.v < 0.6 || m.stop > v.v * v.v / 3.2)) return false;
       }
     }
     // 곁가지에서 들어가는 차는 본선 차가 2.8 초 안에 닿으면 기다린다. 3 초를 넘기면 끼어든다
     const m = M[i], major = m.nd.ins.find((e) => e.kind === 'loop' || e.kind === 'street');
-    if (major && major !== m.ed && waited < 3 && !m.nd.lock.own.size) {
+    if (major && major !== m.ed && waited < this.patience(m.nd, m.ed) - 1 && !m.nd.lock.own.size) {
       const D = m.nd.stop.get(major), chk = (E, extra) => E.cars.some((c) => {
         const d = E.len - c.s + extra - D;
         return c !== v && d > -1 && d < 30 && (d / Math.max(c.v, 0.6) < 2.8 || d < 1);
@@ -658,6 +662,21 @@ class ParkSim {
     }
     for (let k = i; k <= j; k++) this.own(v, M[k].nd, M[k].ed);
     return true;
+  }
+  /**
+   * 곁가지 차가 끼어들기까지 참는 시간. ★ 입구에서 들어오는 차는 안에서 도는 차에게 오래 양보한다(회전교차로와 같은 원리) —
+   * 번갈아 들이면 1층 순환로 줄이 출구 갈림목을 덮어, 나가는 차와 들어오는 차가 서로를 막았다
+   */
+  patience(nd, e) { return e.kind === 'entry' ? 20 : 4; }
+  /** 간선 to 가 든 순환 고리가 (from 에서 오는 차까지 받으면) 꽉 차는가 — from 이 같은 고리면 자리를 옮길 뿐이라 늘지 않는다 */
+  ringFull(to, from) {
+    if (!to || !to.rings) return false;
+    for (const R of to.rings) {
+      if (from && R.edges.includes(from)) continue;
+      let n = 0; for (const e of R.edges) n += e.cars.length;
+      if (n >= R.cap - 2) return true;
+    }
+    return false;
   }
   own(v, nd, e) {
     const L = nd.lock;
@@ -681,6 +700,10 @@ class ParkSim {
       if (passed) { this.free(v, nd); v.res.splice(k, 1); }
     }
     if (v.zw && !v.route.some((e, i) => i >= v.ri && e.to === v.zw)) v.zw = null;
+  }
+  /** 차체가 구역 밖에 있는 예약만 놓는다 — 구역 안에 선 채로 놓으면 다른 길의 차와 서로 막는다 */
+  dropFar(v) {
+    for (let k = v.res.length - 1; k >= 0; k--) { const nd = v.res[k]; if (!nd.zp || !nd.zp.some((z) => boxPen(v.x, v.y, v.c, v.sn, v.len / 2, v.wid / 2, z[0], z[1], z[2], z[3], 2.6, 1.0) > 0)) { this.free(v, nd); v.res.splice(k, 1); } }
   }
   dropRes(v) { for (const nd of v.res) this.free(v, nd); v.res.length = 0; v.zw = null; }
 
@@ -809,7 +832,7 @@ class ParkSim {
       const P = v.plan, d = v.edge === P.ed ? P.s - v.s : 9;
       if (d < 0.08 && v.v < 0.15) { this.startMan(v); return; }
       // 앞이 막혀 시작 자리에 못 닿은 채 20 초 — 잡은 자리를 놓아야 그 앞의 차들이 풀린다
-      if (v.stopT > 20) { v.fp = null; v.plan = null; this.dropRes(v); this.dropStall(v); v.stopT = 0; this.replan(v); }
+      if (v.stopT > 20) { v.fp = null; v.plan = null; this.dropFar(v); this.dropStall(v); v.stopT = 0; this.replan(v); }
       return;
     }
     if (v.stall) { if (!v.waitFor) this.tryPlan(v, dt); return; }
@@ -897,7 +920,14 @@ class ParkSim {
    */
   commit(v, s, P, dx, calm) {
     const fp = this.footprint(v, s, P, dx), Z = this.zonesOf(v, s, P, fp);
-    for (const [nd, e] of Z) { const L = nd.lock; if (L.own.size && !(L.own.size === 1 && L.own.has(v)) && (!e || L.e !== e)) return false; }
+    for (const [nd, e] of Z) {
+      const L = nd.lock;
+      // 이 면이 비기를 기다리며 서 있는 차(s.next)는 궤적 밖에 있다 — 그 차가 쥔 구역 때문에 못 나오면 둘이 서로 기다린다
+      let other = false; for (const c of L.own) if (c !== v && c !== s.next) other = true;
+      if (other && (!e || L.e !== e)) return false;
+      // 합류점에서 오래 기다린 차가 먼저다 — 조작이 연달아 구역을 이어 잡으면 곁가지가 몇 분씩 선다
+      for (const w of L.wait.values()) if (w.v !== v && w.v.zw === nd && w.v.mode === 'drive' && w.v.zok && this.time - w.t > 8 + (v.outW || 0) * 0.3) return false;
+    }
     const q = this._cq || (this._cq = {});
     const bad = this.nearBodies(v, 40, (c) => {
       if (c.fp && !c.claim) for (let i = 0; i < fp.n; i++) { const a = fp.a, k = i * 4; if (this.fpHit(c.fp, a[k], a[k + 1], a[k + 2], a[k + 3], fp.hl + 0.05, fp.hw + 0.05)) return true; }
@@ -1001,7 +1031,7 @@ class ParkSim {
   tryUnpark(v) {
     const s = v.stall, P = this.outPlan(v), r = [v.x - v.c * v.wb / 2 - s.ox, v.y - v.sn * v.wb / 2 - s.oy];
     const dx = r[0] * s.ax + r[1] * s.ay, y = -(r[0] * s.nx + r[1] * s.ny);
-    if (!this.commit(v, s, P, dx, v.outW < 8)) {
+    if (this.ringFull(s.ed, null) || !this.commit(v, s, P, dx, v.outW < 8)) {
       /* 12 초 넘게 못 나온 차는 나올 자리를 미리 찜한다 — 새로 오는 차는 그 앞에 서고, 안에 있던 차가 빠지면 나온다.
          줄이 선 통로에서도 실제 운전자는 나가려는 차 앞을 비워 준다. 25 초가 지나도 안 되면 풀고 다시 기다린다 */
       if (v.claim && this.time - v.claim > 25) { v.fp = null; v.claim = 0; v.outW = 4; } else if (!v.claim && v.outW > 12) { v.fp = this.footprint(v, s, P, dx); v.claim = this.time; v.claimZ = this.zonesOf(v, s, P, v.fp).map((z) => z[0]); }

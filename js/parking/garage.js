@@ -409,6 +409,7 @@ function layoutGarage(cfg, D, e) {
   G.core = { x: xf, x0: xf - 3.2, x1: xf + 3.2, y0: D, y1: D + 5.6, doorY: D - 0.5 };
   placeStalls(G);
   buildConflicts(G);
+  findRings(G);
   for (const ed of G.edges) ed.stalls.sort((a, b) => a.s - b.s);
   G.parkEdges = G.edges.filter((ed) => ed.stalls.length);
   // 통로 진행방향 화살표
@@ -639,6 +640,31 @@ function placeStalls(G) {
     for (let k = 0; k < nEv && k < ss.length; k++) ss[k].type = 'ev';
     const rest = ss.slice(nEv), step = rest.length / Math.max(1, nMini);
     for (let k = 0; k < nMini && rest.length; k++) rest[Math.floor(k * step + step * 0.5) % rest.length].type = 'mini';
+  }
+}
+
+/* ---------- 순환 고리 ---------- */
+/**
+ * 층 안에서 한 바퀴 돌아 제자리로 오는 길들. 고리가 차로 꽉 차면 아무도 못 움직이므로(고리 교착),
+ * 밖에서 들어오는 차는 고리에 빈자리가 하나는 남을 때만 들인다 — park.js ringFull.
+ */
+function findRings(G) {
+  G.rings = [];
+  const seen = new Set();
+  for (const e0 of G.edges) {
+    if (e0.level < 0 || (e0.kind !== 'loop' && e0.kind !== 'aisle')) continue;
+    const prev = new Map([[e0.to, null]]), q = [e0.to]; let hit = false;
+    while (q.length && !hit) {
+      const u = q.shift();
+      for (const e of u.outs) if (e.level === e0.level && (e.kind === 'loop' || e.kind === 'aisle') && !prev.has(e.to)) { prev.set(e.to, e); q.push(e.to); if (e.to === e0.from) { hit = true; break; } }
+    }
+    if (!hit && e0.to !== e0.from) continue;
+    const L = [e0]; for (let u = e0.from; prev.get(u); u = prev.get(u).from) L.push(prev.get(u));
+    const key = L.map((e) => e.id).sort((a, b) => a - b).join();
+    if (seen.has(key)) continue; seen.add(key);
+    const R = { edges: L, cap: Math.floor(L.reduce((a, e) => a + e.len, 0) / 6.6) };
+    G.rings.push(R);
+    for (const e of L) (e.rings || (e.rings = [])).push(R);
   }
 }
 
