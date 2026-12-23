@@ -22,6 +22,8 @@ const PCLASS = [
   { key: 'suv', name: 'SUV', share: 0.32, len: 4.70, wid: 1.90, hei: 1.72 },
   { key: 'van', name: '승합', share: 0.10, len: 5.15, wid: 1.99, hei: 1.86 },
 ];
+/** 가장 까다로운 차 — 긴 승합이 댈 수 없는 면(통로 끝)을 셀 때 쓴다. ★ s.out 으로 세면 안 된다: 승용만 후진으로 드는 면이 있어 자리 없는 승합이 들어왔다 */
+const VAN = { cls: PCLASS[3], len: PCLASS[3].len, wid: PCLASS[3].wid, wb: PCLASS[3].len * 0.6, ohF: PCLASS[3].len * 0.2, ohR: PCLASS[3].len * 0.2 };
 const PDT = 0.05;
 const V_MAN_F = 1.5, V_MAN_R = 1.0;
 
@@ -784,7 +786,7 @@ class ParkSim {
     let F = this._vf;
     if (!F) {
       F = this._vf = { free: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: 0, noseIn: 0, lv: this.G.levels.map(() => 0) };
-      for (const s of this.G.stalls) if (s.state === 'free') { F.free[s.type || 'gen']++; F.nFree++; F.lv[s.level]++; if (s.out === false && s.type === 'gen') F.noseIn++; }
+      for (const s of this.G.stalls) if (s.state === 'free') { F.free[s.type || 'gen']++; F.nFree++; F.lv[s.level]++; if (s.type === 'gen' && !this.kinds(VAN, s, true).length) F.noseIn++; }
     }
     const V = { t: this.time, free: F.free, hunt: { gen: 0, ev: 0, dis: 0, mini: 0 }, nFree: F.nFree, nHunt: 0, noseIn: F.noseIn, lv: F.lv };
     for (const v of this.act || []) if (v.inside && v.searching && !v.stall && v.mode === 'drive') { V.hunt[v.dis ? 'dis' : v.ev ? 'ev' : v.cls.key === 'mini' ? 'mini' : 'gen']++; V.nHunt++; }
