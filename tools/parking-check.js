@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 주차장 시뮬레이터 회귀 검사 — 브라우저 없이 계산만 돌린다.
-     node tools/parking-check.js                    (빠르게: 설정 15 가지 × 시드 1, 1 분 남짓)
+     node tools/parking-check.js                    (빠르게: 설정 16 가지 × 시드 1, 1 분 남짓)
      node tools/parking-check.js --long             (4 시간씩: 지하주차장 시드 12 · 나머지 시드 4)
      node tools/parking-check.js --long --part 1/3  (셋으로 나눠 따로 돌릴 때의 첫째 몫)
      node tools/parking-check.js --only 기본,꼬불이   (그 설정만)
@@ -32,6 +32,7 @@ const confs = {
   '출근 몰림': { inRate: 520, outRate: 60, initOcc: 0.7, over: 1 },
   '퇴근 몰림': { inRate: 40, outRate: 600, initOcc: 0.95, over: 1 },
   '업무시설 하루': { inRate: 300, outRate: 300, initOcc: 0.05, pattern: 'office' },
+  '만차 직전': { initOcc: 0.8, inRate: 320, outRate: 10, T: 1800 },      // 찾는 차가 가장 많은 때 — 고리 교착이 나던 자리
   '만차': { initOcc: 0.98, inRate: 300, outRate: 60 },
   '만차 · 유도': { initOcc: 0.98, inRate: 300, outRate: 60, guide: true },
   '만차 들여보냄': { fullGate: 'open', inRate: 400, outRate: 100, initOcc: 0.95, over: 1 },
@@ -111,7 +112,7 @@ const jobs = [];
 const only = arg('--only') && arg('--only').split(',');
 for (const [name, c] of Object.entries(confs)) {
   if (only && !only.includes(name)) continue;
-  if (!long) jobs.push([name, c, 1, 900]);
+  if (!long) jobs.push([name, c, 1, c.T || 900]);
   else for (let s = 1; s <= (name === '지하 3층' ? 12 : 4); s++) jobs.push([name, c, s, 14400]);
 }
 jobs.filter((_, i) => i % part[1] === part[0] - 1).forEach((j) => run(...j));
