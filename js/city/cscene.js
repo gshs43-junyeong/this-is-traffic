@@ -21,6 +21,7 @@ const CBLD = ['#c9c2b3', '#a9b1b8', '#d6d0c4', '#8f99a3', '#b7a58f', '#9fa89a', 
 const CGLASS = ['#6f8aa0', '#5f7890', '#7c94a6', '#58707f'];
 const LOS_COL = { A: '#2fbf71', B: '#8fd14f', C: '#e8d33f', D: '#f0a03a', E: '#e8663a', F: '#d23a3a' };
 
+const UG = -0.04;      // 이보다 낮은 노면은 지하 — 땅(-0.06)을 비우고 옹벽을 세운다
 /** 오른쪽으로 off 만큼 */
 function offPt(o, off, dz) { return [o.x + Math.sin(o.h) * off, o.y - Math.cos(o.h) * off, o.z + (dz || 0)]; }
 /** t0..t1 을 step 간격으로 (끝 포함) */
@@ -69,30 +70,39 @@ const CScene = {
   ground(M) {
     const b = this.bounds(), m = 220, cs = 8;
     const gx0 = Math.floor((b.x0 - m) / cs) * cs, gy0 = Math.floor((b.y0 - m) / cs) * cs, gx1 = Math.ceil((b.x1 + m) / cs) * cs, gy1 = Math.ceil((b.y1 + m) / cs) * cs;
-    const nx = (gx1 - gx0) / cs, ny = (gy1 - gy0) / cs, cut = new Uint8Array(nx * ny);
-    const o = {};
+    const nx = (gx1 - gx0) / cs, ny = (gy1 - gy0) / cs, cut = new Uint8Array(nx * ny), trench = new Map(), o = {};
+    /* 지하 구간이 지나는 칸 — 8 m 칸을 비우고, 비운 칸은 1 m 로 다시 깔되 옹벽 안쪽만 비운다.
+       ★ 8 m 칸째로 비우면 옹벽 밖까지 구멍이 나 하늘이 비쳤고, 넓은 풀밭 조각으로 덮으면 옆 램프의 입구를 가렸다 */
+    const S = cs;                                    // 칸 하나 = 1 m × S
     for (const L of this.net.links) {
-      for (let t = 0; t <= L.len; t += 2) {
+      if (L.road.level === 'ground' && L.from.z > -1 && L.to.z > -1) continue;
+      for (let t = 0; t <= L.len; t += 0.7) {
         L.center(t, o);
-        if (o.z > -0.25) continue;
-        const r = Math.max(Math.abs(L.base) + 3, L.outer(t) + 3), cx = Math.floor((o.x - gx0) / cs), cy = Math.floor((o.y - gy0) / cs), k = Math.ceil(r / cs);
-        for (let i = cx - k; i <= cx + k; i++) for (let j = cy - k; j <= cy + k; j++) {
-          if (i < 0 || j < 0 || i >= nx || j >= ny) continue;
-          const px = gx0 + (i + 0.5) * cs, py = gy0 + (j + 0.5) * cs;
-          if (Math.hypot(px - o.x, py - o.y) < r + cs * 0.5) cut[j * nx + i] = 1;
+        if (o.z > UG) continue;
+        const w1 = L.outer(t) + L.road.cl.sh + 0.2, w0 = L.road.twoWay ? 0 : L.base - L.road.cl.sh - 0.2, sn = Math.sin(o.h), c = Math.cos(o.h);
+        for (let a = w0; a <= w1; a += 0.7) {
+          const x = Math.floor(o.x + sn * a - gx0), y = Math.floor(o.y - c * a - gy0), i = x / S | 0, j = y / S | 0;
+          if (x < 0 || y < 0 || i >= nx || j >= ny) continue;
+          const k = j * nx + i; let m = trench.get(k);
+          if (!m) { m = new Uint8Array(S * S); trench.set(k, m); cut[k] = 1; }
+          m[(y - j * S) * S + (x - i * S)] = 1;
         }
       }
     }
-    const g = NX(CCOL.grass), z = -0.06;
+    const g = NX(CCOL.grass), z = -0.06, e = 0.1;    // ★ e — 줄끼리 조금 겹친다. 칸 수가 다른 줄이 맞닿는 틈으로 하늘이 흰 점처럼 비쳤다
+    const row = (xa, xb, ya, yb) => M.quad([xa - e, ya - e, z], [xb + e, ya - e, z], [xb + e, yb + e, z], [xa - e, yb + e, z], g);
     for (let j = 0; j < ny; j++) {
       let i = 0;
       while (i < nx) {
         if (cut[j * nx + i]) { i++; continue; }
         let k = i; while (k < nx && !cut[j * nx + k]) k++;
-        const xa = gx0 + i * cs, xb = gx0 + k * cs, ya = gy0 + j * cs, yb = ya + cs;
-        M.quad([xa, ya, z], [xb, ya, z], [xb, yb, z], [xa, yb, z], g);
+        const y = gy0 + j * cs; row(gx0 + i * cs, gx0 + k * cs, y, y + cs);
         i = k;
       }
+    }
+    for (const [k, m] of trench) {
+      const i = k % nx, j = (k - i) / nx, x0 = gx0 + i * S, y0 = gy0 + j * S;
+      for (let b = 0; b < S; b++) { let a = 0; while (a < S) { if (m[b * S + a]) { a++; continue; } let q = a; while (q < S && !m[b * S + q]) q++; const X0 = x0 + a, X1 = x0 + q, Y = y0 + b; M.quad([X0, Y, z], [X1, Y, z], [X1, Y + 1, z], [X0, Y + 1, z], g); a = q; } }
     }
     // 먼 들판 — 칸 깔기 둘레의 네 판
     const f = NX(CCOL.field), F = 4000, zf = -0.08;
@@ -120,11 +130,14 @@ const CScene = {
     for (const sd of sides) {
       for (let i = 0; i + 1 < ts.length; i++) {
         L.center(ts[i], A); L.center(ts[i + 1], B);
-        if (A.z < -0.25 || B.z < -0.25) continue;
+        // 지하로 내려가는 길 옆 보도는 땅 높이로 이어진다 (덮인 구간 앞에서 끝난다)
+        const under = A.z < UG || B.z < UG;
+        if (Math.min(A.z, B.z) < -4) continue;
         const a0 = sd > 0 ? outer(ts[i]) : inner(ts[i]), b0 = sd > 0 ? outer(ts[i + 1]) : inner(ts[i + 1]);
         const a1 = a0 + sd * cl.sw, b1 = b0 + sd * cl.sw;
+        if (under) { A.z = B.z = 0; }
         M.quad(offPt(A, a0, 0.15), offPt(B, b0, 0.15), offPt(B, b1, 0.15), offPt(A, a1, 0.15), walk);
-        M.quad(offPt(A, a0, 0), offPt(B, b0, 0), offPt(B, b0, 0.15), offPt(A, a0, 0.15), curb);
+        if (!under) M.quad(offPt(A, a0, 0), offPt(B, b0, 0), offPt(B, b0, 0.15), offPt(A, a0, 0.15), curb);
         if (A.z < 0.25) M.quad(offPt(A, a1, -0.06), offPt(B, b1, -0.06), offPt(B, b1, 0.15), offPt(A, a1, 0.15), curb);
       }
       // 가로수 · 가로등 — 지상 길가 보도에 (건물 진입로 · 교차로 앞은 피한다)
@@ -164,23 +177,27 @@ const CScene = {
   },
   /** 고가 상판 · 교각 · 난간 / 진입 둑 옹벽 / 지하 옹벽 · 덮개 · 고속도로 중앙 분리대 */
   roadStructure(M, R) {
-    const cl = R.cl, g = R.g, wall = CCOL.wall;
+    const cl = R.cl, g = R.g, wall = CCOL.wall, o = {};
     // 도로 단면의 왼쪽 · 오른쪽 끝 (도로 중심선 기준, A→B 방향 오른쪽이 +)
-    const edge = (sc) => {
-      const L0 = R.links[0], L1 = R.links[1], ex = cl.sh + cl.sw;
+    const edge = (sc, und) => {
+      // ★ 지하 옹벽은 노면 끝에 붙인다 — 보도 폭만큼 떨어뜨렸더니 그 사이로 하늘이 비쳤다
+      const L0 = R.links[0], L1 = R.links[1], ex = cl.sh + (und ? 0 : cl.sw);
       const tA = clamp(sc - R.sa, 0, L0 ? L0.len : 0), tB = clamp(R.L - R.sb - sc, 0, L1 ? L1.len : 0);
       if (R.twoWay) return [-(L1.outer(tB) + ex), L0.outer(tA) + ex];
       const L = L0 || L1, t = L0 ? tA : tB, a = L.base - ex, b = L.outer(t) + ex;
       return L0 ? [a, b] : [-b, -a];
     };
-    const step = 2, n = Math.ceil(R.L / step), o = {}, q = {};
+    const step = 2, n = Math.ceil(R.L / step), q = {};
     const pt = (s, off, z) => { shapeAt(g, s, o); return [o.x + Math.sin(o.h) * off, o.y - Math.cos(o.h) * off, z == null ? o.z : z]; };
+    const e0 = R.A.ctl === 'merge' && R.sa < 2.5 ? 0 : R.sa, e1 = R.B.ctl === 'merge' && R.sb < 2.5 ? 0 : R.sb;
     let lastPier = -1e9, lid = null;
     const noBar = (side, sc) => (R.noBar || []).some((q) => q.side === side && sc >= q.a && sc <= q.b);
     for (let i = 0; i < n; i++) {
-      const sa = i * step, sb = Math.min(R.L, sa + step);
+      // ★ 교차로 안까지 그리지 않는다 — 난간 · 옹벽이 교차로 한가운데를 가로질렀다
+      const sa = Math.max(i * step, e0), sb = Math.min(R.L - e1, (i + 1) * step);
+      if (sb - sa < 0.05) continue;
       shapeAt(g, sa, o); shapeAt(g, sb, q);
-      const za = o.z, zb = q.z, [la, ra] = edge(sa), [lb, rb] = edge(sb);
+      const za = o.z, zb = q.z, und = za < UG || zb < UG, [la, ra] = edge(sa, und), [lb, rb] = edge(sb, und);
       if (za > 0.3 || zb > 0.3) {
         if (Math.min(za, zb) < 2.6) {          // 진입 둑 — 옹벽 바깥면
           for (const [ea, eb] of [[la, lb], [ra, rb]]) M.quad(pt(sa, ea, 0), pt(sb, eb, 0), pt(sb, eb, zb), pt(sa, ea, za), shade(wall, faceLit(Math.sin(o.h) * Math.sign(ea), -Math.cos(o.h) * Math.sign(ea), 0, 0)));
@@ -206,15 +223,15 @@ const CScene = {
           M.quad(pt(sa, ea, za + 1.05), pt(sb, eb, zb + 1.05), pt(sb, ib, zb + 1.05), pt(sa, ia, za + 1.05), shade(CCOL.barrier, 1.08));
         }
       }
-      if (za < -0.25 || zb < -0.25) {          // 지하 — 양쪽 옹벽(땅 위 0.6 m 까지)
+      if (und) {          // 지하 — 양쪽 옹벽(땅 위 0.6 m 까지)
         for (const [ea, eb, s] of [[la, lb, 1], [ra, rb, -1]]) {
           M.quad(pt(sa, ea, za), pt(sb, eb, zb), pt(sb, eb, 0.6), pt(sa, ea, 0.6), shade(wall, 0.8));
           M.quad(pt(sa, ea, 0.6), pt(sb, eb, 0.6), pt(sb, eb - s * 0.4, 0.6), pt(sa, ea - s * 0.4, 0.6), shade(wall, 1.05));
         }
         // 덮인 구간 — 반투명 덮개(그릴 때마다) · 입구 문틀
         const cov = za < -5.2 && zb < -5.2;
-        // 땅 칸을 비운 둘레 — 옹벽 바깥으로 9 m 땅을 덧대어 칸의 들쭉날쭉한 틈(하늘이 비친다)을 메운다
-        for (const [ea, eb, s] of [[la, lb, -1], [ra, rb, 1]]) M.quad(pt(sa, ea, -0.05), pt(sb, eb, -0.05), pt(sb, eb + s * 9, -0.05), pt(sa, ea + s * 9, -0.05), NX(CCOL.grass));
+        // 옹벽 바깥 좁은 띠 — 1 m 로 깐 땅의 톱니를 가린다
+        for (const [ea, eb, s] of [[la, lb, -1], [ra, rb, 1]]) M.quad(pt(sa, ea, -0.05), pt(sb, eb, -0.05), pt(sb, eb + s * 1.7, -0.05), pt(sa, ea + s * 1.7, -0.05), NX(CCOL.grass));
         if (cov) {
           if (!lid) { lid = []; this.lids.push(lid); const a = pt(sa, la, 0.6), b = pt(sa, ra, 0.6); this.beam(M, [a[0], a[1], -0.4], [b[0], b[1], -0.4], 1.0, 1.0, wall); }
           lid.push([pt(sa, la, 0.62), pt(sb, lb, 0.62), pt(sb, rb, 0.62), pt(sa, ra, 0.62)]);
@@ -280,7 +297,8 @@ const CScene = {
       let gap = legs[(i + 1) % k].ang - legs[i].ang; if (gap <= 0) gap += TAU;
       poly.push(a.R, a.L);
       // 연석 곡선 — 다리 i 의 왼쪽 가장자리와 다리 i+1 의 오른쪽 가장자리
-      const X = gap < 2.75 ? lineX(a.L, [Math.cos(a.u), Math.sin(a.u)], b.R, [Math.cos(b.u), Math.sin(b.u)]) : null;
+      const two = k === 2 && Math.abs(gap - Math.PI) > 0.02;       // 꺾여 이어진 두 도로는 바깥쪽도 굽힌다
+      const X = gap < 2.75 || two ? lineX(a.L, [Math.cos(a.u), Math.sin(a.u)], b.R, [Math.cos(b.u), Math.sin(b.u)]) : null;
       const arc = [];
       if (X && X[2] < 0.5) { for (let j = 1; j < 10; j++) { const s = j / 10, w0 = (1 - s) * (1 - s), w1 = 2 * s * (1 - s), w2 = s * s; arc.push([w0 * a.L[0] + w1 * X[0] + w2 * b.R[0], w0 * a.L[1] + w1 * X[1] + w2 * b.R[1]]); } }
       poly.push(...arc);
@@ -288,6 +306,15 @@ const CScene = {
     }
     const col = NX(CCOL.asphalt);
     for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; M.tri([N.x, N.y, z], [p[0], p[1], z], [q[0], q[1], z], col); }
+    if (k === 2) this.bendLines(M, N, legs);
+    // 뜬 교차로 · 꺾인 고가의 옆면과 난간, 지하는 옹벽
+    if (Math.abs(N.z) > 0.3) for (const { a, b, X } of corner) {
+      const ew = a.sw && b.sw ? Math.min(a.sw, b.sw) : 0, A0 = [a.L[0] - a.rx * ew, a.L[1] - a.ry * ew], B0 = [b.R[0] + b.rx * ew, b.R[1] + b.ry * ew];
+      const Xe = X ? (ew ? lineX(A0, [Math.cos(a.u), Math.sin(a.u)], B0, [Math.cos(b.u), Math.sin(b.u)]) : X) : null, pts = [];
+      for (let j = 0; j <= 8; j++) { const s = j / 8, w0 = (1 - s) * (1 - s), w1 = 2 * s * (1 - s), w2 = s * s; pts.push(Xe ? [w0 * A0[0] + w1 * Xe[0] + w2 * B0[0], w0 * A0[1] + w1 * Xe[1] + w2 * B0[1]] : [A0[0] + (B0[0] - A0[0]) * s, A0[1] + (B0[1] - A0[1]) * s]); }
+      const up = N.z > 0, z0 = up ? N.z - 1.2 : N.z, z1 = up ? N.z + 1.05 : 0.6, w = shade(up ? CCOL.barrier : CCOL.wall, up ? 0.92 : 0.8);
+      for (let j = 0; j < 8; j++) M.quad([pts[j][0], pts[j][1], z0], [pts[j + 1][0], pts[j + 1][1], z0], [pts[j + 1][0], pts[j + 1][1], z1], [pts[j][0], pts[j][1], z1], w);
+    }
     // 모퉁이 보도 — 지상 교차로에서 두 다리 다 보도가 있으면
     if (Math.abs(N.z) > 0.3) return;
     const walk = shade(CCOL.walk, faceLit(0, 0, 1, 0)), curb = shade(CCOL.curb, faceLit(0, 0, 1, 0) * 0.85);
@@ -337,6 +364,23 @@ const CScene = {
       for (let j = 0; j < 4; j++) {
         const cx = n.x - hx * s * (j * 0.9 + 0.5), cy = n.y - hy * s * (j * 0.9 + 0.5);
         M.box(cx - 0.45, cy - 0.45, n.z, cx + 0.45, cy + 0.45, n.z + 0.9, j % 2 ? '#1d1f22' : '#e8b820', 0, true);
+      }
+    }
+  },
+  /** 꺾여 이어진 두 도로 사이의 중앙선 · 차로 경계 — 연결로를 따라 굽혀 잇는다 (비워 두면 굽은 길마다 줄이 끊겼다) */
+  bendLines(M, N, legs) {
+    const wht = NX(CCOL.white), yel = NX(CCOL.yellow), z = 0.017, A = {}, B = {};
+    for (const li of legs) {
+      const Lin = li.inLink; if (!Lin) continue;
+      const cs = N.conns.filter((c) => c.from.link === Lin && c.mv !== 'U').sort((a, b) => a.from.r - b.from.r); if (!cs.length || cs[0].len < 1.5) continue;
+      const LW = (Lin.cl.LW + cs[0].to.link.cl.LW) / 2, line = (c, off, w, col, a0, a1) => { c.at(a0, A); c.at(a1, B); M.quad(offPt(A, off - w, z), offPt(B, off - w, z), offPt(B, off + w, z), offPt(A, off + w, z), col); };
+      for (const [i, c] of cs.entries()) {
+        const n = Math.max(1, Math.round(c.len / 2)), st = c.len / n;
+        for (let q = 0; q < n; q++) {
+          if (i === 0 && Lin.road.twoWay) line(c, -LW / 2 - (Lin.cl.fast ? 0.67 : Lin.cl.med - (Lin.cl.med - 0.13)), 0.07, yel, q * st, (q + 1) * st);
+          if (i + 1 < cs.length && (q & 3) < 2) line(c, LW / 2, 0.075, wht, q * st, (q + 1) * st);
+          if (Lin.cl.fast && i === cs.length - 1) line(c, LW / 2 - 0.12, 0.075, wht, q * st, (q + 1) * st);
+        }
       }
     }
   },

@@ -397,10 +397,10 @@ class CitySim {
       for (const c of k.cars) { const r = k.len - c.s; if (r < dist || (r === dist && c.id < v.id)) { const g = dist - r - c.len; if (g < 20) lim(Math.max(0.1, g), v.v - c.v); } }
     }
     // 같은 차로에서 다른 쪽으로 갈라진 앞차 — 꼬리가 아직 갈림목에 있는 동안
-    const src = e.kind === 'lane' ? (dist < 40 ? e : null) : e.kind === 'conn' && v.s < 14 ? e.from : null;
-    if (src && src.outTo) for (const cs of src.outTo.values()) for (const k of cs) {
-      if (k === e || (e.kind === 'lane' && k === v.conn)) continue;
-      for (const c of k.cars) { const back = c.s - c.len; if (back < 4 && (e.kind === 'lane' || c.s > v.s)) lim(Math.max(0.1, e.kind === 'lane' ? dist + back : back - v.s), v.v - c.v); }
+    const dv = e.kind === 'lane' ? (dist < 40 && v.conn ? v.conn.div : null) : e.kind === 'conn' ? e.div : null;
+    if (dv) for (const { k, s: sd } of dv) for (const c of k.cars) {
+      const back = c.s - c.len;            // ★ sd — 두 길이 차 폭만큼 벌어지는 곳. 4 m 로 잡으면 느리게 도는 우회전 차 옆구리를 직진 차가 긁었다
+      if (back < sd && (e.kind === 'lane' || c.s > v.s)) lim(Math.max(0.1, e.kind === 'lane' ? dist + back : back - v.s), v.v - c.v);
     }
     if (e.drv && e.drv.length) for (const q of e.drv) {
       const g = q.s - v.s;

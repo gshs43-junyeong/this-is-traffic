@@ -26,7 +26,7 @@ const RCLS = {
 const LEVEL_Z = { ground: 0, bridge: 7.5, tunnel: -8 };
 const LEVEL_KO = { ground: '지상', bridge: '고가', tunnel: '지하' };
 const CN = {
-  step: 1.0, grade: 0.06, flat: 10,
+  step: 1.0, grade: 0.06, flat: 24,       // flat — 교차로에서 물러서는 만큼은 평평해야 바닥과 길이 어긋나지 않는다
   Y: 3, AR: 2,
   stopBack: 6.0,          // 정지선 ~ 차로 끝 (횡단보도 몫)
   bayLen: 45, bayTaper: 15,
@@ -130,23 +130,28 @@ function sampleBez(P, step) {
   for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); h[i] = Math.atan2(y[b] - y[a], x[b] - x[a]); }
   return { x, y, h, t: tt, n, L, step: st };
 }
-/** 높이 — 두 끝 노드 높이와 도로 level 로 (표본마다) */
-function zProfile(g, za, zb, level) {
-  const n = g.n, L = g.L, z = new Float64Array(n), Z = LEVEL_Z[level] || 0, G = CN.grade, F = CN.flat;
+/** 높이 — 두 끝 노드 높이와 도로 level 로 (표본마다). fa · fb 는 두 끝에서 평평해야 하는 길이 */
+function zProfile(g, za, zb, level, fa, fb) {
+  const n = g.n, L = g.L, z = new Float64Array(n), Z = LEVEL_Z[level] || 0, G = CN.grade, out = new Float64Array(n);
+  if (za === zb && level === 'ground') { z.fill(za); return z; }
+  fa = Math.min(fa == null ? CN.flat : fa, L * 0.3); fb = Math.min(fb == null ? CN.flat : fb, L * 0.3);
+  const m = Math.max(1, L - fa - fb);
   for (let i = 0; i < n; i++) {
     const s = i * g.step;
-    let v = za + (zb - za) * smoothstep(s / L);
-    if (level === 'bridge' && Z > Math.min(za, zb) + 0.5) v = Math.max(v, Math.min(Z, za + G * Math.max(0, s - F), zb + G * Math.max(0, L - s - F)));
-    if (level === 'tunnel' && Z < Math.max(za, zb) - 0.5) v = Math.min(v, Math.max(Z, za - G * Math.max(0, s - F), zb - G * Math.max(0, L - s - F)));
+    let v = za + (zb - za) * smoothstep(clamp((s - fa) / m, 0, 1));
+    if (level === 'bridge' && Z > Math.min(za, zb) + 0.5) v = Math.max(v, Math.min(Z, za + G * Math.max(0, s - fa), zb + G * Math.max(0, L - s - fb)));
+    if (level === 'tunnel' && Z < Math.max(za, zb) - 0.5) v = Math.min(v, Math.max(Z, za - G * Math.max(0, s - fa), zb - G * Math.max(0, L - s - fb)));
     z[i] = v;
   }
-  if (level !== 'ground') {         // 꺾인 곳을 둥글게 (끝 평탄부 안에서는 그대로)
-    const R = 9, out = new Float64Array(n);
-    for (let i = 0; i < n; i++) { let a = 0, k = 0; for (let j = Math.max(0, i - R); j <= Math.min(n - 1, i + R); j++) { a += z[j]; k++; } out[i] = a / k; }
-    out[0] = za; out[n - 1] = zb;
-    return out;
+  if (level === 'ground') return z;
+  const R = 9;                        // 꺾인 곳을 둥글게 — 끝 평탄부는 그대로 둔다
+  for (let i = 0; i < n; i++) {
+    const s = i * g.step, k = Math.min(R, Math.floor(Math.min(s <= L / 2 ? Math.max(0, s - fa + R) : R, s > L / 2 ? Math.max(0, L - s - fb + R) : R)));
+    let a = 0, c = 0; for (let j = Math.max(0, i - k); j <= Math.min(n - 1, i + k); j++) { a += z[j]; c++; }
+    out[i] = a / c;
   }
-  return z;
+  out[0] = za; out[n - 1] = zb;
+  return out;
 }
 /** 지도 도로 하나의 모양 (편집기 · 도로망 둘 다 쓴다) */
 function roadShape(map, r, nodeOf) {
@@ -310,24 +315,35 @@ function compileNet(map, opt) {
       const li = legs[i], lj = legs[(i + 1) % k];
       let th = lj.ang - li.ang; if (k === 1) th = TAU; if (th <= 0) th += TAU;
       li.next = lj; lj.prev = li; li.gap = th;
+      if (k === 2) continue;
       if (th > 2.75) continue;
       const t = Math.max(th, 0.2), s = Math.sin(t), c = Math.cos(t);
       const wi = li.wL + (li.sw || 0) * 0.3, wj = lj.wR + (lj.sw || 0) * 0.3;
       li.sb = Math.max(li.sb, (wj + wi * c) / s);
       lj.sb = Math.max(lj.sb, (wi + wj * c) / s);
     }
+    /* 이어진 두 도로가 꺾인 곳 — ★ 꺾인 만큼 물러서서 굽혀 잇는다. 0.5 m 만 물러섰더니 안쪽 차로 끝이 다음 차로 시작을 지나쳐
+       연결로가 거꾸로 이어졌고, 10~20° 꺾인 길에서 차 절반이 한 순간 뒤집혀 보였다 */
+    if (k === 2 && !legs.some((l) => l.attach)) {
+      const be = Math.abs(Math.PI - legs[0].gap), w = Math.max(...legs.map((l) => Math.max(l.wL, l.wR) + (l.sw || 0)));
+      if (be > 0.02) {
+        const v = Math.min(...legs.map((l) => l.road.cl.v)) * KMH, tn = Math.tan(Math.min(be, 2.6) / 2);
+        const want = Math.max(w * tn + 2, Math.min(v * v / CN.aLat * tn, 30));       // 그 길의 속도로 돌 만한 반경
+        for (const l of legs) l.sb = Math.min(want, Math.max(w * tn + 2, l.road.L * 0.3));
+      }
+    }
     const ctl = N.ctl;
     for (const l of legs) {
       const R = l.road, wmax = Math.max(l.wL, l.wR);
       let m;
       if (ctl === 'merge') m = 3;
-      else if (ctl === 'none' && legs.length === 2) m = l.sb > 0.5 ? 2 : 0;
+      else if (ctl === 'none' && legs.length === 2) m = 0;
       else m = Math.max(R.cl.cr, 3);
       l.sb = l.sb + m;
       if (legs.length >= 3 && ctl !== 'merge') l.sb = Math.max(l.sb, wmax + 3 + (R.cl.sw ? CN.stopBack : 0));
       l.sb = Math.min(l.sb, ctl === 'merge' ? 75 : 45);
-      if (ctl === 'merge') l.sb = 2;
-      if (legs.length === 2 && ctl === 'none' && l.next.gap > 2.75 && l.prev.gap > 2.75) l.sb = 0.5;
+      if (ctl === 'merge') l.sb = k === 2 && !legs.some((g) => g.attach) ? Math.max(2, l.sb - 3) : 2;
+      if (legs.length === 2 && ctl === 'none') l.sb = Math.max(l.sb, 0.5);
     }
   }
   // 구간 (방향마다)
@@ -335,6 +351,8 @@ function compileNet(map, opt) {
     let sa = R.A.gate ? 0 : R.legA.sb, sb = R.B.gate ? 0 : R.legB.sb;
     if (sa + sb > R.L - 4) { const f = (R.L - 4) / (sa + sb); sa *= f; sb *= f; net.warn.push({ kind: 'short', road: R.id, msg: '도로가 짧아 교차로가 겹칩니다' }); }
     R.sa = sa; R.sb = sb;
+    // ★ 물러선 거리를 안 뒤에 높이를 다시 — 교차로 안까지 경사가 들어오면 길 끝이 바닥에서 0.5~0.7 m 떠 풀밭이 비쳤다
+    if (R.level !== 'ground' || R.A.z !== R.B.z) R.g.z = zProfile(R.g, R.A.z, R.B.z, R.level, R.A.legs.length > 1 ? sa + 10 : 10, R.B.legs.length > 1 ? sb + 10 : 10);
     for (const d of [1, -1]) {
       const n = R.n[d > 0 ? 0 : 1];
       if (!n) continue;
@@ -679,10 +697,10 @@ function rankConns(N) {
 /** 교차로 안에서 서로 지나는(또는 같은 차로로 모이는) 연결로 짝과 그 점 */
 function findConflicts(N) {
   const cs = N.conns;
-  for (const c of cs) { c.conf = []; c.box = bboxOf(c); }
+  for (const c of cs) { c.conf = []; c.div = []; c.box = bboxOf(c); }
   for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
     const a = cs[i], b = cs[j];
-    if (a.from === b.from) continue;
+    if (a.from === b.from) { const d = divergeAt(a, b); a.div.push({ k: b, s: d }); b.div.push({ k: a, s: d }); continue; }
     if (a.to === b.to) { a.conf.push({ k: b, sMe: a.len, sOt: b.len }); b.conf.push({ k: a, sMe: b.len, sOt: a.len }); continue; }
     if (a.from.link === b.from.link && a.mv === b.mv) continue;
     if (a.box[2] < b.box[0] || b.box[2] < a.box[0] || a.box[3] < b.box[1] || b.box[3] < a.box[1]) continue;
@@ -690,6 +708,12 @@ function findConflicts(N) {
     const x = crossPolys(a, b);
     if (x) { a.conf.push({ k: b, sMe: x[0], sOt: x[1] }); b.conf.push({ k: a, sMe: x[1], sOt: x[0] }); }
   }
+}
+/** 한 차로에서 갈라진 두 길이 차 폭(2.3 m)만큼 벌어지는 거리 */
+function divergeAt(a, b) {
+  const A = {}, B = {}, m = Math.min(a.len, b.len);
+  for (let s = 2; s < m; s += 1) { a.at(s, A); b.at(s, B); if (Math.hypot(A.x - B.x, A.y - B.y) > 2.3) return s; }
+  return m;
 }
 function bboxOf(p) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < p.n; i++) { x0 = Math.min(x0, p.x[i]); x1 = Math.max(x1, p.x[i]); y0 = Math.min(y0, p.y[i]); y1 = Math.max(y1, p.y[i]); } return [x0 - 1, y0 - 1, x1 + 1, y1 + 1]; }
 /** 두 경로가 처음 만나는 점의 각 경로 위 거리 (없으면 null) — 끝 1 m 는 빼고 (같은 차로 시작에서 갈라지는 것) */
