@@ -292,6 +292,7 @@ class CitySim {
     if (!ok) { let best = want[0]; for (const w of want) if (Math.abs(w.r - e.r) < Math.abs(best.r - e.r)) best = w; dir = best.r > e.r ? 1 : -1; }
     if (!ok && dEnd < Math.max(80, v.v * 5)) { const t = this.side(e, dir, c); if (t) t.req.push(v); }
     if (v.lcT > 0 || Math.abs(v.lc || 0) > 0.6) return;      // 먼저 바꾸던 것을 거의 마친 뒤에
+    if (v.prevE && v.s - (v.prevE.bld ? v.prevE.bld.sOut : 0) < v.len + 0.5) return;      // ★ 꼬리가 아직 앞 길(진입로 · 교차로)에 있을 때 바꾸면 비스듬한 몸이 한순간에 펴진다
     let target = null, must = false;
     if (!ok) { target = this.side(e, dir, c); must = true; }
     else if (want.length > 1 && dEnd > 30 && v.v < L.vLim * 0.7) {
@@ -311,6 +312,7 @@ class CitySim {
     let gL = lead ? lead.s - lead.len - s2 : 1e9, gF = fol ? s2 - v.len - fol.s : 1e9;
     // 구간 시작 — 꼬리가 아직 교차로 안이면 안 바꾼다. 옆 차로로 막 들어올 차(연결로 위)도 뒷차로 본다
     if (s2 < v.len + 1) return;
+    if (v.dest.bld && v.dest.bld.lane === target && Math.abs(v.dest.bld.sIn - s2) < 3) return;      // 진입로 바로 앞에서 옮기면 옆으로 튀며 꺾는다
     if (!fol && s2 < 40) for (const k of target.inConns || []) { const c = k.cars[k.cars.length - 1]; if (c && k.len - c.s + s2 - v.len < 2.5 + c.v * 0.9) return; }
     for (const q of target.drv || []) if (!q.wait && q.s < s2 + 2 + v.v && q.s + q.c.len > s2 - v.len - 1) return;
     const need = must && dEnd < 40 ? 0.6 : 1;
@@ -584,7 +586,10 @@ class CitySim {
       if (Math.hypot(px - q.x, py - q.y) > 0.5) h = Math.atan2(py - q.y, px - q.x);
     }
     let x = px, y = py;
-    if (v.lc) { x += Math.sin(h) * v.lc; y -= Math.cos(h) * v.lc; }
+    if (v.lc) {      // 옆 거리는 도로 방향에 수직으로 — 넓어지는 차로(테이퍼)의 비스듬한 방향으로 재면 바꾸는 순간 0.8 m 앞뒤로 튄다
+      const hr = e.kind === 'lane' ? e.link.center(e.cAt(v.s), this._pc || (this._pc = {})).h : h;
+      x += Math.sin(hr) * v.lc; y -= Math.cos(hr) * v.lc;
+    }
     v.h = h; v.p = p.p || 0;
     v.x = x - Math.cos(h) * v.len / 2; v.y = y - Math.sin(h) * v.len / 2; v.z = pz - Math.sin(v.p) * v.len / 2;
   }

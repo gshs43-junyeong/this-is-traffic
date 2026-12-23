@@ -551,7 +551,7 @@ const CApp = {
     const k = this.H / 900;
     g.font = `700 ${Math.round(13 * k + 2)}px 'UI',sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const N of this.net.nodes) {
-      if (N.ctl !== 'signal' && N.ctl !== 'stop') continue;
+      if ((N.ctl !== 'signal' && N.ctl !== 'stop') || !N.los) continue;      // 아직 아무도 안 지난 곳은 비워 둔다
       const q = Render.point(N.x, N.y, N.z + 14); if (!q || q.z > 3000) continue;
       const r = 11 * k + 3;
       g.fillStyle = '#0d1118d0'; g.beginPath(); g.arc(q.x, q.y, r, 0, TAU); g.fill();
