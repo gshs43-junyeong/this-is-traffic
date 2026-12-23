@@ -446,10 +446,10 @@ const App = {
      '다시 본선으로'를 누르면 같은 나들목의 진입 램프 줄에 서서 돌아온다. */
   updateRide() {
     const c = this.corrA, p = this.player, r = c.playerAt;
-    if (p.offRamp && p.offRamp.jct) { const q = HwyFx.rampPose(p, c); if (q && q.hide) { this.nextRoad(p.offRamp.name + '에서 갈아탔습니다'); return; } }
+    if (p.offRamp && p.offRamp.jct) { const q = HwyFx.rampPose(p, c); if (q && q.hide) { this.changeRoad(p.offRamp.name); return; } }
     if (!r) return;
     c.playerAt = null;
-    if (r.jct) { this.nextRoad(r.name + '에서 갈아탔습니다'); return; }
+    if (r.jct) { this.changeRoad(r.name); return; }
     this.stop = r; this.key = {};
     UI.arrive({ name: r.name, rest: /휴게소$/.test(r.name), km: p.dist / 1000, sec: this.simTime - p.t0 });
   },
@@ -462,13 +462,15 @@ const App = {
     this.setAuto(true); this.syncButtons(); r.guest = this.player;
     UI.toast('본선으로 돌아갑니다 · 합류까지 자율주행', 3);
   },
+  /** 분기점에서 갈아타기 — 연결로는 저절로 달려 왔으므로 손을 놓고 있다. 새 노선에서도 자율주행이 이어 맡는다 */
+  changeRoad(name) { this.auto = true; this.nextRoad(name + '에서 갈아탔습니다'); },
   /** 새 시드로 다음 노선을 이어 달린다 */
   nextRoad(why) {
     this.cfg.seed = (this.cfg.seed * 1103515245 + 12345) >>> 8;
     const p = this.player, keep = { v: Math.max(p.v, 60 * KMH), dist: p.dist, t0: p.t0 };
     this.rebuild();
     this.player.v = keep.v; this.player.dist = keep.dist;
-    UI.toast(why + ' · ' + this.roadSummary(), 5);
+    this.syncButtons(); UI.toast(why + ' · 새 노선 ' + fmt1(this.road.len / 1000) + 'km', 4);
   },
 
   /* ---------- 입력 ---------- */
