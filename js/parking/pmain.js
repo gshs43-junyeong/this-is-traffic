@@ -674,7 +674,7 @@ const PApp = {
     }
     if (!this.G.mech) st('#sHunt', S.hunting + ' 대');
     st('#sMan', S.man + ' 대');
-    st('#sQin', S.qIn + ' 대' + (S.coming ? ` (+${S.coming} 오는 중)` : ''));
+    st('#sQin', S.qIn + ' 대' + (S.coming ? (Shell.phone() ? ` +${S.coming}` : ` (+${S.coming} 오는 중)`) : ''));
     st('#sQout', (S.qOut + S.wantOut) + ' 대');
     st('#sSearch', S.searchAvg ? mmss(S.searchAvg) : '—');
     st('#sExit', S.exitAvg ? mmss(S.exitAvg) : '—');
