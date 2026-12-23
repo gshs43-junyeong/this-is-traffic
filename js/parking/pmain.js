@@ -172,7 +172,9 @@ const PApp = {
       return;
     }
     if (this.mode === 'top') { c.pitch = approach(c.pitch, -1.5, 0.25, dt); }
-    const tz = G.levels[this.cut].z;
+    // 자동 관람으로 탑을 볼 때는 승강기 높이를 따라간다
+    const tT = this.tour && this.tourKind === 'tower' && this.tourTower;
+    const tz = tT ? Math.max(3, tT.carOn ? tT.carOn.z : tT.liftZ || 0) : G.levels[this.cut].z;
     c.tz = approach(c.tz, tz, 0.3, dt);
     const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
     const x = c.tx - Math.cos(c.yaw) * cp * c.dist, y = c.ty - Math.sin(c.yaw) * cp * c.dist, z = c.tz - sp * c.dist;

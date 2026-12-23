@@ -66,6 +66,7 @@ const pen = (v, w) => boxPen(v.x, v.y, Math.cos(v.h), Math.sin(v.h), v.len / 2, 
 function run(name, conf, seed, T) {
   const cfg = Object.assign({}, base, conf, { seed }), mech = cfg.kind === 'mech';
   const G = mech ? buildMech(cfg) : buildGarage(cfg), sim = mech ? new MechSim(G, cfg) : new ParkSim(G, cfg);
+  if (cfg.initOcc > 0.2 && sim.cars.length < G.stalls.length * cfg.initOcc * 0.8) bad++, console.log(`${name}: 시작 점유가 비었다 (${sim.cars.length}대)`);
   const cars = new Set(), hit = new Set(), cols = G.levels.map((L) => G.columns.filter((c) => c.level === L.i));
   let man = 0, zero = 0, sign = 0;
   const pass = sim.passGate.bind(sim);

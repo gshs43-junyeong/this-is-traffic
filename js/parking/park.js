@@ -581,7 +581,7 @@ class ParkSim {
       // 주차 정지 목표 — 조작이 시작되는 자세에 정확히 선다
       if (v.plan && v.plan.ed === ed) {
         const d = base + v.plan.s, vt = Math.sqrt(2 * 1.0 * Math.max(0, d - 0.02));
-        const a = clamp((vt - v.v) / 0.35, -4, v.a);
+        const a = clamp((vt - v.v) / 0.25, -5, v.a);
         if (a < acc) { acc = a; why = 'plan'; }
       }
       // 나가는 차를 기다린다 — 그 차의 조작이 쓸 자리 뒤에서
@@ -844,7 +844,7 @@ class ParkSim {
     if (!C[k]) {
       /* 조작이 끝나는(시작하는) 자세의 두 축이 곧은 차로 위에 놓여야 한다 — 모서리에 걸치면 차가 순간이동한다.
          나올 때 옆이 찰 수도 있으니 좁은 궤적까지 되는 면만 쓴다 */
-      const ok = (P) => { const x = P.x1 || P.x0; return s.lo <= x + 0.1 && s.hi >= x + v.wb - 0.4; };
+      const ok = (P) => { const x = P.x1 || P.x0; return s.lo <= x + 0.1 && s.hi >= x + v.wb - 0.2; };
       C[k] = [ok(MV.plan(v, 'outFwd', true)), MV.canNoseIn(v) && ok(MV.plan(v, 'outRev', true)) && ok(MV.plan(v, 'outRev', false))];
     }
     const [o, i] = C[k];
@@ -930,7 +930,7 @@ class ParkSim {
     if (v.revPick == null) v.revPick = this.rng.chance(this.cfg.revShare);
     v.blink = s.side;
     if (v.v < 0.5) v.planW = (v.planW || 0) + 0.2;
-    const brake = v.v * v.v / (2 * 1.4);
+    const brake = v.v * v.v / (2 * 1.0) + 0.1;
     let hold = Infinity;
     const K = this.kinds(v, s, v.revPick);
     for (let i = 0; i < K.length; i++) {
@@ -1009,7 +1009,9 @@ class ParkSim {
   /* ---------- 조작 ---------- */
   startMan(v) {
     // ★ 실제로 선 자세에서 시작한다 — 계획한 자리로 옮겨 놓으면 0.2 m 튄다
-    const { P } = v.plan, q = this.localOf(v.stall, v);
+    let { P } = v.plan; const q = this.localOf(v.stall, v), e = q.x - P.x0 - v.plan.dx;
+    // 멈춘 자리가 계획보다 10 cm 넘게 어긋나면 그만큼 곧게 고쳐 서고 시작한다 (그대로 돌면 면 안에서 옆으로 치우친다)
+    if (Math.abs(e) > 0.1) P = Object.assign({}, P, { segs: [[0, Math.abs(e), e > 0 ? -1 : 1], ...P.segs], x0: P.x0 + e, len: P.len + Math.abs(e) });
     v.man = { kind: P.kind, P, dx: q.x - P.x0, u: 0, sp: 0, wait: this.rng.range(0.5, 1.1), ey: q.y - P.y0, eh: wrapPi(q.h - P.h0) };
     const i = v.edge.cars.indexOf(v); if (i >= 0) v.edge.cars.splice(i, 1);
     // 조작 자리와 겹치지 않는 합류점 예약은 놓는다

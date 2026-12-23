@@ -98,6 +98,7 @@ class MechSim extends ParkSim {
     super(G, cfg);
     for (const T of G.towers) Object.assign(T, { state: 'idle', job: null, q: [], liftZ: 0, carOn: null, t: 0, dur: 0 });
   }
+  kinds() { return ['lift']; }      // 어느 칸이나 승강기가 넣는다 (자주식의 조작 가능 여부는 뜻이 없다)
   /** 칸에 세운 차 — 머리는 늘 북쪽(안쪽) */
   parkAt(v, s) {
     v.mode = 'parked'; v.stall = s; v.nose = 'in'; v.v = 0; v.edge = null;
