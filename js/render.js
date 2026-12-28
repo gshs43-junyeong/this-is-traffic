@@ -279,8 +279,8 @@ const Render = {
    * 그림 붙인 사각형 — 네 꼭짓점(세계 좌표, 그림의 왼아래 · 오른아래 · 오른위 · 왼위)에 make() 가 그린 캔버스를 붙인다.
    * 같은 key 의 그림은 한 번만 만들어 올린다. GL 이면 깊이 판정을 받고, 아니면 2D 로 비스듬히 그린다(가림 없음).
    */
-  texQuad(key, make, P, bright) {
-    if (this.rec) { this.rec.tex.push({ key, make, P }); return; }
+  texQuad(key, make, P, bright, uv) {
+    if (this.rec) { this.rec.tex.push({ key, make, P, uv }); return; }
     /* ★ 뒤에서는 그리지 않는다 — 뒷판이 글씨 바로 뒤에 있어 먼 거리에서는 깊이가 겹쳐 글씨가 비쳤다.
        앞면 법선 = (왼아래→오른아래) × (왼아래→왼위) — 판을 마주 보는 쪽을 가리킨다 */
     const ax = P[1][0] - P[0][0], ay = P[1][1] - P[0][1], az = P[1][2] - P[0][2];
@@ -293,7 +293,7 @@ const Render = {
     let Q = this.texQ.get(key);
     if (!Q) { Q = { p: new Float32Array(18 * 8), q: new Float32Array(12 * 8), n: 0 }; this.texQ.set(key, Q); }
     if ((Q.n + 6) * 3 > Q.p.length) { const p2 = new Float32Array(Q.p.length * 2); p2.set(Q.p); Q.p = p2; const q2 = new Float32Array(Q.q.length * 2); q2.set(Q.q); Q.q = q2; }
-    const UV = [[0, 1], [1, 1], [1, 0], [0, 0]];
+    const UV = uv || [[0, 1], [1, 1], [1, 0], [0, 0]];
     for (const i of [0, 1, 2, 0, 2, 3]) {
       const c = C[i], j = Q.n++;
       Q.p[j * 3] = c[0]; Q.p[j * 3 + 1] = c[1]; Q.p[j * 3 + 2] = c[2];
@@ -323,7 +323,7 @@ const Render = {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
       gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, HwyTerra.eco && key.startsWith('tunW') ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);      // 굴 벽은 화면을 넓게 덮어 저사양에서는 한 단계만 읽는다
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       T = { tex, cv };
@@ -782,8 +782,8 @@ const Scene = {
     const st = g.struct;
     /* ★ 바깥 갓길은 교량 · 터널 앞뒤 60 m 에 걸쳐 서서히 좁힌다. 구조물 경계 한 단면에서 3.0 → 1.25 m 로
        끊으면 갱구 테두리가 갓길을 칼로 자른 듯 보였다. */
-    let nar = st ? 1 : 0;
-    if (!st && rd.structs) for (const x of rd.structs) { const d = Math.max(x.s0 - sRoad, sRoad - x.s1); if (d < 60) nar = Math.max(nar, 1 - smoothstep(d / 60)); }
+    let nar = 0;
+    if (rd.structs) for (const x of rd.structs) { if (!narrows(x)) continue; const d = Math.max(0, x.s0 - sRoad, sRoad - x.s1); if (d < 60) nar = Math.max(nar, 1 - smoothstep(d / 60)); }
     const shW = lerp(RoadStd.shR, RoadStd.shRnarrow, nar);
     const A = sc.corrA, B = sc.corrB;
     const auxA = A ? A.auxWidth(A.dir > 0 ? sRoad : rd.len - sRoad) : 0;

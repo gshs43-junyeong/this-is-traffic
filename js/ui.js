@@ -163,10 +163,10 @@ const UI = {
     // 주변 교통 상태
     this.el.kV.textContent = isFinite(st.k) ? fmt1(st.k) : '—';
     this.el.vV.textContent = isFinite(st.v) ? fmt0(st.v) : '—';
-    const los = losOf(st.kp);
+    const los = losOf(st.v, app.cfg.limit);
     this.el.losV.textContent = los;
     this.el.losV.className = 'los los' + los;
-    this.el.losW.textContent = { A: '원활', B: '원활', C: '보통', D: '많음', E: '지체', F: '정체' }[los] || '차 없음';
+    this.el.losW.textContent = { A: '원활', B: '원활', C: '보통', D: '서행', E: '지체', F: '정체' }[los] || '차 없음';
     // 가장 가까운 검지기 유량
     let near = null, bd = 1e9;
     for (const d of c.dets) { const dd = Math.abs(d.s - fs); if (dd < bd) { bd = dd; near = d; } }
@@ -269,14 +269,16 @@ const UI = {
       ctx.beginPath(); ctx.moveTo(px(0), py(q)); ctx.lineTo(px(kMax), py(q)); ctx.stroke();
       ctx.fillText(q, 3, py(q) + 3);
     }
-    // 서비스수준 경계 (HCM 밀도 기준)
-    const LOSK = [7, 11, 16, 22, 28];
+    // 소통 등급 경계 — 속도가 같은 점은 원점에서 뻗는 한 직선 위에 있다
+    const LOSV = losCuts(this.app.cfg.limit);
     ctx.setLineDash([3, 3]); ctx.strokeStyle = mute;
-    for (let i = 0; i < LOSK.length; i++) {
-      ctx.beginPath(); ctx.moveTo(px(LOSK[i]), py(0)); ctx.lineTo(px(LOSK[i]), py(qMax)); ctx.stroke();
-      ctx.fillStyle = ink;
-      ctx.fillText('ABCDE'[i], px(LOSK[i]) - 12, py(qMax) + 22);
+    const at = (v, q) => [px(q / v), py(q)];
+    for (let i = 0; i < LOSV.length; i++) {
+      ctx.beginPath(); ctx.moveTo(px(0), py(0)); ctx.lineTo(...at(LOSV[i], qMax)); ctx.stroke();
+      ctx.fillStyle = ink; const a = at((LOSV[i] + (i ? LOSV[i - 1] : LOSV[0] * 1.25)) / 2, qMax * 0.93);
+      ctx.fillText('ABCDE'[i], a[0] - 4, a[1]);
     }
+    ctx.fillText('F', ...at(23, qMax * 0.93));
     ctx.setLineDash([]);
     // 산점
     const pts = c.fd;

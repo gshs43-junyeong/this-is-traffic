@@ -21,13 +21,14 @@ class HwyGround {
     this.rIn = [F(), F()]; this.rOut = [F(), F()]; this.rDz = [F(), F()];   // 램프 안쪽 · 바깥 끝(0 이면 없음) · 높이차
     this.dT = F(); this.dB = F(); this.med = F();
     this.dT.fill(-999); this.dB.fill(-999);
+    const dN = F(); dN.fill(-999);                // 길어깨가 좁아지는 다리까지의 거리
     for (const st of road.structs) {
       const D = st.type === 'tunnel' ? this.dT : this.dB, a = Math.max(0, Math.floor((st.s0 - 60) / ds)), b = Math.min(n - 1, Math.ceil((st.s1 + 60) / ds));
-      for (let i = a; i <= b; i++) { const s = i * ds; D[i] = Math.max(D[i], Math.min(s - st.s0, st.s1 - s)); }
+      for (let i = a; i <= b; i++) { const s = i * ds; const v = Math.min(s - st.s0, st.s1 - s); D[i] = Math.max(D[i], v); if (D === this.dB && narrows(st)) dN[i] = Math.max(dN[i], v); }
     }
     const shW = F(); shW.fill(RoadStd.shR);
     for (let i = 0; i < n; i++) {
-      const d = Math.max(this.dT[i], this.dB[i]);
+      const d = Math.max(this.dT[i], dN[i]);
       if (d > -60) shW[i] = lerp(RoadStd.shR, RoadStd.shRnarrow, d >= 0 ? 1 : 1 - smoothstep(-d / 60));
       this.med[i] = RoadStd.medHalf + (road.sep ? road.sep[i] : 0);
     }
@@ -129,6 +130,8 @@ class HwyGround {
     }
     return au > q.Eo - 3 ? Math.min(z, ah) : z;            // 본선 성토가 연결로를 덮지 않게
   }
+  /** 굴 위 산등인가 — 덮개가 두꺼우면 길가처럼 나무를 비우지 않는다(산에 스키장 같은 띠가 났다) */
+  over(q, z) { return this.dT[q.i] < 20 ? 0 : smoothstep((z - this.rd.z[q.i] - 18) / 12); }
   /** 숲이 우거진 정도 0 ~ 1 — 산은 숲, 낮고 평평한 데는 들 */
   forest(x, y, T) {
     const f = this.nF(x, y, 1 / 620, 3, 0.55) * 1.3 + this.nF(x + 900, y - 300, 1 / 110, 2, 0.5) * 0.45 + Math.min(1.4, (T - this.rd.waterZ - 38) / 90);
@@ -345,7 +348,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       const q = hg.proj(x, y), au = q.au, Tn = rd.terrain(x, y);
       const nearR = au < 250, cut = nearR ? smoothstep((Math.abs(z - Tn) - 0.4) / 2) : 0;
       const occ = rd.occupied && rd.occupied(x, y);
-      const fo = z < rd.waterZ + 0.3 || occ ? 0 : hg.forest(x, y, z) * (nearR ? smoothstep((au - q.Eo - 9) / 14) : 1) * (1 - cut);
+      const fo = z < rd.waterZ + 0.3 || occ ? 0 : hg.forest(x, y, z) * (nearR ? Math.max(smoothstep((au - q.Eo - 9) / 14), hg.over(q, z)) : 1) * (1 - cut);
       const ub = rd.cities && z > rd.waterZ + 1 ? HwyCity.w(rd, x, y) * (1 - cut) * (au < q.Eo + 34 || rd.occupied0(x, y, 16) ? 0 : 1) : 0;      // 길 · 시설 곁은 풀밭으로 비운다
       const rdw = nearR && au < q.Eo && au > hg.med[q.i] - 0.5 && hg.dT[q.i] < 0 || rd.onAux && rd.onAux(x, y) ? 1 : 0;
       // 굴 타원 좌표 — 갱구 둘레만 (그 밖은 멀리 던져 둔다)
@@ -387,7 +390,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       const Tn = rd.terrain(x, y), z = hg.z(x, y), f = hg.forest(x, y, z), q0 = hg.q.au;
       if (r > f * 1.05 && !(r > 0.993)) continue;                           // 숲이거나, 들판의 외딴 나무
       if (rd.occupied && rd.occupied(x, y, 6)) continue;
-      const q = hg.proj(x, y); if (q.au < q.Eo + 11) continue;
+      const q = hg.proj(x, y); if (q.au < q.Eo + 11 && hg.over(q, z) < 0.5) continue;
       if (z < rd.waterZ + 0.6 || q0 < 250 && Math.abs(z - Tn) > 1.2) continue;
       const con = hg.nF(x, y, 1 / 260, 2, 0.5) + r2 * 0.5 > 0.18, H = (con ? 8.5 : 6.5) * (0.65 + r3 * 0.75) * (near ? 1 : 1.15), R = H * (con ? 0.24 : 0.42), v = 0.82 + r2 * 0.36;
       const col = con ? [46 * v, 74 * v, 38 * v] : [74 * v, 98 * v, 40 * v];

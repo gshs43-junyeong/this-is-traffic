@@ -18,8 +18,8 @@ const HwStatic = {
     const VS = 'attribute vec3 p;attribute vec4 c;uniform vec3 o;uniform vec3 oW;uniform vec2 f;uniform vec2 d;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;varying vec4 v;varying vec3 c0;varying vec3 w;' +
       'void main(){float k=floor(c.a*255.0+0.5)-200.0;float ly=floor(k/8.0);v=vec4(c.rgb,k-ly*8.0>2.0?0.98824:1.0);vec3 r=p+o;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF))*(1.0-ly*0.0025);w=p+oW;gl_Position=vec4(c0.x*f.x,c0.y*f.y,d.x*c0.z+d.y,c0.z);}';
     this.pS = R._prog(L ? HwyTerra.fogVS(VS, 'c0') : VS, R.hwyFS());
-    const TV = 'attribute vec3 p;attribute vec2 q;uniform vec3 o;uniform vec2 f;uniform vec2 d;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;varying vec2 w;varying vec3 c0;void main(){w=q;vec3 r=p+o;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF));gl_Position=vec4(c0.x*f.x,c0.y*f.y,d.x*c0.z+d.y,c0.z);}';
-    this.pT = R._prog(TV, HW_GLSL.head + 'varying vec2 w;varying vec3 c0;uniform sampler2D t;uniform float k;' + HW_GLSL.sky.replace(/LITEF/g, 'NOLITEF') + 'void main(){vec4 c=texture2D(t,w);gl_FragColor=vec4(fogged(c.rgb*k,c0),1.0);}');
+    const TV = 'attribute vec3 p;attribute vec2 q;uniform vec3 o;uniform vec2 f;uniform vec2 d;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform float pl;varying vec2 w;varying vec3 c0;void main(){w=q;vec3 r=p+o;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF))*(1.0-pl);gl_Position=vec4(c0.x*f.x,c0.y*f.y,d.x*c0.z+d.y,c0.z);}';
+    this.pT = R._prog(L ? HwyTerra.fogVS(TV, 'c0') : TV, (L ? '#define LITE\n#define LITEF\n' : '') + HW_GLSL.head + 'varying vec2 w;varying vec3 c0;uniform sampler2D t;uniform float k;' + HW_GLSL.sky + 'void main(){vec4 c=texture2D(t,w);gl_FragColor=vec4(fogged(c.rgb*k,c0),1.0);}');
     return this.pS;
   },
   /** 기록 — fn 이 부르는 그리기를 (원점 org 기준) 버퍼에 담아 온다. D: 이 조각을 보는 거리(표현 단계) */
@@ -45,8 +45,8 @@ const HwStatic = {
       out.b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.b); gl.bufferData(gl.ARRAY_BUFFER, ab, gl.STATIC_DRAW);
     }
     if (rec.tex.length) {
-      const F = new Float32Array(rec.tex.length * 30), UV = [[0, 1], [1, 1], [1, 0], [0, 0]]; let j = 0;
-      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; }
+      const F = new Float32Array(rec.tex.length * 30), UV0 = [[0, 1], [1, 1], [1, 0], [0, 0]]; let j = 0;
+      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { const UV = t.uv || UV0; F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; }
       out.tb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.tb); gl.bufferData(gl.ARRAY_BUFFER, F, gl.STATIC_DRAW);
     }
     return out;
@@ -141,7 +141,10 @@ const HwStatic = {
     const R = Render, W = gl.canvas.width, H = gl.canvas.height, E = HwyTerra.E, P = this.prog();
     const U0 = (P) => { const U = (k) => R._uni(P, k); HwyTerra.uniEnv(P); gl.uniform2f(U('f'), R.focal / (W / 2), R.focal / (H / 2)); gl.uniform2f(U('d'), (F + n) / (F - n), -2 * F * n / (F - n));
       gl.uniform3f(U('cR'), R.rx, R.ry, R.rz); gl.uniform3f(U('cU'), R.ux, R.uy, R.uz); gl.uniform3f(U('cF'), R.fx, R.fy, R.fz); return U; };
-    gl.useProgram(P); let U = U0(P); const e = E.lamp; gl.uniform4f(U('lamp'), e[0] * 0.22, e[1], e[2], 0);
+    const tile = (k) => k === 'tunWbrick' || k === 'tunWhill';
+    // ★ 굴 벽 타일은 맨 먼저 — 벽을 다 덮으므로 뒤에 올 벽면이 깊이 검사에서 버려진다 (나중에 그리면 벽을 두 번 칠한다)
+    this.pics(gl, L, U0, tile);
+    gl.useProgram(P); const U = U0(P); const e = E.lamp; gl.uniform4f(U('lamp'), e[0] * 0.22, e[1], e[2], 0);
     if (U('N')) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, HwyTerra.noise); gl.uniform1i(U('N'), 0); }
     if (U('wet')) gl.uniform1f(U('wet'), E.wet);
     const at = (P, k) => gl.getAttribLocation(P, k), A = P._al || (P._al = [at(P, 'p'), at(P, 'c')]), o = U('o'), oW = U('oW');
@@ -153,10 +156,13 @@ const HwStatic = {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.b); gl.vertexAttribPointer(A[0], 3, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(A[1], 4, gl.UNSIGNED_BYTE, true, 16, 12);
       gl.drawArrays(gl.TRIANGLES, 0, m.n);
     }
-    // 그림 붙은 판 — 앞면만
-    const T = this.pT; if (!L.some((m) => m.tb)) return;
-    gl.useProgram(T); U = U0(T); gl.uniform1i(U('t'), 0); gl.uniform1f(U('k'), HwyFx.bright || 1); gl.activeTexture(gl.TEXTURE0);
-    const B = T._al || (T._al = [at(T, 'p'), at(T, 'q')]);
+    this.pics(gl, L, U0, (k) => !tile(k));
+  },
+  /** 그림 붙은 판 — 앞면만. want: 이번에 그릴 열쇠 */
+  pics(gl, L, U0, want) {
+    const R = Render, T = this.pT; if (!L.some((m) => m.tb && m.tex.some((t) => want(t.key)))) return;
+    gl.useProgram(T); const U = U0(T); gl.uniform1i(U('t'), 0); gl.uniform1f(U('k'), HwyFx.bright || 1); gl.activeTexture(gl.TEXTURE0);
+    const B = T._al || (T._al = ['p', 'q'].map((k) => gl.getAttribLocation(T, k)));
     for (let a = 0; a < 6; a++) if (!B.includes(a)) gl.disableVertexAttribArray(a);
     for (const a of B) gl.enableVertexAttribArray(a);
     gl.enable(gl.CULL_FACE); gl.frontFace(gl.CCW); gl.cullFace(gl.BACK);
@@ -166,7 +172,8 @@ const HwStatic = {
       gl.bindBuffer(gl.ARRAY_BUFFER, m.tb); gl.vertexAttribPointer(B[0], 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(B[1], 2, gl.FLOAT, false, 20, 12);
       for (let i = 0, j; i < m.tex.length; i = j) {
         const t = m.tex[i]; for (j = i + 1; j < m.tex.length && m.tex[j].key === t.key;) j++;
-        const X = R.texGet(t.key, t.make); gl.bindTexture(gl.TEXTURE_2D, X.tex); gl.uniform1f(U('k'), t.key.startsWith('tun') ? 1 : HwyFx.bright || 1);      // 굴 안 표지는 제 빛을 낸다 — 밤에도 어두워지지 않는다
+        if (!want(t.key)) continue;
+        const X = R.texGet(t.key, t.make); gl.bindTexture(gl.TEXTURE_2D, X.tex); const tn = t.key.startsWith('tun'); gl.uniform1f(U('k'), tn ? 1 : HwyFx.bright || 1); gl.uniform1f(U('pl'), !tn ? 0 : t.key[3] === 'W' ? 0.0012 : 0.0075);      // 굴 안 표지는 제 빛을 낸다 — 밤에도 어두워지지 않는다
         gl.drawArrays(gl.TRIANGLES, i * 6, (j - i) * 6);
       }
     }

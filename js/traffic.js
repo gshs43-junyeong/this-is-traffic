@@ -1098,6 +1098,7 @@ class Corridor {
   buildPhantomSites() {
     const raw = [];
     for (const st of this.road.structs) {
+      if (st.type === 'bridge' && st.len < 300) continue;      // 짧은 하천 다리에서는 아무도 속도를 늦추지 않는다
       const s0 = this.dir > 0 ? st.s0 : this.L - st.s1;
       raw.push({
         s: s0 - (st.type === 'tunnel' ? 240 : 180),
@@ -1771,9 +1772,14 @@ function insertionSortByS(arr) {
   }
 }
 
-/** 밀도(pc/km/차로) -> HCM 서비스수준 */
-function losOf(kp) {
-  if (!isFinite(kp)) return '-';
-  if (kp <= 7) return 'A'; if (kp <= 11) return 'B'; if (kp <= 16) return 'C';
-  if (kp <= 22) return 'D'; if (kp <= 28) return 'E'; return 'F';
+/** 소통 등급 A ~ E 의 아래 끝 속도(km/h) — F 는 늘 30 미만. HCM 은 밀도로 나누지만, 그러면 90 km/h 로 달려도 D 가 나와 느낌과 어긋났다.
+    제한속도가 100 보다 낮으면 A ~ D 도 그만큼 내려온다(60 제한에서 A 는 48 부터) */
+function losCuts(limit) {
+  const f = clamp((Math.min(limit || 100, 100) * 0.8 - 30) / 50, 0, 1);
+  return [80, 70, 60, 45].map((v) => Math.round(30 + (v - 30) * f)).concat(30);
+}
+function losOf(v, limit) {
+  if (!isFinite(v)) return '-';
+  const c = losCuts(limit); let i = 0; while (i < 5 && Math.round(v) < c[i]) i++;      // 화면에 뜨는 반올림 값으로 가른다
+  return 'ABCDEF'[i];
 }

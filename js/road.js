@@ -38,6 +38,9 @@ const RoadStd = {
 };
 RoadStd.Rmin = RoadStd.Vd * RoadStd.Vd / (127 * (RoadStd.eMax + RoadStd.fMax)); // ≈ 437 m
 
+/** 바깥 길어깨를 좁히는 구조물인가 — 200 m 이하 다리는 길어깨를 그대로 잇는다 (render.js · terrain.js 가 같이 묻는다) */
+const narrows = (st) => st.type !== 'bridge' || st.len > 200;
+
 /* 인터체인지·휴게소 이름 재료 */
 const PLACE = ['금호', '청계', '대덕', '운암', '서하', '북평', '신흥', '용마', '백현', '수산',
   '태봉', '옥천', '가평', '문경', '상주', '해평', '월성', '남원', '동곡', '오현',
@@ -158,6 +161,7 @@ class Road {
     this.terrain = makeTerrain(this.seed, this.tcfg);
 
     this._horizontal();
+    this._ranges();                  // 평면선형은 큰 산줄기를 모르고 정한다 — 피해 돌지 않고 밑으로 뚫는다
     this._vertical();
     this._superelevation();
     this._structures();
@@ -287,6 +291,44 @@ class Road {
     this.K = Float32Array.from(K.slice(0, n));
   }
 
+  /* ======================= 큰 산줄기 =======================
+     가파른 지형(산악부 이상)에는 노선을 가로지르는 산맥을 40 km 에 1 ~ 2 줄기 세운다. 길은 그 밑을 거의 한 경사로
+     지나므로 5 km 넘는 굴이 된다. 잔 산과 골만으로는 덮개가 끊겨 굴이 2 km 를 넘지 못했다. */
+  _ranges() {
+    this.ranges = [];
+    const w = this.P.rough, ds = this.ds; if (w < 0.7 || this.L < 18000) return;
+    const rng = new RNG(this.seed * 6007 + 29), T0 = this.terrain, nz = makeNoise2D(new RNG((this.seed * 613 + 77) >>> 0));
+    const z0 = new Float32Array(this.n); for (let i = 0; i < this.n; i++) z0[i] = T0(this.X[i], this.Y[i]);
+    const G = smoothArray(z0, Math.round(this.P.guideSmooth / ds)), J = (s) => clamp(Math.round(s / ds), 0, this.n - 1);
+    const want = Math.max(1, Math.round(this.L / 40000 * rng.range(0.85, 2.15)));
+    for (let q = 0; q < want; q++) {
+      const len = rng.range(5500, q ? 6600 : 8200), h = len / 2 + 250;
+      let best = null;
+      for (let c = h + 2600; c < this.len - h - 2600; c += 200) {
+        if (this.ranges.some((o) => Math.abs(o.c - c) < o.h + h + 5000)) continue;
+        const a = J(c - h), b = J(c + h), g = (G[b] - G[a]) / ((b - a) * ds);
+        let need = 0; for (let i = a; i <= b; i += 10) need = Math.max(need, G[a] + g * (i - a) * ds - z0[i]);
+        const cost = Math.abs(g) * 100 * 0.8 + need / 60 + rng.next() * 1.2;       // 경사가 순하고 골이 얕은 자리
+        if (Math.abs(g) < 0.028 && (!best || cost < best.cost)) best = { cost, c, h, need, a, b };
+      }
+      if (!best) continue;
+      const { a, b } = best, hd = Math.atan2(this.Y[b] - this.Y[a], this.X[b] - this.X[a]), D = Math.hypot(this.X[b] - this.X[a], this.Y[b] - this.Y[a]);
+      this.ranges.push(Object.assign(best, { x: (this.X[a] + this.X[b]) / 2, y: (this.Y[a] + this.Y[b]) / 2, cx: Math.cos(hd), cy: Math.sin(hd), w: D / 2, H: clamp(best.need * 1.25 + 90, 260, 520) }));
+    }
+    if (!this.ranges.length) return;
+    const R = this.ranges;
+    this.terrain = (x, y) => {
+      let z = T0(x, y);
+      for (const o of R) {
+        const dx = x - o.x, dy = y - o.y, d = Math.abs(dx * o.cx + dy * o.cy); if (d > o.w + 250) continue;
+        const l = Math.abs(dy * o.cx - dx * o.cy); if (l > 11000) continue;
+        const e = smoothstep(clamp((o.w + 60 - d) / 1000, 0, 1)) * (1 - smoothstep(clamp((l - 6500) / 4500, 0, 1)));
+        z += o.H * e * (1 + 0.32 * nz(x, y, 1 / 1500, 3, 0.5));
+      }
+      return z;
+    };
+  }
+
   /* ======================= 종단선형 ======================= */
   _vertical() {
     const n = this.n, ds = this.ds;
@@ -296,6 +338,8 @@ class Road {
 
     // 1) 원지반을 크게 평활해 계획고 안내선을 만든다
     const guide = smoothArray(zt, Math.round(this.P.guideSmooth / ds));
+    // 큰 산줄기 밑은 양쪽 산자락을 곧게 잇는다
+    for (const o of this.ranges) { const za = guide[o.a], zb = guide[o.b]; for (let i = o.a; i <= o.b; i++) guide[i] = lerp(za, zb, (i - o.a) / (o.b - o.a)); }
 
     // 2) 안내선을 종단변화점(PVI) 몇 개로 단순화
     const stepPVI = Math.max(1, Math.round(120 / ds));
@@ -414,7 +458,7 @@ class Road {
     const run = (x) => {
       const kB = Math.exp(-1.1 * x), kT = Math.exp(1.1 * x);
       this.P = Object.assign({}, P0, {
-        brgFill: b === 0 ? 1e9 : Math.max(6, P0.brgFill * kB), brgRun: P0.brgRun * Math.sqrt(kB),
+        brgFill: b === 0 ? 1e9 : Math.max(6, P0.brgFill * kB), brgRun: P0.brgRun * Math.sqrt(kB), brgLow: 4.2 * Math.max(1, kB),
         tunCut: b === 1 ? 1e9 : Math.max(9, P0.tunCut * kT), tunRun: P0.tunRun * Math.sqrt(kT),
       });
       this._structuresAt(fill);
@@ -457,14 +501,14 @@ class Road {
     };
     const P = this.P;
     // 교량: 성토고가 문턱을 넘는 구간이 충분히 길 때 / 터널: 절토고 기준
-    scan(f => f > P.brgFill, f => f > P.brgFill * 0.42, P.brgRun, 1, P.brgFill * 2.6);
+    scan(f => f > P.brgFill, f => f > P.brgFill * 0.8, P.brgRun, 1, P.brgFill * 2.6);
     scan(f => f < -P.tunCut, f => f < -P.tunCut * 0.44, P.tunRun, 2, P.tunCut * 2.6);
 
     runs.sort((p, q) => p.a - q.a);
     const kept = [];
     for (const r of runs) {
       const last = kept[kept.length - 1];
-      if (last && r.a <= last.b + Math.round(260 / ds)) {
+      if (last && r.a <= last.b + Math.round((r.code === 1 && last.code === 1 ? 70 : 260) / ds)) {
         if (r.code === last.code) { last.b = Math.max(last.b, r.b); continue; }   // 같은 종류는 하나로
         /* ★ 종류가 다르면 둘 다 남기고 맞붙인다(산악 고속도로에 흔한 '교량 → 터널').
            예전에는 짧은 쪽을 버려, 버려진 자리가 높이 100 m 넘는 성토·절토로 남아
@@ -476,9 +520,17 @@ class Road {
       }
       kept.push({ ...r });
     }
+    // 3 km 를 넘는 다리는 땅이 가장 가까운 자리에서 흙둑으로 끊는다
+    for (let k = 0; k < kept.length; k++) {
+      const r = kept[k], M = 3000 / ds; if (r.code !== 1 || r.b - r.a <= M) continue;
+      let m = -1; for (let i = Math.max(r.a + 100, r.b - M + 40); i <= Math.min(r.b - 100, r.a + M - 40); i++) if (m < 0 || fill[i] < fill[m]) m = i;
+      if (m < 0) m = r.a + M - 40;
+      kept.splice(k, 1, { ...r, b: m - 40 }, { ...r, a: m + 40 });
+    }
+    this._streams(kept, fill);
     this.structs = [];
     for (const r of kept) {
-      if ((r.b - r.a) * ds < 60) {                      // 짧은 구조물은 60 m 로 늘린다 (깊은 골 · 좁은 능선)
+      if ((r.b - r.a) * ds < 60 && !r.small) {                      // 짧은 구조물은 60 m 로 늘린다 (깊은 골 · 좁은 능선)
         const pad = Math.ceil((60 / ds - (r.b - r.a)) / 2);
         r.a = Math.max(0, r.a - pad); r.b = Math.min(n - 1, r.b + pad);
       }
@@ -494,8 +546,32 @@ class Road {
     const rng = new RNG(this.seed * 7919 + 3);
     for (const st of this.structs) {
       const p = rng.pick(PLACE);
-      st.name = p + (st.type === 'bridge' ? '대교' : '터널');
+      st.name = p + (st.type === 'bridge' ? (st.len < 500 ? '교' : '대교') : '터널');
     }
+  }
+
+  /** 작은 내 · 농로를 건너는 50 ~ 200 m 다리 — 실제 고속도로 다리의 대부분이다.
+      성토가 볼록하게 높아지는 자리(= 땅이 움푹한 곳)마다 놓는다. 옆으로 기운 땅은 상판에 걸리므로 뺀다. */
+  _streams(kept, fill) {
+    const P = this.P, ds = this.ds, n = this.n; if (P.brgFill > 1e8) return;
+    const lo = P.brgLow || 4.2, busy = new Uint8Array(n), pad = Math.round(80 / ds);
+    for (const r of kept) busy.fill(1, Math.max(0, r.a - pad), Math.min(n, r.b + pad + 1));
+    const w = Math.round(90 / ds), add = [];
+    for (let i = 150; i < n - 150; i += 5) {
+      if (busy[i] || fill[i] < lo) continue;
+      let top = true; for (let j = i - w; j <= i + w && top; j += 5) if (fill[j] > fill[i] + 1e-4) top = false;
+      if (!top) continue;
+      const f = Math.max(3.2, fill[i] * 0.62); let a = i, b = i;
+      while (i - a < 50 && !busy[a - 1] && fill[a - 1] > f) a--;
+      while (b - i < 50 && !busy[b + 1] && fill[b + 1] > f) b++;
+      if (b - a < 25) { a = i - 13; b = i + 13; }
+      if (busy[a] || busy[b]) continue;
+      let ok = true;
+      for (const j of [a, i, b]) for (const u of [-19, 19]) if (this.z[j] - this.terrain(this.X[j] + Math.sin(this.H[j]) * u, this.Y[j] - Math.cos(this.H[j]) * u) < (j === i ? 3 : 1.2)) ok = false;
+      if (!ok) continue;
+      add.push({ code: 1, a, b, small: true }); busy.fill(1, Math.max(0, a - pad), Math.min(n, b + pad + 1));
+    }
+    kept.push(...add); kept.sort((p, q) => p.a - q.a);
   }
 
   /* ======================= 쌍굴 이격 =======================
@@ -636,7 +712,7 @@ class Road {
           bad += Math.abs(this.grade[jj]) * 40 + Math.abs(this.K[jj]) * 900 + f * 0.012;
         }
         if (!blocked) for (const st of this.structs) {
-          if (st.s1 > (i - j0) * ds && st.s0 < (i + j1) * ds && st.len > sLim) { blocked = true; break; }
+          if (st.s1 > (i - j0) * ds && st.s0 < (i + j1) * ds && (st.len > sLim || st.len > 3000)) { blocked = true; break; }
         }
         if (blocked) continue;
         const score = bad / (j0 + j1) + Math.abs(d) / 3000;
@@ -663,7 +739,7 @@ class Road {
           rest,
         });
       }
-      s = (bi > 0 ? bi * ds : s) + this.icSpacing * rng.range(0.62, 1.42);   // 간격은 매번 임의로
+      const gap = this.icSpacing * rng.range(0.62, 1.42); s = bi > 0 ? bi * ds + gap : s + Math.min(gap, 2400);   // 간격은 매번 임의로
     }
     // 이름 중복 제거
     const seen = new Set();
