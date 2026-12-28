@@ -193,7 +193,8 @@ const Render = {
     let front = !!rec;
     if (!rec) for (let i = 0; i < n; i++) if (az[i] > 0.25) { front = true; break; }
     if (!front) return;                              // 통째로 카메라 뒤 — GPU 까지 보낼 필요 없다
-    const col = this.color(style);
+    let col = this.color(style); const dk = this.dimK;
+    if (dk && !rec) col = [col[0] * dk, col[1] * dk, col[2] * dk, col[3]];                // 굴 안의 차
     let a = Math.round(col[3] * this.ctx.globalAlpha);
     if (a <= 0) return;
     if (this.grain && a > 252) a = 252;              // 노면 표시 — 셰이더가 이 값에만 아스팔트 잔결 · 물기를 입힌다 (차 지붕에 얼룩이 지지 않게)
@@ -1621,9 +1622,10 @@ const Scene = {
 
   /** 2D 캔버스로 그릴 때의 굴 — 타일벽 · 콘크리트 아치 · 등만. GL 은 tunnel.js 가 그린다 */
   tunnel(ctx, a, b, dist, sc) {
-    const tile = this.haze('#c9c7be', dist * 0.3), wall = this.haze('#8d8a81', dist * 0.3), ceil = this.haze('#74726a', dist * 0.3);
+    const T = this.road.structs.find((q) => q.type === 'tunnel' && a.sRoad >= q.s0 - 9 && a.sRoad <= q.s1 + 9);
     const bs = this.bores(a), bsB = this.bores(b), N = 11;
     for (let bi = 0; bi < bs.length; bi++) {
+      const lx = T ? HwyTunnel.lux(T, bi, a.sRoad, this.pal.amb) : 0.6, C = (c) => this.haze(shade(c, lx), dist * 0.3), tile = C('#c9c7be'), wall = C('#8d8a81'), ceil = C('#74726a');
       const ga = this.boreGeom(bs[bi][0], bs[bi][1]);
       const gb = this.boreGeom(bsB[bi][0], bsB[bi][1]);
       const ta1 = Math.PI - ga.t0, tb1 = Math.PI - gb.t0;
@@ -1637,7 +1639,7 @@ const Scene = {
       }
       if (Math.floor(a.sRoad / 25) !== Math.floor(b.sRoad / 25)) for (const sd of [-1, 1]) {
         const lp = this.pt(a, ga.c + sd * ga.A * 0.55, 6.7), dz = Render.depth(lp[0], lp[1], lp[2]);
-        if (dz > 0.3) Render.glow(lp[0], lp[1], lp[2], clamp(180 / Math.max(dz, 2), 2, 34) * Render.H / 720, '#fffbe8', '#fff3c866', 0.9);
+        if (dz > 0.3) Render.glow(lp[0], lp[1], lp[2], clamp(150 / Math.max(dz, 2), 2, 26) * Render.H / 720, '#fffbe8', '#fff3c866', 0.7);
       }
     }
     if (a.st !== 2 && b.st === 2) this.portal(ctx, b, dist);
@@ -1858,6 +1860,8 @@ const Scene = {
     if (pose) { bx = pose.x; by = pose.y; bz = pose.z; hdg = pose.hdg; }
     const dist = Render.depth(bx, by, bz);
     if (dist < 0.08 || dist > Render.drawDist + 60) return;
+    const tn = !(v.rampT > 0) && this.G && rd.struct[rd.idxOf(sRoad)] === 2 ? HwyTunnel.structAt(rd, sRoad) : null;
+    Render.dimK = tn ? Math.min(1, HwyTunnel.lux(tn, corr.dir > 0 ? 0 : 1, sRoad, this.pal.amb) * 1.12) : 0;
 
     const p = v.p;
     const ch = Math.cos(hdg), sh = Math.sin(hdg);
@@ -1933,6 +1937,7 @@ const Scene = {
     }
 
     if (dist < 340) this.lights(ctx, v, corr, bx, by, bz, hdg, dist, sc);
+    Render.dimK = 0;
   },
 
   /** 직육면체 — 뒷면을 제거하고 깊이순으로 칠한다. 바퀴·적재함처럼 각진 부분에 쓴다 */
@@ -1983,8 +1988,8 @@ const Scene = {
 
   /** 전조등·제동등 */
   lights(ctx, v, corr, bx, by, bz, hdg, dist, sc) {
-    const p = v.p, ch = Math.cos(hdg), sh = Math.sin(hdg);
-    const night = sc.timeOfDay !== 'day';
+    const p = v.p, ch = Math.cos(hdg), sh = Math.sin(hdg), tun = Render.dimK > 0; Render.dimK = 0;
+    const night = sc.timeOfDay !== 'day' || tun;      // 굴 안에서는 낮에도 등을 켠다
     // 카메라가 차의 앞쪽에 있으면 전조등이, 뒤쪽에 있으면 미등이 보인다
     const facing = ch * (Render.cx - bx) + sh * (Render.cy - by);
     const rearX = bx - ch * p.len, rearY = by - sh * p.len;
@@ -2038,7 +2043,7 @@ const Scene = {
       if (gA > 0.02) Render.glow(lx, ly, zB, size * 2.2, '#ffc040', '#ffa82566', 0.7 * gA);
     }
     if (this.G && night) {
-      const k = sc.timeOfDay === 'night' ? 1 : 0.45;
+      const k = sc.timeOfDay === 'night' && !tun ? 1 : 0.5;
       if (facing < 0 && !v.brake && dist < 700) for (const side of [-1, 1]) Render.glow(rearX - sh * hw * side, rearY + ch * hw * side, bz + zT, Math.max(size * 1.9, 1.6 * px), '#ff3a26', '#ff3a2655', 0.42 * k);
       // 전조등이 노면에 떨어진 빛
       if (dist < 900) {

@@ -18,8 +18,8 @@ const HwStatic = {
     const VS = 'attribute vec3 p;attribute vec4 c;uniform vec3 o;uniform vec3 oW;uniform vec2 f;uniform vec2 d;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;varying vec4 v;varying vec3 c0;varying vec3 w;' +
       'void main(){float k=floor(c.a*255.0+0.5)-200.0;float ly=floor(k/8.0);v=vec4(c.rgb,k-ly*8.0>2.0?0.98824:1.0);vec3 r=p+o;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF))*(1.0-ly*0.0025);w=p+oW;gl_Position=vec4(c0.x*f.x,c0.y*f.y,d.x*c0.z+d.y,c0.z);}';
     this.pS = R._prog(L ? HwyTerra.fogVS(VS, 'c0') : VS, R.hwyFS());
-    const TV = 'attribute vec3 p;attribute vec2 q;uniform vec3 o;uniform vec2 f;uniform vec2 d;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform float pl;varying vec2 w;varying vec3 c0;void main(){w=q;vec3 r=p+o;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF))*(1.0-pl);gl_Position=vec4(c0.x*f.x,c0.y*f.y,d.x*c0.z+d.y,c0.z);}';
-    this.pT = R._prog(L ? HwyTerra.fogVS(TV, 'c0') : TV, (L ? '#define LITE\n#define LITEF\n' : '') + HW_GLSL.head + 'varying vec2 w;varying vec3 c0;uniform sampler2D t;uniform float k;' + HW_GLSL.sky + 'void main(){vec4 c=texture2D(t,w);gl_FragColor=vec4(fogged(c.rgb*k,c0),1.0);}');
+    const TV = 'attribute vec3 p;attribute vec3 q;uniform vec3 o;uniform vec2 f;uniform vec2 d;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform float pl;varying vec3 w;varying vec3 c0;void main(){w=q;vec3 r=p+o;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF))*(1.0-pl);gl_Position=vec4(c0.x*f.x,c0.y*f.y,d.x*c0.z+d.y,c0.z);}';
+    this.pT = R._prog(L ? HwyTerra.fogVS(TV, 'c0') : TV, (L ? '#define LITE\n#define LITEF\n' : '') + HW_GLSL.head + 'varying vec3 w;varying vec3 c0;uniform sampler2D t;uniform float k;' + HW_GLSL.sky + 'void main(){vec4 c=texture2D(t,w.xy);gl_FragColor=vec4(fogged(c.rgb*k*w.z,c0),1.0);}');
     return this.pS;
   },
   /** 기록 — fn 이 부르는 그리기를 (원점 org 기준) 버퍼에 담아 온다. D: 이 조각을 보는 거리(표현 단계) */
@@ -32,6 +32,7 @@ const HwStatic = {
     R.bOp = S.op; R.bTr = S.tr; R.layer = 0; R.grain = false;
     const rec = R.rec = { D, tex: [], marks: [], lamps: [], pools: [] };
     try { fn(); } finally { R.rec = null; for (const k of K) R[k] = sv[k]; }
+    const dim = rec.dim;      // 굴 안의 어둠 (tunnel.js dimmer). 새하얀 면은 등이라 그대로 둔다
     if (rec.tex.length > 1) rec.tex.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);      // 같은 그림끼리 — 한 번에 그린다
     const gl = R.gl, out = { org, tex: rec.tex, marks: rec.marks, lamps: rec.lamps, pools: rec.pools, n: S.op.n, b: null, tb: null, r: 1, c: [0, 0, 0] };
     // 공 — 시야 밖 조각을 거르는 데 쓴다
@@ -39,14 +40,18 @@ const HwStatic = {
     for (let i = 0; i < S.op.n; i++) for (let k = 0; k < 3; k++) { const v = P[i * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
     for (const t of rec.tex) for (const q of t.P) for (let k = 0; k < 3; k++) { const v = q[k] - org[k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
     if (hi[0] >= lo[0]) { out.c = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2 + org[k]); out.r = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 1; }
+    if (S.op.n && dim) for (let i = 0, C = S.op.c, P = S.op.p; i < S.op.n; i++) {
+      const j = i * 4; if (C[j] + C[j + 1] + C[j + 2] === 765) continue;
+      const k = dim(P[i * 3] + org[0], P[i * 3 + 1] + org[1], P[i * 3 + 2] + org[2]); if (k < 1) { C[j] *= k; C[j + 1] *= k; C[j + 2] *= k; }
+    }
     if (S.op.n) {
       const ab = new ArrayBuffer(S.op.n * 16), F = new Float32Array(ab), U = new Uint8Array(ab), C = S.op.c;
       for (let i = 0; i < S.op.n; i++) { F[i * 4] = P[i * 3]; F[i * 4 + 1] = P[i * 3 + 1]; F[i * 4 + 2] = P[i * 3 + 2]; U[i * 16 + 12] = C[i * 4]; U[i * 16 + 13] = C[i * 4 + 1]; U[i * 16 + 14] = C[i * 4 + 2]; U[i * 16 + 15] = C[i * 4 + 3]; }
       out.b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.b); gl.bufferData(gl.ARRAY_BUFFER, ab, gl.STATIC_DRAW);
     }
     if (rec.tex.length) {
-      const F = new Float32Array(rec.tex.length * 30), UV0 = [[0, 1], [1, 1], [1, 0], [0, 0]]; let j = 0;
-      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { const UV = t.uv || UV0; F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; }
+      const F = new Float32Array(rec.tex.length * 36), UV0 = [[0, 1], [1, 1], [1, 0], [0, 0]]; let j = 0;
+      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { const UV = t.uv || UV0; F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; F[j++] = dim ? Math.max(dim(...t.P[i]), HwyTunnel.selfLit(t.key)) : 1; }
       out.tb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.tb); gl.bufferData(gl.ARRAY_BUFFER, F, gl.STATIC_DRAW);
     }
     return out;
@@ -82,7 +87,7 @@ const HwStatic = {
       st.sort((a, b) => a - b);
       const S = []; for (let i = 0; i < st.length; i++) if (!i || st[i] - st[i - 1] > 0.01) S.push(Scene.section(st[i]));
       for (let i = 0; i + 1 < S.length; i++) Scene.strip(Render.ctx, S[i], S[i + 1], D, sc);
-      HwyTunnel.fixtures(rd, s0, s1, D);
+      HwyTunnel.fixtures(rd, s0, s1, D); Render.rec.dim = HwyTunnel.dimmer(rd, s0, s1);
       if (near.length) { Render.grain = true; for (let i = 0; i + 1 < S.length; i++) Scene.rampSurf(Render.ctx, S[i], S[i + 1], D, sc); Render.grain = false; }
       Scene.activeRamps = sv;
     });
@@ -172,7 +177,7 @@ const HwStatic = {
     for (const m of L) {
       if (!m.tb) continue;
       gl.uniform3f(U('o'), m.org[0] - R.cx, m.org[1] - R.cy, m.org[2] - R.cz);
-      gl.bindBuffer(gl.ARRAY_BUFFER, m.tb); gl.vertexAttribPointer(B[0], 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(B[1], 2, gl.FLOAT, false, 20, 12);
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.tb); gl.vertexAttribPointer(B[0], 3, gl.FLOAT, false, 24, 0); gl.vertexAttribPointer(B[1], 3, gl.FLOAT, false, 24, 12);
       for (let i = 0, j; i < m.tex.length; i = j) {
         const t = m.tex[i]; for (j = i + 1; j < m.tex.length && m.tex[j].key === t.key;) j++;
         if (!want(t.key)) continue;

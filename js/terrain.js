@@ -492,7 +492,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     E.W = W; E.C = [W[0] * R.rx + W[1] * R.ry + W[2] * R.rz, W[0] * R.ux + W[1] * R.uy + W[2] * R.uz, W[0] * R.fx + W[1] * R.fy + W[2] * R.fz];
     E.U = [R.rz, R.uz, R.fz];
     E.fog = sc.inTunnel ? [1 / 900, 1.2, 0.35] : rain ? [1 / 900, 1.15, 0.97] : sc.timeOfDay === 'night' ? [1 / 4200, 1.0, 0.96] : [1 / 4600, 1.12, 0.96];
-    E.lamp = sc.timeOfDay === 'night' && !sc.spectate ? [2.6, 0.86, 55, 0] : [0, 0, 1, 0];
+    E.lamp = sc.timeOfDay === 'night' && !sc.spectate ? [2.6, 0.86, 55, 0] : sc.inTunnel && !sc.spectate ? [1.1, 0.86, 45, 0] : [0, 0, 1, 0];
     E.wet = rain && !sc.inTunnel ? 1 : 0; E.cs = sc.inTunnel ? 0 : E.disc * 0.55;      // 굴 안에는 물웅덩이 · 구름 그림자가 없다
      E.time = sc.time || 0;
     this.E = E;

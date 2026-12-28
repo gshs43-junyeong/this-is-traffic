@@ -17,10 +17,10 @@ const HwyTunnel = {
   /** 굴의 겉모습 네 가지 — 차례로 돌아가며 쓴다.
       panel: 판 색(아래 → 위) · band: [z0, z1, 색] · arch: 라이닝 색 · lo/hi: 등에서 먼 곳 · 등 옆의 밝기 · lamp: 기본 구간의 등 [간격, [[시작, 길이] …], 폭(각)] · tex: 판에 붙이는 타일 그림 */
   STYLE: [
-    { panel: ['#b5b1a2', '#d5d1c1', '#dedacb', '#d8d4c4'], band: [[2.12, 2.21, '#8d7236'], [1.78, 1.87, '#8d7236'], [2.99, 3.05, '#77746a']], arch: '#a3a098', lo: 0.55, hi: 0.40, lamp: [10, [[0, 0.55], [1.0, 0.55]], 0.030], box: true },
-    { panel: ['#bdbdb4', '#dcddd6', '#e4e5de', '#dfe0d9'], band: [[2.66, 2.94, '#3d9455'], [2.52, 2.58, '#93c48a']], arch: '#aaa89f', lo: 0.66, hi: 0.40, lamp: [8, [[0, 1.6]], 0.022], tex: 'hill' },
-    { panel: ['#b4b7b5', '#cfd2d0', '#d6d9d7', '#d2d5d3'], band: [], arch: '#c4c6c3', lo: 0.70, hi: 0.34, lamp: [7, [[0, 0.6]], 0.028], box: true },
-    { panel: ['#b9b8b1', '#d9d9d3', '#e2e2dc', '#dadad3'], band: [[2.98, 3.05, '#6d6a62']], arch: '#918e85', lo: 0.46, hi: 0.46, lamp: [12, [[0, 0.7]], 0.032], tex: 'brick' },
+    { panel: ['#b5b1a2', '#d5d1c1', '#dedacb', '#d8d4c4'], band: [[2.12, 2.21, '#8d7236'], [1.78, 1.87, '#8d7236'], [2.99, 3.05, '#77746a']], arch: '#a3a098', lo: 0.55, hi: 0.40, lamp: [12, [[0, 0.5]], 0.044], box: true },
+    { panel: ['#bdbdb4', '#dcddd6', '#e4e5de', '#dfe0d9'], band: [[2.66, 2.94, '#3d9455'], [2.52, 2.58, '#93c48a']], arch: '#aaa89f', lo: 0.66, hi: 0.40, lamp: [14, [[0, 0.5]], 0.044], tex: 'hill' },
+    { panel: ['#b4b7b5', '#cfd2d0', '#d6d9d7', '#d2d5d3'], band: [], arch: '#c4c6c3', lo: 0.70, hi: 0.34, lamp: [12, [[0, 0.5]], 0.044], box: true },
+    { panel: ['#b9b8b1', '#d9d9d3', '#e2e2dc', '#dadad3'], band: [[2.98, 3.05, '#6d6a62']], arch: '#918e85', lo: 0.46, hi: 0.46, lamp: [16, [[0, 0.5]], 0.044], tex: 'brick' },
   ],
   /** 굴의 차례에서 모습을 정하고, 2 km 마다 천장 그림 자리를 놓는다. 2 km 가 안 되는 굴에는 없다(노선에 긴 굴이 없으면 가장 긴 굴 가운데에 하나) */
   look(rd, st) {
@@ -43,7 +43,7 @@ const HwyTunnel = {
     const st = this.structAt(rd, s), hz = (c) => Render.haze(c, dist);
     if (!st) return { conc: false, st: null, road: Scene.roadTone(s, dist), shoulder: hz(shade(pal.road, 0.86)), median: hz(shade(pal.road, 0.78)), oil: hz(shade(pal.road, 0.90)), base: pal.road };
     let base = pal.conc;
-    if (st.type === 'tunnel') base = mixHex(pal.conc, '#94928a', 1 - Math.exp(-Math.min(s - st.s0, st.s1 - s) / 25));
+    if (st.type === 'tunnel') { base = mixHex(pal.conc, '#94928a', 1 - Math.exp(-Math.min(s - st.s0, st.s1 - s) / 25)); if (!Scene.G) base = shade(base, this.lux(st, 0, s, pal.amb)); }
     // 슬래브마다 색이 조금씩 다르다
     const mot = dist < 260 ? 0.97 + ihash(Math.floor(s / 6) + 91) * 0.06 : 1;
     return { conc: true, st, road: hz(shade(base, mot)), shoulder: hz(shade(base, 0.95)), median: hz(shade(base, 0.9)), oil: hz(shade(base, 0.945)), base };
@@ -103,10 +103,38 @@ const HwyTunnel = {
     for (let d = Z * 2 + 3; d < len; d += LP) for (const [o, w] of LU) put(d + o, w, 2);
     return L;
   },
-  /** 구역 밝기 — 등이 촘촘한 만큼 벽도 밝다 */
-  zoneK(st, bi, s) { const d = this.into(st, bi, s), Z = this.ZONE; return 1 + 0.13 * (1 - smoothstep((d - Z + 12) / 24)) + 0.09 * (1 - smoothstep((d - 2 * Z + 12) / 24)); },
-  light(st, s, pal, bi) { return this.zoneK(st, bi, s) * this.light0(st, s, pal); },
-  light0(st, s, pal) { return 1 + (this.look(Scene.road, st).tex ? 0.08 : 0.22) * pal.amb * Math.exp(-Math.max(0, Math.min(s - st.s0, st.s1 - s)) / 14); },
+  /** 굴 안 밝기 0 ~ 1 — 촘촘한 줄 · 성긴 줄 · 하나씩. 갱구 20 m 남짓은 바깥 빛이 든다 */
+  LUX: [0.76, 0.58, 0.40],
+  lux(st, bi, s, amb) {
+    const d = this.into(st, bi, s), Z = this.ZONE, [a, b, c] = this.LUX, k = c + (b - c) * (1 - smoothstep((d - 2 * Z + 20) / 40)) + (a - b) * (1 - smoothstep((d - Z + 20) / 40));
+    return lerp(k, 1, amb * Math.exp(-Math.max(0, Math.min(d, st.s1 - st.s0 - d)) / 16));
+  },
+  /** 구운 도막의 점마다 밝기를 곱하는 함수 (hwstatic.js record). 그리는 쪽은 밝은 굴로 그리고 어둠은 여기서 한 번에 입힌다 —
+      비상구 둘레는 방호벽 뒤에 숨긴 등이 벽을 비추므로(간접조명) 벽에서 멀어질수록 옅어지게 되살린다 */
+  /** 제 빛을 내는 표지의 최소 밝기 */
+  selfLit(k) { return k.startsWith('tunW') ? 0 : k === 'tunHyd' ? 0.6 : 0.88; },
+  dimmer(rd, s0, s1) {
+    const S = Scene, L = []; for (const st of rd.structs) if (st.type === 'tunnel' && st.s1 > s0 && st.s0 < s1) L.push(st); if (!L.length) return null;
+    const amb = S.pal.amb, H = 4, a0 = s0 - 40, N = Math.ceil((s1 - s0 + 80) / H) + 1, T = [];
+    for (let k = 0; k < N; k++) {
+      const s = clamp(a0 + k * H, 0, rd.len), st = L.find((q) => s > q.s0 - H && s < q.s1 + H), c = S.section(s), o = { x: c.g.x, y: c.g.y, z: c.g.z, sn: Math.sin(c.g.hdg), cs: Math.cos(c.g.hdg), B: null }; T.push(o); if (!st) continue;
+      const K = this.look(rd, st), ex = this.plan(st).exits; let e = 1e9; for (const v of ex) e = Math.min(e, Math.abs(v - s));
+      let art = 0; for (const v of K.art) art = Math.max(art, 1 - smoothstep((Math.abs(v.s - s) - 24) / 14));
+      o.B = S.bores(c).map((B, bi) => { const g = S.boreGeom(...B), z = (u) => rd.crossZ(c.g, u); return { c: g.c, A: g.A, zc: g.zc, h: g.B, z0: z(g.c), sl: (z(g.c + 3) - z(g.c - 3)) / 6, k: Math.max(this.lux(st, bi, s, amb), 0.86 * art), w: 1 - smoothstep((e - 30) / 16) }; });
+    }
+    const rng = (s) => L.some((q) => s > q.s0 - 0.05 && s < q.s1 + 0.05);
+    return (x, y, z) => {
+      let s = (s0 + s1) / 2, o; for (let n = 0; n < 4; n++) { o = T[clamp(Math.round((s - a0) / H), 0, N - 1)]; s = a0 + Math.round((s - a0) / H) * H + (x - o.x) * o.cs + (y - o.y) * o.sn; }
+      if (!rng(s)) return 1;
+      const f = clamp((s - a0) / H, 0, N - 1.001), i = f | 0, t = f - i; let p = T[i], q = T[i + 1]; if (!p.B) p = q; if (!q.B) q = p; if (!p.B) return 1;
+      const u = (x - o.x) * o.sn - (y - o.y) * o.cs, bi = u > 0 ? 0 : 1, a = p.B[bi], b = q.B[bi], M = (k) => a[k] + (b[k] - a[k]) * t, du = u - M('c');
+      const dz = z - (T[i].z + (T[i + 1].z - T[i].z) * t) - M('z0') - du * M('sl'), A = M('A'); if (dz < -0.7 || Math.abs(du) > A + 2 || (du / (A + 0.25)) ** 2 + (Math.max(0, dz - a.zc) / (a.h + 0.25)) ** 2 > 1 && dz > a.zc) return 1;
+      const k = M('k'), w = M('w'); if (w < 0.01) return k;
+      const dw = Math.max(0, bi ? A - du : du + A) ;
+      return k + Math.max(0, 1 - k) * w * Math.exp(-dw / 3.2) * Math.exp(-Math.max(0, dz - 3) / 1.6);
+    };
+  },
+  light(st, s, pal) { return 1 + (this.look(Scene.road, st).tex ? 0.08 : 0.22) * pal.amb * Math.exp(-Math.max(0, Math.min(s - st.s0, st.s1 - s)) / 14); },
 
   /** 굴 안 한 도막 (a ~ b 단면) */
   lining(sc, a, b, dist, st) {
@@ -114,7 +142,7 @@ const HwyTunnel = {
     const T = (c, k) => Render.color(shade(c, k)), BA = S.bores(a), BB = S.bores(b);
     const grain = Render.grain; Render.grain = false;
     for (let bi = 0; bi < 2; bi++) {
-      const la = this.light(st, a.sRoad, pal, bi), lb = this.light(st, b.sRoad, pal, bi), lm = (la + lb) / 2;
+      const la = this.light(st, a.sRoad, pal), lb = this.light(st, b.sRoad, pal), lm = (la + lb) / 2;
       const ga = S.boreGeom(...BA[bi]), gb = S.boreGeom(...BB[bi]), pa = this.prof(ga), pb = this.prof(gb);
       const A = (x, z) => S.pt(a, ga.c + x, z), B = (x, z) => S.pt(b, gb.c + x, z);
       S.quad(A(-pa.foot, -0.08), B(-pb.foot, -0.08), B(pb.foot, -0.08), A(pa.foot, -0.08), shade('#6f6d66', lm));      // 바닥 — 비워 두면 벽 밑으로 하늘이 보인다
@@ -148,7 +176,7 @@ const HwyTunnel = {
         if (dist < 400) { strip(a, ga, b, gb, 1.02, 1.085, 0.34, '#4a4945'); strip(a, ga, b, gb, 0.915, 0.925, 0.30, '#5d5b56'); }
         // 멀리서는 한 줄로 이어져 보인다. 등이 하나씩 떨어진 구역은 fixtures 가 놓는다
         const zn = this.into(st, bi, (a.sRoad + b.sRoad) / 2) / this.ZONE;
-        if (!near && (zn < 2 || dist > 700)) strip(a, ga, b, gb, zn < 1 ? 0.945 : 0.955, zn < 1 ? 0.995 : 0.985, 0.34, zn < 1 ? '#fffdf4' : zn < 2 ? '#dedbd0' : '#b9b6ab');
+        if (!near && (zn < 2 || dist > 700)) strip(a, ga, b, gb, zn < 1 ? 0.945 : 0.955, zn < 1 ? 0.995 : 0.985, 0.34, zn < 1 ? '#ffffff' : zn < 2 ? '#fffef8' : '#cfccc0');
       }
     }
     Render.grain = grain;
@@ -202,14 +230,14 @@ const HwyTunnel = {
       if (far ? Math.abs(m - last) < 48 : !near && z < 2 && Math.abs(m - last) < 9) continue; last = m;      // 멀리서는 성기게
       const q = S.section(m), g = S.boreGeom(...S.bores(q)[bi]), at = (c, sd, t, off) => S.pt(c.q, c.g.c + sd * (c.g.A - off) * Math.cos(t), c.g.zc + (c.g.B - off) * Math.sin(t)), C = { q, g };
       const ends = (l) => [m - l, m + l].map((v) => { const e = S.section(v); return { q: e, g: S.boreGeom(...S.bores(e)[bi]) }; });
-      const E = !far && (near || z === 2) ? ends(w / 2) : null, two = z === 2 ? K.lamp[1].length : 1, spot = near && (z === 2 ? ends(4.4) : Math.round(this.into(st, bi, m) / (z ? 3.2 : 2.5)) % 2 ? null : ends(z ? 5.4 : 6));      // 촘촘한 구역은 넓게 겹쳐 고르게
+      const E = !far && (near || z === 2) ? ends(w / 2) : null, spot = near && (z === 2 ? ends(4.4) : Math.round(this.into(st, bi, m) / (z ? 3.2 : 2.5)) % 2 ? null : ends(z ? 5.4 : 6));      // 촘촘한 구역은 넓게 겹쳐 고르게
       for (const sd of [-1, 1]) {
         const strip = (Q, t0, t1, off, c) => S.quad(at(Q[0], sd, t0, off), at(Q[1], sd, t0, off), at(Q[1], sd, t1, off), at(Q[0], sd, t1, off), c);
         if (E) { const lw = z === 2 ? LW : 0.020; if (near) strip(E, 0.97 - lw - 0.010, 0.97 + lw + 0.010, 0.36, '#57554f'); Render.layer = 1; strip(E, 0.97 - lw, 0.97 + lw, 0.38, '#ffffff'); Render.layer = 0; }
         const p = at(C, sd, 0.97, 0.46);
-        V.lamps.push(z === 2 ? [p[0], p[1], p[2], 960, 2.2, 110, W, 0.8 / Math.sqrt(two * 1.5 - 0.5)] : [p[0], p[1], p[2], z ? 720 : 800, 1.8, 84, W, z ? 0.62 : 0.5]);
+        V.lamps.push(z === 2 ? [p[0], p[1], p[2], 520, 1.8, 60, W, 0.62] : [p[0], p[1], p[2], z ? 600 : 760, 1.8, 74, W, z ? 0.5 : 0.42]);
         if (!spot) continue;
-        const u = (e, x, h) => S.pt(e.q, e.g.c + sd * x, h), F = (e) => e.g.A * 0.52, [e0, e1] = spot, k = z === 2 ? 1 / two : z ? 0.6 : 0.45;
+        const u = (e, x, h) => S.pt(e.q, e.g.c + sd * x, h), F = (e) => e.g.A * 0.52, [e0, e1] = spot, k = z === 2 ? 0.55 : z ? 0.5 : 0.4;
         V.pools.push([at(e0, sd, 0.40, 0.12), at(e1, sd, 0.40, 0.12), at(e1, sd, 1.50, 0.12), at(e0, sd, 1.50, 0.12), W, 0.34 * k, z]);      // 천장
         V.pools.push([u(e0, F(e0) - 4.2, 0.03), u(e1, F(e1) - 4.2, 0.03), u(e1, F(e1) + 4.2, 0.03), u(e0, F(e0) + 4.2, 0.03), W, 0.24 * k, z]);      // 노면
       }
@@ -262,7 +290,7 @@ const HwyTunnel = {
     for (let bi = 0; bi < 2; bi++) {
       const ga = S.boreGeom(...S.bores(A)[bi]), gb = S.boreGeom(...S.bores(B)[bi]), R = this.prof(ga), Q = this.prof(gb);
       const skip = this.holeAt(st, bi, s) != null ? (bi ? this.NA - 1 : 0) : -1;
-      for (let i = 0; i < this.NA; i++) if (i !== skip) S.quad(S.pt(A, ...R.arch[i][1]), S.pt(B, ...Q.arch[i][1]), S.pt(B, ...Q.arch[i + 1][1]), S.pt(A, ...R.arch[i + 1][1]), shade(K.arch, 0.74 * this.zoneK(st, bi, s) * this.archTone(K, (R.arch[i][0] + R.arch[i + 1][0]) / 2)));
+      for (let i = 0; i < this.NA; i++) if (i !== skip) S.quad(S.pt(A, ...R.arch[i][1]), S.pt(B, ...Q.arch[i][1]), S.pt(B, ...Q.arch[i + 1][1]), S.pt(A, ...R.arch[i + 1][1]), shade(K.arch, 0.74 * this.archTone(K, (R.arch[i][0] + R.arch[i + 1][0]) / 2)));
     }
     Render.layer = 0;
   },
@@ -318,6 +346,8 @@ const HwyTunnel = {
     for (const e of [-1, 1]) for (let i = 0; i < (D > 400 ? 3 : 4); i++) this.chevron(W, e * (6.2 + i * 7.6), -e, D);
     this.hung(s, bi, D, no);
     if (D > 200) return;
+    // 간접조명 — 방호벽 뒤에 숨긴 등이 화살 사이의 벽을 아래에서 비춘다
+    for (const e of [-1, 1]) for (let i = 0; i < 4; i++) { const x = e * (2.6 + i * 7.6) + (e < 0 ? -1.6 : 1.4); Render.rec.pools.push([W.w(x - 3.4, -0.9, 0.17), W.w(x + 3.4, -0.9, 0.17), W.w(x + 3.4, 4.2, 0.17), W.w(x - 3.4, 4.2, 0.17), '#fff1d6', 0.30, 2]); }
     // 문 양쪽 끝의 불 켜진 표지 기둥 — 양쪽 차가 다 본다
     const g = this.gap(s, bi), q = g.map((v) => S.section(v)), P = (n, x, z) => { const G = S.boreGeom(...S.bores(q[n])[bi]); return S.pt(q[n], G.c + W.sd * (this.edgeX(q[n], bi, true, G) + x), z); };
     for (const n of [0, 1]) for (const e of [0, 1]) { const l = e ? 0.02 : 0.42, m = e ? 0.42 : 0.02, x = W.sd < 0 ? [m, l] : [l, m]; Render.texQuad('tunPost', () => this.texPost(), [P(n, x[0], this.WALL), P(n, x[1], this.WALL), P(n, x[1], 2.2), P(n, x[0], 2.2)], 1); }
@@ -332,7 +362,7 @@ const HwyTunnel = {
   /** 굴 모양 입구의 둘레 — 뚫어 둔 벽에서 아치 위를 메우고, 안벽 · 바닥 · 테두리를 두른다 */
   mouth(s, bi, K, st, W, X) {
     const S = Scene, O = this.DOOR, H0 = this.KERB, n = X.length - 1, g = this.gap(s, bi), pal = S.pal, T = (c, k) => Render.color(shade(c, k));
-    const E = [O.x0, O.x1].map((x) => { const v = s + W.along * x, c = S.section(v), p = this.prof(S.boreGeom(...S.bores(c)[bi])); return { v, p, l: this.light(st, v, pal, bi) }; });
+    const E = [O.x0, O.x1].map((x) => { const v = s + W.along * x, c = S.section(v), p = this.prof(S.boreGeom(...S.bores(c)[bi])); return { v, p, l: this.light(st, v, pal) }; });
     const zt = E[0].p.wx[4][1], Z = [H0, 1.3, 2.2, this.PANEL, zt], N = bi ? [this.NA, this.NA - 1] : [0, 1];
     // 벽 색 — 옆 도막과 같은 규칙(lining)으로 셈해 이음매가 없게
     const tone = E.map((e) => N.map((k) => this.archTone(K, e.p.arch[k][0], e.v, k + bi * 40)));

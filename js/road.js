@@ -89,6 +89,7 @@ function roadParamsFor(t) {
     // 실제 설계도 중차량 등판을 위해 경사를 묶어 두고, 대신 산을 뚫고 골을 건넌다.
     // 이 제약이 곧 터널과 교량을 불러오는 힘이다.
     maxGrade: 0.030 + 0.012 * w,
+    passGrade: 0.026,                            // 계획고 안내선이 산을 따라 오르는 한계 — 이보다 가파르면 뚫는다
     // 계획고 안내선 평활 폭 — 산지일수록 길게 잡아 능선과 계곡을 가로지른다
     guideSmooth: 380 + 250 * w,
     // 구조물 판정 문턱. 터널 쪽 문턱을 낮게 두어 능선은 뚫고 지나가게 한다
@@ -128,6 +129,10 @@ function makeTerrain(seed, t) {
   const fRidge = 1 / (2000 - 1050 * den);
   const valleyW = 0.070 - 0.045 * rug;           // 계곡 폭
   const valleyD = 14 + 78 * rel * (0.4 + 0.6 * rug);
+  /* 산덩이 — 잔 산 여럿을 얹은 큰 산. 저주파 노이즈가 문턱을 넘는 자리라 폭이 수백 m 에서 10 km 까지 제각각이고,
+     그 폭이 그대로 터널 길이가 된다. ★ 노선 위에 정해진 길이의 산맥을 세우면 2 ~ 5 km 터널이 비고 5 km 넘는 것만 튄다 */
+  const nM = makeNoise2D(new RNG((seed * 613 + 77) >>> 0)), mk = smoothstep(clamp((terrainRoughness(t) - 0.30) / 0.42, 0, 1));
+  const mH = 500 * mk, mT = 0.30 - 0.24 * mk;
 
   return function (x, y) {
     let z = nA(x, y, fMain, 4, 0.5) * ampBase;                       // 산줄기
@@ -141,8 +146,9 @@ function makeTerrain(seed, t) {
     // 하천 계곡: 저주파 노이즈의 영점선을 따라 좁고 깊은 골을 판다
     const v = nD(x, y, 1 / 1700, 2, 0.5);
     const ch = clamp(1 - Math.abs(v) / valleyW, 0, 1);
-    z -= ch * ch * (3 - 2 * ch) * valleyD;
-    return z;
+    const m = mk > 0 ? smoothstep(clamp((nM(x, y, 1 / 7000, 3, 0.5) - mT) / 0.12, 0, 1)) : 0;
+    z -= ch * ch * (3 - 2 * ch) * valleyD * (1 - 0.8 * m);             // 큰 산 속까지 골이 깊게 파이지는 않는다
+    return z + m * mH;
   };
 }
 
@@ -164,7 +170,6 @@ class Road {
     this.terrain = makeTerrain(this.seed, this.tcfg);
 
     this._horizontal();
-    this._ranges();                  // 평면선형은 큰 산줄기를 모르고 정한다 — 피해 돌지 않고 밑으로 뚫는다
     this._vertical();
     this._superelevation();
     this._structures();
@@ -294,44 +299,6 @@ class Road {
     this.K = Float32Array.from(K.slice(0, n));
   }
 
-  /* ======================= 큰 산줄기 =======================
-     가파른 지형(산악부 이상)에는 노선을 가로지르는 산맥을 40 km 에 1 ~ 2 줄기 세운다. 길은 그 밑을 거의 한 경사로
-     지나므로 5 km 넘는 굴이 된다. 잔 산과 골만으로는 덮개가 끊겨 굴이 2 km 를 넘지 못했다. */
-  _ranges() {
-    this.ranges = [];
-    const w = this.P.rough, ds = this.ds; if (w < 0.7 || this.L < 18000) return;
-    const rng = new RNG(this.seed * 6007 + 29), T0 = this.terrain, nz = makeNoise2D(new RNG((this.seed * 613 + 77) >>> 0));
-    const z0 = new Float32Array(this.n); for (let i = 0; i < this.n; i++) z0[i] = T0(this.X[i], this.Y[i]);
-    const G = smoothArray(z0, Math.round(this.P.guideSmooth / ds)), J = (s) => clamp(Math.round(s / ds), 0, this.n - 1);
-    const want = Math.max(1, Math.round(this.L / 40000 * rng.range(0.85, 2.15)));
-    for (let q = 0; q < want; q++) {
-      const len = rng.range(5500, q ? 6600 : 8200), h = len / 2 + 250;
-      let best = null;
-      for (let c = h + 2600; c < this.len - h - 2600; c += 200) {
-        if (this.ranges.some((o) => Math.abs(o.c - c) < o.h + h + 5000)) continue;
-        const a = J(c - h), b = J(c + h), g = (G[b] - G[a]) / ((b - a) * ds);
-        let need = 0; for (let i = a; i <= b; i += 10) need = Math.max(need, G[a] + g * (i - a) * ds - z0[i]);
-        const cost = Math.abs(g) * 100 * 0.8 + need / 60 + rng.next() * 1.2;       // 경사가 순하고 골이 얕은 자리
-        if (Math.abs(g) < 0.028 && (!best || cost < best.cost)) best = { cost, c, h, need, a, b };
-      }
-      if (!best) continue;
-      const { a, b } = best, hd = Math.atan2(this.Y[b] - this.Y[a], this.X[b] - this.X[a]), D = Math.hypot(this.X[b] - this.X[a], this.Y[b] - this.Y[a]);
-      this.ranges.push(Object.assign(best, { x: (this.X[a] + this.X[b]) / 2, y: (this.Y[a] + this.Y[b]) / 2, cx: Math.cos(hd), cy: Math.sin(hd), w: D / 2, H: clamp(best.need * 1.25 + 90, 260, 520) }));
-    }
-    if (!this.ranges.length) return;
-    const R = this.ranges;
-    this.terrain = (x, y) => {
-      let z = T0(x, y);
-      for (const o of R) {
-        const dx = x - o.x, dy = y - o.y, d = Math.abs(dx * o.cx + dy * o.cy); if (d > o.w + 250) continue;
-        const l = Math.abs(dy * o.cx - dx * o.cy); if (l > 11000) continue;
-        const e = smoothstep(clamp((o.w + 60 - d) / 1000, 0, 1)) * (1 - smoothstep(clamp((l - 6500) / 4500, 0, 1)));
-        z += o.H * e * (1 + 0.32 * nz(x, y, 1 / 1500, 3, 0.5));
-      }
-      return z;
-    };
-  }
-
   /* ======================= 종단선형 ======================= */
   _vertical() {
     const n = this.n, ds = this.ds;
@@ -341,8 +308,10 @@ class Road {
 
     // 1) 원지반을 크게 평활해 계획고 안내선을 만든다
     const guide = smoothArray(zt, Math.round(this.P.guideSmooth / ds));
-    // 큰 산줄기 밑은 양쪽 산자락을 곧게 잇는다
-    for (const o of this.ranges) { const za = guide[o.a], zb = guide[o.b]; for (let i = o.a; i <= o.b; i++) guide[i] = lerp(za, zb, (i - o.a) / (o.b - o.a)); }
+    /* 큰 산은 오르지 않고 밑으로 지난다 — 어느 자리에서 보아도 그 경사(g0)로 닿을 수 있는 높이까지만 오른다 */
+    const g0 = this.P.passGrade * ds;
+    for (let i = 1; i < n; i++) guide[i] = Math.min(guide[i], guide[i - 1] + g0);
+    for (let i = n - 2; i >= 0; i--) guide[i] = Math.min(guide[i], guide[i + 1] + g0);
 
     // 2) 안내선을 종단변화점(PVI) 몇 개로 단순화
     const stepPVI = Math.max(1, Math.round(120 / ds));
