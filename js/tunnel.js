@@ -3,8 +3,8 @@
 
    터널은 한국 고속도로의 LED 조명 터널 사진(2013~2020 개통)과 「도로터널 방재 · 환기시설 설치 및 관리지침」을 따랐다.
      - 벽: 아래 3 m 는 밝은 판, 위는 얼룩진 콘크리트 라이닝(12 m 마다 시공이음), 길 옆은 방호벽. 꾸밈은 굴마다 네 가지(STYLE).
-     - 비상구(피난연결통로): 300 m 간격, 두 굴을 잇는 통로라 안쪽 벽(운전자 왼쪽)에 있다. 앞뒤로 초록 화살 그림이 줄지어
-       문 쪽을 가리키고, 천장에 유도등을 매달고, 방호벽이 문 앞에서 끊긴다.
+     - 비상구(피난연결통로): 300 m 간격, 두 굴을 잇는 통로라 안쪽 벽(운전자 왼쪽)에 있다. 벽을 뚫은 굴 모양 입구 안쪽에 철문이 있고
+       옆에 번호판, 천장에 번호를 적은 유도등. 앞뒤로 초록 화살 그림이 줄지어 문 쪽을 가리키고, 방호벽이 문 앞에서 끊긴다.
      - 2 km 마다 졸음을 깨우는 천장 그림 — 무지개 · 하늘 · 밤하늘 · 노을.
      - 유도등: 비상구 쪽 벽 1.5 m 높이에 50 m 마다, 흰 바탕 녹색 — 양쪽으로 남은 거리.
      - 소화전함 50 m · 긴급전화 250 m 간격, 바깥 벽.
@@ -108,17 +108,19 @@ const HwyTunnel = {
         this.walls(a, b, bi, sd, inner, dist, st, lm);
         S.quad(A(sd * (k(a, ga) + 0.3), H), B(sd * (k(b, gb) + 0.3), H), B(sd * wb[0][0], H), A(sd * wa[0][0], H), shade('#6f6d66', lm));
         // 타일판 — 아래는 매연으로 조금 어둡다
-        const pc = K.panel;
-        for (let i = 0; i < 3; i++) this.grad(A(sd * wa[i][0], wa[i][1]), B(sd * wb[i][0], wb[i][1]), B(sd * wb[i + 1][0], wb[i + 1][1]), A(sd * wa[i + 1][0], wa[i + 1][1]), T(pc[i], la), T(pc[i], lb), T(pc[i + 1], lb), T(pc[i + 1], la));
+        const pc = K.panel, hole = near && inner && this.holeAt(st, bi, (a.sRoad + b.sRoad) / 2) != null;      // 비상구 자리는 비운다 — exit() 이 아치 둘레를 메운다
+        if (!hole) for (let i = 0; i < 3; i++) this.grad(A(sd * wa[i][0], wa[i][1]), B(sd * wb[i][0], wb[i][1]), B(sd * wb[i + 1][0], wb[i + 1][1]), A(sd * wa[i + 1][0], wa[i + 1][1]), T(pc[i], la), T(pc[i], lb), T(pc[i + 1], lb), T(pc[i + 1], la));
         Render.layer = 1;
         const ST = (z0, z1, c) => S.quad(A(sd * this.wallX(pa, z0), z0), B(sd * this.wallX(pb, z0), z0), B(sd * this.wallX(pb, z1), z1), A(sd * this.wallX(pa, z1), z1), c);
-        for (const [z0, z1, c] of K.band) if (dist < 400 || z1 - z0 > 0.2) ST(z0, z1, shade(c, lm));
-        if (near && !K.tex) ST(1.52, 1.55, '#a9a79e');
+        for (const [z0, z1, c] of hole ? [] : K.band) if (dist < 400 || z1 - z0 > 0.2) ST(z0, z1, shade(c, lm));
+        if (near && !K.tex && !hole) ST(1.52, 1.55, '#a9a79e');
         Render.layer = 0;
       }
       // 아치 — 콘크리트 라이닝
       const cc = K.arch, R = pa.arch, Q = pb.arch, hop = dist > 400 ? 2 : 1;
+      const skip = near && this.holeAt(st, bi, (a.sRoad + b.sRoad) / 2) != null ? (bi ? this.NA - 1 : 0) : -1;
       for (let i = 0; i < this.NA; i += hop) {
+        if (i === skip) continue;
         const j = i + hop, C = (q, l, n) => T(cc, this.archTone(K, R[n][0], q.sRoad, n + bi * 40) * l);
         this.grad(S.pt(a, ...R[i][1]), S.pt(b, ...Q[i][1]), S.pt(b, ...Q[j][1]), S.pt(a, ...R[j][1]), C(a, la, i), C(b, lb, i), C(b, lb, j), C(a, la, j));
       }
@@ -139,8 +141,14 @@ const HwyTunnel = {
   },
   /** 방호벽이 서는 가로 자리(굴 가운데에서) — 길어깨 끝 */
   edgeX(q, bi, inner, g) { return Math.abs((bi === 0 ? (inner ? q.aIn - 0.35 : q.aSh) : (inner ? q.bIn + 0.35 : q.bSh)) - g.c); },
-  /** 비상구 문 앞에서 방호벽이 끊기는 구간 [s0, s1] */
-  gap(s, bi) { const al = bi === 0 ? 1 : -1, a = s + al * -0.25, b = s + al * 2.7; return [Math.min(a, b), Math.max(a, b)]; },
+  /** 비상구 — 벽을 마주 보고 왼쪽 끝 x0 · 오른쪽 끝 x1, 반원이 시작하는 높이, 문이 벽 밑동에서 들어간 깊이. 꼭대기는 3.75 m */
+  DOOR: { x0: -0.5, x1: 2.7, z: 2.15, dep: 1.35 },
+  /** 굴 입구의 아치 — x 자리마다의 높이 */
+  archZ(x) { const o = this.DOOR, R = (o.x1 - o.x0) / 2, d = x - (o.x0 + o.x1) / 2; return o.z + Math.sqrt(Math.max(0, R * R - d * d)); },
+  /** 가까운 도막에서 벽을 뚫어 두는 구간들 (안쪽 벽) — 도막을 여기서 자른다(hwstatic.js road1) */
+  holeAt(st, bi, s) { return this.plan(st).exits.find((e) => { const g = this.gap(e, bi); return s > g[0] && s < g[1]; }); },
+  /** 비상구 문 앞에서 방호벽이 끊기는 구간 [s0, s1] — 벽을 뚫은 폭과 같다 */
+  gap(s, bi) { const al = bi === 0 ? 1 : -1, a = s + al * this.DOOR.x0, b = s + al * this.DOOR.x1; return [Math.min(a, b), Math.max(a, b)]; },
   /** 방호벽 한 도막. 가까운 도막은 비상구 앞을 비우고 마구리를 막는다 */
   walls(a, b, bi, sd, inner, dist, st, lm) {
     const S = Scene, W = this.WALL, P = (q, x, z) => { const g = S.boreGeom(...S.bores(q)[bi]); return S.pt(q, g.c + sd * (this.edgeX(q, bi, inner, g) + x), z); };
@@ -153,10 +161,13 @@ const HwyTunnel = {
     for (const e of this.plan(st).exits) {
       const [g0, g1] = this.gap(e, bi); if (g1 <= a.sRoad || g0 >= b.sRoad) continue;
       const q0 = g0 <= a.sRoad ? a : S.section(g0), q1 = g1 >= b.sRoad ? b : S.section(g1);
-      if (g0 > a.sRoad) { run(p, q0); this.cap(P, q0, '#a09e96'); }
-      if (g1 < b.sRoad) this.cap(P, q1, '#a09e96');
-      S.quad(P(q0, 0, -0.1), P(q1, 0, -0.1), P(q1, 0, this.KERB), P(q0, 0, this.KERB), '#e0b43a');      // 문턱 — 노란 디딤
-      S.quad(P(q0, 0, this.KERB), P(q1, 0, this.KERB), P(q1, 0.3, this.KERB), P(q0, 0.3, this.KERB), '#2f8a5c');
+      if (g0 > a.sRoad) run(p, q0);
+      if (g0 >= a.sRoad - 1e-6) this.cap(P, q0, '#a09e96');
+      if (g1 <= b.sRoad + 1e-6) this.cap(P, q1, '#a09e96');
+      // 디딤턱 — 모서리만 노랗다. ★ 방호벽 앞면과 같은 기울기로 눕힌다(곧게 세우면 끝에 틈이 벌어져 바깥이 비친다)
+      const k = (z) => 0.1 * (z + 0.1) / (W + 0.1), H = this.KERB, F = (z0, z1, c) => S.quad(P(q0, k(z0), z0), P(q1, k(z0), z0), P(q1, k(z1), z1), P(q0, k(z1), z1), c);
+      F(-0.1, 0.32, shade('#a9a79f', lm)); F(0.32, H, '#e0b43a');
+      S.quad(P(q0, k(H), H), P(q1, k(H), H), P(q1, 0.3, this.KERB), P(q0, 0.3, this.KERB), shade('#bcbab2', lm));
       p = g1 >= b.sRoad ? null : q1;
     }
     if (p) run(p, b);
@@ -184,14 +195,14 @@ const HwyTunnel = {
       // 공동구 앞마구리 — 갱구에서 속이 빈 것처럼 보이지 않게
       for (const e of [st.s0, st.s1]) if (has(e) || e === s1) this.kerbEnd(S.section(e));
       for (const s of F.fans) if (has(s) && !K.art.some((v) => Math.abs(v.s - s) < 38)) for (const o of bore(s)) this.fans(o, s, D);
-      for (const s of F.exits) if (has(s)) for (let bi = 0; bi < 2; bi++) this.exit(s, bi, D, K);
+      F.exits.forEach((s, i) => { if (has(s)) for (let bi = 0; bi < 2; bi++) this.exit(s, bi, D, K, st, i + 1); });
       if (D > 200) continue;
       for (const q of F.signs) if (has(q.s)) for (let bi = 0; bi < 2; bi++) this.guide(q, bi);
       for (const q of F.hyd) if (has(q.s)) for (let bi = 0; bi < 2; bi++) this.hydrant(q, bi, K);
-      for (let k = Math.ceil(a / 10); k * 10 < b; k++) this.markers(k * 10);
-      for (let k = Math.ceil((a + 0.5) / 12); k * 12 < b; k++) this.joint(k * 12, D < 60 ? 0.07 : 0.11, K);
-      if (K.tex) for (let k = Math.floor(a / 6 + 1e-6); k * 6 < b - 1e-6; k++) { if (!K.art.some((v) => v.kind === 'rainbow' && k * 6 < v.s + 24 && k * 6 + 6 > v.s - 24)) this.tiles(k * 6, Math.max(a, k * 6) - k * 6, Math.min(b, k * 6 + 6) - k * 6, K.tex); }
-      else if (D < 60) for (let k = Math.ceil(a / 3); k * 3 < b; k++) this.seam(k * 3);
+      for (let k = Math.ceil(a / 10); k * 10 < b; k++) this.markers(k * 10, st);
+      for (let k = Math.ceil((a + 0.5) / 12); k * 12 < b; k++) this.joint(k * 12, D < 60 ? 0.07 : 0.11, K, st);
+      if (K.tex) for (let k = Math.floor(a / 6 + 1e-6); k * 6 < b - 1e-6; k++) { if (!K.art.some((v) => v.kind === 'rainbow' && k * 6 < v.s + 24 && k * 6 + 6 > v.s - 24)) this.tiles(k * 6, Math.max(a, k * 6) - k * 6, Math.min(b, k * 6 + 6) - k * 6, K.tex, st); }
+      else if (D < 60) for (let k = Math.ceil(a / 3); k * 3 < b; k++) this.seam(k * 3, st);
     }
   },
   /** 벽에 붙은 자리 — side: 안쪽 벽 -1 · 바깥 벽 +1. x: 벽을 마주 본 사람의 오른쪽(m), z: 노면에서의 높이, off: 벽에서 길 쪽으로 */
@@ -212,27 +223,30 @@ const HwyTunnel = {
     }
   },
   /** 라이닝 시공이음 · 타일판 세로 줄눈 */
-  joint(s, w, K) {
+  joint(s, w, K, st) {
     const S = Scene; Render.layer = 1;
     const A = S.section(s), B = S.section(s + w);
     for (let bi = 0; bi < 2; bi++) {
       const ga = S.boreGeom(...S.bores(A)[bi]), gb = S.boreGeom(...S.bores(B)[bi]), R = this.prof(ga), Q = this.prof(gb);
-      for (let i = 0; i < this.NA; i++) S.quad(S.pt(A, ...R.arch[i][1]), S.pt(B, ...Q.arch[i][1]), S.pt(B, ...Q.arch[i + 1][1]), S.pt(A, ...R.arch[i + 1][1]), shade(K.arch, 0.74 * this.archTone(K, (R.arch[i][0] + R.arch[i + 1][0]) / 2)));
+      const skip = this.holeAt(st, bi, s) != null ? (bi ? this.NA - 1 : 0) : -1;
+      for (let i = 0; i < this.NA; i++) if (i !== skip) S.quad(S.pt(A, ...R.arch[i][1]), S.pt(B, ...Q.arch[i][1]), S.pt(B, ...Q.arch[i + 1][1]), S.pt(A, ...R.arch[i + 1][1]), shade(K.arch, 0.74 * this.archTone(K, (R.arch[i][0] + R.arch[i + 1][0]) / 2)));
     }
     Render.layer = 0;
   },
-  seam(s) {
+  seam(s, st) {
     const S = Scene; Render.layer = 1;
     for (let bi = 0; bi < 2; bi++) for (const side of [-1, 1]) {
+      if (side < 0 && this.holeAt(st, bi, s) != null) continue;
       const W = this.onWall(s, bi, side), z = [this.KERB, 1.3, 2.2, 2.72];
       for (let i = 0; i < 3; i++) S.quad(W.w(0, z[i], 0), W.w(0.035, z[i], 0), W.w(0.035, z[i + 1], 0), W.w(0, z[i + 1], 0), '#aaa89f');
     }
     Render.layer = 0;
   },
   /** 공동구 옆면의 시선유도표지 — 안쪽 노랑 · 바깥 흰색 */
-  markers(s) {
+  markers(s, st) {
     const S = Scene, a = S.section(s), b = S.section(s + 0.35); Render.layer = 1;
-    for (const [u, v, c, d] of [[a.aIn - 0.35, b.aIn - 0.35, '#f2b632', -1], [a.aSh, b.aSh, '#f4f3ea', 1], [a.bIn + 0.35, b.bIn + 0.35, '#f2b632', 1], [a.bSh, b.bSh, '#f4f3ea', -1]])
+    for (const [u, v, c, d, bi] of [[a.aIn - 0.35, b.aIn - 0.35, '#f2b632', -1, 0], [a.aSh, b.aSh, '#f4f3ea', 1], [a.bIn + 0.35, b.bIn + 0.35, '#f2b632', 1, 1], [a.bSh, b.bSh, '#f4f3ea', -1]])
+      if (bi == null || this.holeAt(st, bi, s) == null && this.holeAt(st, bi, s + 0.35) == null)
       S.quad(S.pt(a, u + d * 0.06, 0.56), S.pt(b, v + d * 0.06, 0.56), S.pt(b, v + d * 0.07, 0.7), S.pt(a, u + d * 0.07, 0.7), c);
     Render.layer = 0;
   },
@@ -252,15 +266,24 @@ const HwyTunnel = {
       for (const x of [-0.4, 0.4]) { const a = S.pt(o.q, o.g.c + du + x, z + 0.5), b = S.pt(o.q, o.g.c + du + x, 7.85), h = o.q.g.hdg, w = 0.06; S.quad([a[0] - Math.cos(h) * w, a[1] - Math.sin(h) * w, a[2]], [a[0] + Math.cos(h) * w, a[1] + Math.sin(h) * w, a[2]], [b[0] + Math.cos(h) * w, b[1] + Math.sin(h) * w, b[2]], [b[0] - Math.cos(h) * w, b[1] - Math.sin(h) * w, b[2]], '#5b5e60'); }
     }
   },
-  /** 비상구(피난연결통로) — 벽에서 나온 문틀 + 방화문. 앞뒤로 화살 그림 · 난간, 위에 매단 유도등 */
-  exit(s, bi, D, K) {
-    const S = Scene, W = this.onWall(s, bi, -1), w = 2.7, z0 = this.KERB, z1 = 3.75, f = 0.1, back = -1.7;
-    Render.texQuad('tunExit', () => this.texExit(), [W.f(-w, z0, f), W.f(w, z0, f), W.f(w, z1, f), W.f(-w, z1, f)], 1);
-    for (const x of [-w, w]) S.quad(W.f(x, z0, f), W.f(x, z0, back), W.f(x, z1, back), W.f(x, z1, f), '#0b5a36');
-    S.quad(W.f(-w, z1, f), W.f(w, z1, f), W.f(w, z1, back), W.f(-w, z1, back), '#0b5a36');
-    Render.layer = 1; S.quad(W.f(-0.25, z0, f), W.f(w, z0, f), W.f(w, z0, f + 0.6), W.f(-0.25, z0, f + 0.6), '#2f8a5c'); Render.layer = 0;
+  /** 비상구(피난연결통로) — 벽에 뚫린 굴 모양 입구 안쪽의 철문, 옆에 번호판. 앞뒤로 화살 그림 · 난간, 위에 매단 유도등.
+      no: 굴 안에서 몇 번째인가 (두 굴을 잇는 통로라 양쪽이 같은 번호) */
+  exit(s, bi, D, K, st, no) {
+    const S = Scene, W = this.onWall(s, bi, -1), O = this.DOOR, H0 = this.KERB, near = D < 200, n = D < 60 ? 14 : 8, R0 = (O.x1 - O.x0) / 2, xc = (O.x0 + O.x1) / 2;
+    // 아치를 따라가는 x 자리 — 끝으로 갈수록 촘촘해야 둥글다
+    const X = []; for (let i = 0; i <= n; i++) X.push(xc - R0 * Math.cos(Math.PI * i / n));
+    const at = near ? (x, z) => W.f(x, z, -O.dep) : (x, z) => W.w(x, z, 0.1);
+    for (let i = 0; i < n; i++) {
+      const u = [X[i], X[i + 1]], h = u.map((x) => this.archZ(x)), U = u.map((x) => (x - O.x0) / (O.x1 - O.x0)), V = (z) => 1 - (z - H0) / (O.z + R0 - H0);
+      Render.texQuad('tunWdoor', () => this.texDoor(), [at(u[0], H0), at(u[1], H0), at(u[1], h[1]), at(u[0], h[0])], 1, [[U[0], 1], [U[1], 1], [U[1], V(h[1])], [U[0], V(h[0])]]);
+    }
+    if (near) this.mouth(s, bi, K, st, W, X);
+    // 번호판
+    const b0 = -2.85, b1 = -0.78, c0 = 1.12, c1 = 3.4, B = (o) => [W.w(b0, c0, o), W.w(b1, c0, o), W.w(b1, c1, o), W.w(b0, c1, o)], F = B(0.16), G = B(0);
+    Render.texQuad('tunExit' + no, () => this.texExit(no), F, 1);
+    if (near) for (let i = 0; i < 4; i++) S.quad(F[i], F[(i + 1) % 4], G[(i + 1) % 4], G[i], '#6d7371');
     for (const e of [-1, 1]) for (let i = 0; i < (D > 400 ? 3 : 4); i++) this.chevron(W, e * (6.2 + i * 7.6), -e, D);
-    this.hung(s, bi, D);
+    this.hung(s, bi, D, no);
     if (D > 200) return;
     // 문 양쪽 끝의 불 켜진 표지 기둥 — 양쪽 차가 다 본다
     const g = this.gap(s, bi), q = g.map((v) => S.section(v)), P = (n, x, z) => { const G = S.boreGeom(...S.bores(q[n])[bi]); return S.pt(q[n], G.c + W.sd * (this.edgeX(q[n], bi, true, G) + x), z); };
@@ -268,10 +291,48 @@ const HwyTunnel = {
     // 방호벽 위 난간
     const R = (v, z) => { const c = S.section(v), G = S.boreGeom(...S.bores(c)[bi]); return S.pt(c, G.c + W.sd * (this.edgeX(c, bi, true, G) + 0.2), z); }, H = this.WALL;
     for (const e of [-1, 1]) for (let i = 0; i < 6; i++) {
-      const v0 = (e < 0 ? g[0] - 0.3 : g[1] + 0.3) + e * i * 3.6, v1 = v0 + e * 3.6;
+      const v0 = (e === -W.along ? s - W.along * 3 : e < 0 ? g[0] - 0.3 : g[1] + 0.3) + e * i * 3.6, v1 = v0 + e * 3.6;
       for (const z of [H + 0.36, H + 0.72]) S.quad(R(v0, z), R(v1, z), R(v1, z + 0.05), R(v0, z + 0.05), '#c3c7c8');
       for (const v of [v0, (v0 + v1) / 2]) S.quad(R(v, H), R(v + 0.06, H), R(v + 0.06, H + 0.74), R(v, H + 0.74), '#a9aeb0');
     }
+  },
+  /** 굴 모양 입구의 둘레 — 뚫어 둔 벽에서 아치 위를 메우고, 안벽 · 바닥 · 테두리를 두른다 */
+  mouth(s, bi, K, st, W, X) {
+    const S = Scene, O = this.DOOR, H0 = this.KERB, n = X.length - 1, g = this.gap(s, bi), pal = S.pal, T = (c, k) => Render.color(shade(c, k));
+    const E = [O.x0, O.x1].map((x) => { const v = s + W.along * x, c = S.section(v), p = this.prof(S.boreGeom(...S.bores(c)[bi])); return { v, p, l: this.light(st, v, pal) }; });
+    const zt = E[0].p.wx[4][1], Z = [H0, 1.3, 2.2, this.PANEL, zt], N = bi ? [this.NA, this.NA - 1] : [0, 1];
+    // 벽 색 — 옆 도막과 같은 규칙(lining)으로 셈해 이음매가 없게
+    const tone = E.map((e) => N.map((k) => this.archTone(K, e.p.arch[k][0], e.v, k + bi * 40)));
+    const col = (x, r, z) => {
+      const f = (x - O.x0) / (O.x1 - O.x0), l = lerp(E[0].l, E[1].l, f), k = (z - Z[r]) / (Z[r + 1] - Z[r]);
+      if (r === 3) return T(K.arch, l * lerp(lerp(tone[0][0], tone[1][0], f), lerp(tone[0][1], tone[1][1], f), k));
+      const a = T(K.panel[r], l), b = T(K.panel[r + 1], l); return a.map((v, i) => v + (b[i] - v) * k);
+    };
+    // 6 m 타일 그림의 경계에서도 자른다
+    const cut = X.slice(); for (let k = Math.ceil(g[0] / 6); k * 6 < g[1]; k++) cut.push((k * 6 - s) * W.along); cut.sort((a, b) => a - b);
+    const over = (z0, z1, fn) => { for (let i = 0; i + 1 < cut.length; i++) { const x0 = cut[i], x1 = cut[i + 1]; if (x1 - x0 < 1e-4) continue; const a = clamp(this.archZ(x0), z0, z1), b = clamp(this.archZ(x1), z0, z1); if (a < z1 - 1e-4 || b < z1 - 1e-4) fn(x0, x1, a, b, z1); } };
+    for (let r = 1; r < 4; r++) over(Z[r], Z[r + 1], (x0, x1, a, b, z) => this.grad(W.w(x0, a, 0), W.w(x1, b, 0), W.w(x1, z, 0), W.w(x0, z, 0), col(x0, r, a), col(x1, r, b), col(x1, r, z), col(x0, r, z)));
+    Render.layer = 1; for (const [z0, z1, c] of K.band) over(z0, z1, (x0, x1, a, b, z) => S.quad(W.w(x0, a, 0), W.w(x1, b, 0), W.w(x1, z, 0), W.w(x0, z, 0), shade(c, E[0].l))); Render.layer = 0;
+    if (K.tex) { const q = this.TZ[K.tex]; for (const i of [0, 1]) over(q[i], q[i + 1], (x0, x1, a, b, z) => {
+      const m = Math.floor((s + W.along * (x0 + x1) / 2) / 6) * 6, U = (x) => { const u = (s + W.along * x - m) / 6; return W.along > 0 ? u : 1 - u; }, V = (h) => (1 - (h - q[i]) / (q[i + 1] - q[i])) / 2 + (i ? 0 : 0.5);
+      Render.texQuad('tunW' + K.tex, () => this.texTiles(K.tex), [W.w(x0, a, 0.015), W.w(x1, b, 0.015), W.w(x1, z, 0.015), W.w(x0, z, 0.015)], 1, [[U(x0), V(a)], [U(x1), V(b)], [U(x1), V(z)], [U(x0), V(z)]]);
+    }); }
+    // 안벽 — 바닥에서 아치를 넘어 반대쪽 바닥까지. 안으로 갈수록 어둡다. 테두리는 벽에서 12 cm 나온다
+    // ★ 안벽은 벽을 뚫은 자리보다 5 cm 안쪽이다. 딱 맞추면 앞으로 당겨 그리는 타일 끝이 안벽에 점점이 비친다
+    const xc = (O.x0 + O.x1) / 2, w = 0.2, sh = 1 - 0.05 / (O.x1 - xc), nr = (x, z) => [xc + (x - xc) * sh, O.z + (z - O.z) * sh], ring = [[nr(O.x0, 0)[0], H0], ...X.map((x) => nr(x, this.archZ(x))), [nr(O.x1, 0)[0], H0]];
+    const out = ring.map(([x, z]) => { if (z <= O.z + 1e-6) return [x + Math.sign(x - xc) * w, z]; const d = Math.hypot(x - xc, z - O.z); return [x + (x - xc) / d * w, z + (z - O.z) / d * w]; });
+    const lit = ([x, z]) => z <= O.z + 1e-6 ? 0.86 : 0.86 - 0.2 * (z - O.z) / (O.x1 - xc);
+    for (let i = 0; i + 1 < ring.length; i++) {
+      const a = ring[i], b = ring[i + 1], c = out[i], d = out[i + 1], ka = T('#c6c4bc', lit(a)), kb = T('#c6c4bc', lit(b)), da = T('#c6c4bc', lit(a) * 0.68), db = T('#c6c4bc', lit(b) * 0.68);
+      this.grad(W.w(a[0], a[1], 0.12), W.w(b[0], b[1], 0.12), W.f(b[0], b[1], -O.dep), W.f(a[0], a[1], -O.dep), ka, kb, db, da);
+      S.quad(W.w(a[0], a[1], 0.12), W.w(b[0], b[1], 0.12), W.w(d[0], d[1], 0.12), W.w(c[0], c[1], 0.12), '#c9c7bf');
+      S.quad(W.w(c[0], c[1], 0.12), W.w(d[0], d[1], 0.12), W.w(d[0], d[1], 0), W.w(c[0], c[1], 0), '#8f8d85');
+    }
+    // 바닥 — 방호벽이 끊긴 자리부터 문 앞까지 한 판
+    const e = (x) => { const c = S.section(s + W.along * x), G = S.boreGeom(...S.bores(c)[bi]); return S.pt(c, G.c + W.sd * (this.edgeX(c, bi, true, G) + 0.2), H0 + 0.004); };
+    this.grad(e(O.x0), e(O.x1), W.f(O.x1, H0 + 0.004, -O.dep), W.f(O.x0, H0 + 0.004, -O.dep), T('#bcbab2', 1), T('#bcbab2', 1), T('#bcbab2', 0.72), T('#bcbab2', 0.72));
+    // 천장 등 두 줄
+    for (const x of [xc - 0.42, xc + 0.18]) { const z = this.archZ(x) - 0.06; S.quad(W.f(x, z, -0.25), W.f(x + 0.24, z, -0.25), W.f(x + 0.24, z, -1.0), W.f(x, z, -1.0), '#ffffff'); }
   },
   /** 벽에 크게 그린 초록 화살 — 문 쪽으로 달리는 사람. dir: 벽을 마주 본 사람에게 +1 이면 오른쪽을 가리킨다 */
   chevron(W, x, dir, D) {
@@ -282,23 +343,27 @@ const HwyTunnel = {
     Render.texQuad(dir > 0 ? 'tunChR' : 'tunChL', () => this.texChev(dir), [W.w(x - w, 1.12, 0.15), W.w(x + w, 1.12, 0.15), W.w(x + w, 3.23, 0.15), W.w(x - w, 3.23, 0.15)], 1);
   },
   /** 천장에서 매단 유도등 — 1차로 위, 양쪽 차가 다 보게 두 면 */
-  hung(s, bi, D) {
+  hung(s, bi, D, no) {
     const S = Scene, W = this.onWall(s, bi, -1), z0 = 4.78, z1 = 5.42, t = 0.1, w = 2.56, sd = W.sd;
     const q = [S.section(s - t), S.section(s + t)], g = q.map((c) => S.boreGeom(...S.bores(c)[bi])), G = g[0];
     const x1 = G.A * Math.sqrt(1 - ((z1 - G.zc) / G.B) ** 2) - 0.25, x0 = x1 - w, P = (n, x, z) => S.pt(q[n], g[n].c + sd * x, z);
     // n: 이 면이 향하는 쪽(0 뒤 · 1 앞). 그 면을 보는 차에게 벽이 왼쪽인가
-    for (const n of [0, 1]) { const left = (n === 0) === (sd < 0), l = left ? x1 : x0, r = left ? x0 : x1; Render.texQuad(left ? 'tunHungL' : 'tunHungR', () => this.texHung(left), [P(n, l, z0), P(n, r, z0), P(n, r, z1), P(n, l, z1)], 1); }
+    for (const n of [0, 1]) { const left = (n === 0) === (sd < 0), l = left ? x1 : x0, r = left ? x0 : x1; Render.texQuad('tunHung' + (left ? 'L' : 'R') + no, () => this.texHung(left, no), [P(n, l, z0), P(n, r, z0), P(n, r, z1), P(n, l, z1)], 1); }
     for (const z of [z0, z1]) S.quad(P(0, x0, z), P(1, x0, z), P(1, x1, z), P(0, x1, z), '#5f6567');
     for (const x of [x0, x1]) S.quad(P(0, x, z0), P(1, x, z0), P(1, x, z1), P(0, x, z1), '#5f6567');
     if (D < 400) for (const x of [x0 + 0.35, x1 - 0.35]) { const zt = G.zc + G.B * Math.sqrt(1 - (x / G.A) ** 2); S.quad(P(0, x - 0.03, z1), P(0, x + 0.03, z1), P(0, x + 0.03, zt), P(0, x - 0.03, zt), '#6b6e70'); }
-    const p = S.pt(q[0], G.c + sd * (x0 + x1) / 2, (z0 + z1) / 2); Render.rec.lamps.push([p[0], p[1], p[2], 260, 3, 20, '#2fbf78']);
   },
   /** 6 m 짜리 타일 그림 — 방호벽 위로 보이는 데만 */
-  tiles(s, p, q, kind) {
-    const z = kind === 'hill' ? [0.7, 1.5, 2.5] : [0.7, 1.85, 2.98];
+  TZ: { hill: [0.7, 1.5, 2.5], brick: [0.7, 1.85, 2.98] },
+  tiles(s, p, q, kind, st) {
+    const z = this.TZ[kind];
     for (let bi = 0; bi < 2; bi++) for (const side of [-1, 1]) {
-      const W = this.onWall(s, bi, side), f = W.along > 0, a = f ? p : -q, b = f ? q : -p, u = f ? a / 6 : 1 + a / 6, v = f ? b / 6 : 1 + b / 6;
-      for (const i of [0, 1]) Render.texQuad('tunW' + kind, () => this.texTiles(kind), [W.w(a, z[i], 0.015), W.w(b, z[i], 0.015), W.w(b, z[i + 1], 0.015), W.w(a, z[i + 1], 0.015)], 1, [[u, 1 - i / 2], [v, 1 - i / 2], [v, 0.5 - i / 2], [u, 0.5 - i / 2]]);
+      const W = this.onWall(s, bi, side), f = W.along > 0, part = [[p, q]];
+      if (side < 0) for (const e of this.plan(st).exits) { const g = this.gap(e, bi).map((v) => v - s); for (let i = part.length - 1; i >= 0; i--) { const [m, n] = part[i]; if (g[0] < n && g[1] > m) part.splice(i, 1, ...[[m, g[0]], [g[1], n]].filter((v) => v[1] - v[0] > 1e-3)); } }
+      for (const [m, n] of part) {
+        const a = f ? m : -n, b = f ? n : -m, u = f ? a / 6 : 1 + a / 6, v = f ? b / 6 : 1 + b / 6;
+        for (const i of [0, 1]) Render.texQuad('tunW' + kind, () => this.texTiles(kind), [W.w(a, z[i], 0.015), W.w(b, z[i], 0.015), W.w(b, z[i + 1], 0.015), W.w(a, z[i + 1], 0.015)], 1, [[u, 1 - i / 2], [v, 1 - i / 2], [v, 0.5 - i / 2], [u, 0.5 - i / 2]]);
+      }
     }
   },
   /** 졸음 깨우기 — 무지개 조명(벽을 물들이는 빛) 또는 천장 그림(낮 하늘 · 별밤 · 노을). m: 가운데 자리 */
@@ -345,58 +410,68 @@ const HwyTunnel = {
 
   /* ---------- 그림 ---------- */
   cv(w, h, sx, sy, bg) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.scale(w / sx, h / sy); g.fillStyle = bg; g.fillRect(0, 0, sx, sy); return { cv, g }; },
-  /** 달리는 사람과 문 — 100 × 100 안에 (비상구 그림표지). flip 이면 왼쪽으로 달린다 */
-  man(g, x, y, k, col, door, flip) {
-    g.save(); g.translate(x, y); g.scale(k, k); if (flip) { g.translate(100, 0); g.scale(-1, 1); }
-    g.fillStyle = col; g.fillRect(58, 4, 38, 92); g.fillStyle = door; g.fillRect(64, 10, 26, 86);
-    g.strokeStyle = col; g.fillStyle = col; g.lineCap = g.lineJoin = 'round';
-    const P = (w, ...q) => { g.lineWidth = w; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 2; i < q.length; i += 2) g.lineTo(q[i], q[i + 1]); g.stroke(); };
-    // 문과 겹치는 팔다리가 읽히게 문 색으로 한 번 두른다
-    g.strokeStyle = door; P(15, 50, 34, 66, 44, 78, 36); P(18, 42, 58, 60, 68, 58, 90);
-    g.strokeStyle = col; P(13, 50, 34, 41, 57); P(7.5, 50, 33, 66, 44, 78, 36); P(7.5, 48, 33, 32, 34, 25, 47); P(9.5, 42, 58, 60, 68, 58, 90); P(9.5, 41, 58, 30, 76, 8, 78);
-    g.beginPath(); g.arc(56, 16, 9, 0, TAU); g.fill();
+  /** 비상구 그림표지 — 흰 문간(100 × 120)을 달려 나가는 사람. 몸은 바탕색이라 문 밖으로 나간 발끝이 바탕에 녹아든다. flip 이면 왼쪽으로 달린다 */
+  man(g, x, y, k, col, bg, flip) {
+    g.save(); g.translate(x, y); g.scale(k, k); if (!flip) { g.translate(100, 0); g.scale(-1, 1); }
+    g.fillStyle = col; g.fillRect(0, 0, 100, 120); this.body(g, bg);
+    g.restore();
+  },
+  body(g, c) {
+    g.save(); g.beginPath(); g.rect(-2, 0, 104, 121); g.clip(); g.fillStyle = g.strokeStyle = c; g.lineJoin = 'round'; g.lineCap = 'butt';
+    g.beginPath(); g.ellipse(34, 16, 12.5, 11, 0, 0, TAU); g.fill();
+    const F = (...q) => { g.beginPath(); for (let i = 0; i < q.length; i += 2) g.lineTo(q[i], q[i + 1]); g.closePath(); g.fill(); };
+    F(27, 29, 60, 29, 66, 32, 91, 52, 87, 59, 80, 58, 57, 43, 60, 66, 73, 88, 103, 88, 103, 98, 66, 98, 51, 76, 24, 95, 8, 98, 9, 92, 32, 68, 34, 43, 19, 54, 0, 53, 0, 47, 15, 46);      // 몸 · 두 팔 · 뒤로 뻗은 다리 · 앞 넓적다리
+    F(12, 101, 25, 99, 42, 121, 27, 121);      // 앞 정강이 — 무릎에서 한 번 끊긴다
     g.restore();
   },
   txt(g, s, x, y, px, col, al, wt) { g.fillStyle = col; g.textBaseline = 'alphabetic'; HwyFx.text(g, s, x, y, px, wt || 800, al || 'center'); },
-  texExit() {
-    const { cv, g } = this.cv(1024, 512, 540, 335, '#0c7d49');
-    g.strokeStyle = '#eef3ee'; g.lineWidth = 5; g.strokeRect(10, 10, 520, 330);
-    this.man(g, 62, 24, 1.12, '#f6f8f4', '#0c7d49');
-    this.txt(g, '비상구', 118, 188, 54, '#f6f8f4'); this.txt(g, 'EXIT', 118, 224, 30, '#f6f8f4');
-    // 방화문 두 짝
-    g.fillStyle = '#4c5250'; g.fillRect(262, 60, 246, 275); g.fillStyle = '#eef3ee'; g.fillRect(262, 22, 246, 34);
-    this.txt(g, '피난연결통로', 385, 48, 25, '#0c7d49');
-    for (const x of [270, 387]) {
-      const gr = g.createLinearGradient(0, 66, 0, 335); gr.addColorStop(0, '#dfe2dc'); gr.addColorStop(1, '#b9bdb6'); g.fillStyle = gr; g.fillRect(x, 67, 113, 268);
-      g.fillStyle = '#2e4a40'; g.fillRect(x + 38, 92, 37, 72); g.fillStyle = '#5f8f7b'; g.fillRect(x + 41, 95, 31, 66);
-      g.fillStyle = '#8c9290'; g.fillRect(x + 10, 206, 93, 9); g.fillStyle = '#6d7371'; g.fillRect(x + 10, 215, 93, 3);
-      g.fillStyle = '#f2b632'; g.fillRect(x, 316, 113, 7);
-    }
+  /** 비상구 번호판 — 왼쪽에 그림표지 · 비상구 EXIT, 오른쪽에 큰 번호 */
+  texExit(no) {
+    const { cv, g } = this.cv(512, 512, 207, 228, '#0c8a4e');
+    g.strokeStyle = '#eef6f0'; g.lineWidth = 3; g.strokeRect(5, 5, 197, 218);
+    this.man(g, 17, 16, 1.0, '#f6faf6', '#0c8a4e', false);
+    this.txt(g, '비상구', 67, 176, 36, '#f6faf6'); this.txt(g, 'EXIT', 67, 209, 28, '#f6faf6');
+    g.fillStyle = '#f6faf6'; g.fillRect(126, 16, 66, 196); this.num(g, no, 159, 114, 56, 118, '#0c8a4e');
     return cv;
   },
-  /** 화살 속 그림 — 흰 문을 배경으로 달리는 초록 사람 */
+  /** 번호 — 폭 w · 높이 h 에 꽉 차게. 두 자리는 글자를 옆으로 눌러 높이를 지킨다 */
+  num(g, no, x, y, w, h, col) {
+    const s = String(no); g.save(); g.fillStyle = col; g.font = `800 100px ${SIGN.font}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const k = h / 72; g.translate(x, y + h / 2); g.scale(Math.min(k, w / g.measureText(s).width), k); g.fillText(s, 0, 0); g.restore();
+  },
+  /** 철문 — 세로로 이어 붙인 강판, 가운데 두 짝이 열린다. 아치 위쪽은 붙박이 */
+  texDoor() {
+    const { cv, g } = this.cv(512, 512, 320, 335, '#777b7c'), L = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    [0, 52, 104, 160, 216, 268, 320].forEach((x, i, a) => { if (!i) return; const p = a[i - 1], q = g.createLinearGradient(p, 0, x, 0), d = [0.9, 0.97, 1.06, 1.04, 0.96, 0.88][i - 1]; q.addColorStop(0, shade('#707576', d)); q.addColorStop(0.35, shade('#8d9293', d)); q.addColorStop(1, shade('#6b7071', d)); g.fillStyle = q; g.fillRect(p, 0, x - p, 335); });
+    for (let i = 0; i < 260; i++) { const y = ihash(i * 13 + 5) * 335; g.fillStyle = i % 2 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.04)'; g.fillRect(ihash(i * 7) * 260 - 20, y, 60 + ihash(i * 31) * 120, 1); }      // 솔질 자국
+    const q = g.createLinearGradient(0, 0, 0, 335); q.addColorStop(0, 'rgba(255,255,255,.20)'); q.addColorStop(0.3, 'rgba(255,255,255,.04)'); q.addColorStop(1, 'rgba(0,0,0,.28)'); g.fillStyle = q; g.fillRect(0, 0, 320, 335);
+    for (const x of [52, 104, 160, 216, 268]) { L(x - 1.2, 92, 2.4, 243, x === 160 ? '#1f2223' : '#3b3f40'); L(x + 1.2, 92, 1, 243, 'rgba(255,255,255,.22)'); }
+    L(0, 88, 320, 5, '#2f3334'); L(0, 93, 320, 1.5, 'rgba(255,255,255,.25)');
+    for (const x of [30, 82, 134, 186, 238, 290]) for (const y of [106, 318]) { g.fillStyle = '#4b5051'; g.beginPath(); g.arc(x, y, 1.6, 0, TAU); g.fill(); }
+    for (const x of [112, 172]) { L(x, 226, 36, 5, '#cfd3d3'); L(x, 231, 36, 1.5, '#3b3f40'); L(x + 3, 178, 30, 28, '#f3f4f1'); this.txt(g, '방화문', x + 18, 191, 9.5, '#c2281d'); this.txt(g, '닫아 두세요', x + 18, 201, 6, '#c2281d'); }
+    return cv;
+  },
+  /** 화살 속 그림 — 흰 문간을 달려 나가는 초록 사람 */
   texChev(dir) {
-    const { cv, g } = this.cv(256, 256, 100, 122, '#12804f'), G = '#12804f';
-    if (dir < 0) { g.translate(100, 0); g.scale(-1, 1); }
-    g.fillStyle = '#f4f7f2'; g.beginPath(); g.moveTo(14, 4); g.lineTo(86, 12); g.lineTo(86, 110); g.lineTo(14, 118); g.closePath(); g.fill();
-    g.strokeStyle = g.fillStyle = G; g.lineCap = g.lineJoin = 'round';
-    const P = (w, ...q) => { g.lineWidth = w; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 2; i < q.length; i += 2) g.lineTo(q[i], q[i + 1]); g.stroke(); };
-    P(14, 52, 44, 44, 68); P(8, 53, 42, 68, 54, 79, 45); P(8, 51, 42, 35, 44, 27, 58); P(10, 45, 69, 64, 79, 62, 103); P(10, 44, 69, 34, 89, 16, 92);
-    g.beginPath(); g.arc(59, 25, 9.5, 0, TAU); g.fill();
+    const { cv, g } = this.cv(256, 256, 100, 122, '#12804f');
+    if (dir > 0) { g.translate(100, 0); g.scale(-1, 1); }
+    g.translate(8, 5); g.scale(0.84, 0.94); g.fillStyle = '#f4f7f2'; g.fillRect(0, 0, 100, 120); this.body(g, '#12804f');
     return cv;
   },
-  texHung(left) {
-    const { cv, g } = this.cv(1024, 256, 256, 64, '#0a8a4f'), W = '#ffffff';
-    g.strokeStyle = W; g.lineWidth = 2; g.strokeRect(3, 3, 122, 58); g.strokeRect(131, 3, 122, 58);
-    const o = left ? 0 : 128, ax = left ? 34 : 222, d = left ? -1 : 1;      // 화살표가 벽 쪽 끝에 온다
-    g.fillStyle = W; g.beginPath(); for (const [x, y] of [[24, 32], [4, 14], [4, 25], [-22, 25], [-22, 39], [4, 39], [4, 50]]) g.lineTo(ax + d * x, y); g.closePath(); g.fill();
-    this.man(g, left ? 68 : 138, 7, 0.5, W, '#0a8a4f', left);
-    this.txt(g, '비상구', 192 - o, 34, 27, W); this.txt(g, 'EXIT', 192 - o, 55, 18, W);
+  /** 매단 유도등 — 화살표 · 그림표지 · 비상구 EXIT · 번호 */
+  texHung(left, no) {
+    const { cv, g } = this.cv(1024, 256, 256, 64, '#0a8a4f'), W = '#ffffff', X = (x, w) => left ? x : 256 - x - w;      // 화살표가 벽 쪽 끝에 온다
+    g.strokeStyle = W; g.lineWidth = 2; g.strokeRect(3, 3, 250, 58);
+    const ax = left ? 32 : 224, d = left ? -1 : 1;
+    g.fillStyle = W; g.beginPath(); for (const [x, y] of [[23, 32], [3, 14], [3, 25], [-21, 25], [-21, 39], [3, 39], [3, 50]]) g.lineTo(ax + d * x, y); g.closePath(); g.fill();
+    this.man(g, X(62, 40), 8, 0.4, W, '#0a8a4f', left);
+    const tx = X(108, 82) + 41; this.txt(g, '비상구', tx, 33, 28, W); this.txt(g, 'EXIT', tx, 54, 19, W);
+    g.fillStyle = W; g.fillRect(X(196, 52), 8, 52, 48); this.num(g, no, X(196, 52) + 26, 32, 42, 34, '#0a8a4f');
     return cv;
   },
   texPost() {
     const { cv, g } = this.cv(128, 512, 42, 134, '#14a062');
-    g.strokeStyle = '#eafff2'; g.lineWidth = 2; g.strokeRect(2.5, 2.5, 37, 129); this.man(g, 5, 8, 0.33, '#ffffff', '#14a062');
+    g.strokeStyle = '#eafff2'; g.lineWidth = 2; g.strokeRect(2.5, 2.5, 37, 129); this.man(g, 6, 7, 0.30, '#ffffff', '#14a062');
     ['비', '상', '구'].forEach((c, i) => this.txt(g, c, 21, 68 + i * 27, 24, '#ffffff'));
     return cv;
   },
@@ -431,7 +506,7 @@ const HwyTunnel = {
   texGuide(L, R) {
     const { cv, g } = this.cv(512, 256, 150, 78, '#f5f7f2'), G = '#0a7d47';
     g.strokeStyle = G; g.lineWidth = 2.5; g.strokeRect(2.5, 2.5, 145, 73);
-    this.man(g, 52, 5, 0.46, G, '#f5f7f2');
+    this.man(g, 56, 6, 0.38, G, '#f5f7f2');
     for (const [q, x, sg] of [[L, 27, -1], [R, 123, 1]]) {
       g.fillStyle = G; g.beginPath(); g.moveTo(x + sg * 17, 18); g.lineTo(x + sg * 3, 7); g.lineTo(x + sg * 3, 14); g.lineTo(x - sg * 16, 14); g.lineTo(x - sg * 16, 22); g.lineTo(x + sg * 3, 22); g.lineTo(x + sg * 3, 29); g.closePath(); g.fill();
       this.txt(g, q[1] ? '터널 밖' : '비상구', x, 45, 13, G); this.txt(g, q[0] + 'm', x, 66, 17, G);

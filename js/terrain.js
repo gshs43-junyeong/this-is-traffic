@@ -41,7 +41,7 @@ class HwyGround {
       if (!c) return;
       const put = (s0, on, end) => { for (let t = 0; t <= (end || c.rampLen); t += ds) {
         const s = c.roadS(on ? s0 - t : s0 + t), i = clamp(Math.round(s / ds), 0, n - 1), h = c.rampHalf(t), u = c.rampLat(t) + this.med[i];
-        this.rIn[k][i] = u - h - 1.0; this.rOut[k][i] = u + h + 1.6; this.rDz[k][i] = c.rampDz(t);
+        this.rIn[k][i] = u - h - RAMP_SH_IN; this.rOut[k][i] = u + h + RAMP_SH; this.rDz[k][i] = c.rampDz(t);
       } };
       for (const r of c.onRamps) put(r.s, true, r.paveT);
       for (const o of c.offRamps) put(o.s, false, o.paveT);          // 제 길로 갈라지는 자리까지만 — 없는 램프의 둑이 풀밭에 남았다

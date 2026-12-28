@@ -56,7 +56,7 @@ Object.assign(HwyFx, {
     return m;
   },
   mkPath(pts) {
-    const out = pts.map((q) => ({ x: q[0], y: q[1], z: q[2], h: q[3] || 3.3, sr: q[4] || 1.6, a: q[5], v: q[6], dx: 0, dy: 0 })), len = [0];
+    const out = pts.map((q) => ({ x: q[0], y: q[1], z: q[2], h: q[3] || RAMP_HALF, sr: q[4] || RAMP_SH, a: q[5], v: q[6], dx: 0, dy: 0 })), len = [0];
     for (let i = 0; i < out.length; i++) {
       const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; out[i].dx = dx / l; out[i].dy = dy / l;
       if (i) len.push(len[i - 1] + Math.hypot(out[i].x - out[i - 1].x, out[i].y - out[i - 1].y));
@@ -84,7 +84,7 @@ Object.assign(HwyFx, {
       };
       for (let k = 0; k <= n; k++) {
         const ph = p0 + (Math.PI / 2 - p0) * k / n, a = RAMP_LEN - T0 - IC_R * (Math.sin(ph) - Math.sin(p0)), v = u0 - o.u + IC_R * (Math.cos(p0) - Math.cos(ph));
-        put(a, v, zs + (z0 - zs) * smoothstep(k / n), lerp(3.3, 3.5, k / n));      // 끝에서는 접속로의 가장자리선과 맞닿는다
+        put(a, v, zs + (z0 - zs) * smoothstep(k / n), lerp(RAMP_HALF, 3.5, smoothstep(k / n * 2 - 1)), lerp(RAMP_SH, 1.6, smoothstep(k / n * 2 - 1)));      // 접속로는 방향마다 두 차로 — 곡선 뒤쪽 절반에서 한 차로를 넓혀 가장자리선이 맞닿는다
       }
       const vS = pts[n][6], vT = T.vRoad - 5.4 - T.turn;
       for (let v = vS + 5; v < vT; v += 5) put(T.c, v, z0);
@@ -122,7 +122,7 @@ Object.assign(HwyFx, {
     const main = inn.slice(); for (let a = -X.aS + 6; a <= X.aS; a += 6) main.push(pt(a, X.aisle));
     const off = this.mkPath(main), gas = [], [ga, gv] = X.gas;
     for (let k = 0; k <= 12; k++) { const f = k / 12; gas.push(pt(ga - 8 + (X.aS - ga + 8) * f, gv - 4 + (X.aisle - gv + 4) * smoothstep(clamp((f - 0.18) / 0.82, 0, 1)))); }
-    const on = this.mkPath(gas.concat(outS.reverse().slice(1)));
+    const on = this.mkPath(gas.concat(outS.slice(1)));
     /* 차마다 세울 칸 — 앞줄에서 띄엄띄엄 비워 둔 자리를 차례로. 다음 차가 배정되면 서 있던 차는 떠난 것으로 친다 */
     const dA = (a) => off.len[n] + (a + X.aS), mk = (a, r, vE) => ({ a, r, vE, d0: dA(a - r), E: dA(a - r) + r * Math.PI / 2 + (vE - X.aisle - r), ghost: null });
     const car = this.restStalls().filter((q) => q.row === 0 && q.live).map((q) => mk(q.a, 5.5, X.med - 0.5)), big = [];

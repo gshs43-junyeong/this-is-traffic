@@ -77,7 +77,7 @@ const HwStatic = {
       for (let s = s0; s < s1 - 0.01;) { st.push(s); const e = rd.struct[rd.idxOf(s)] === 2 ? Math.min(step, D < 400 ? 8 : 32) : step; s = (Math.floor(s / e + 1e-6) + 1) * e; }
       st.push(s1);
       const cut = (v) => { if (v > s0 && v < s1) st.push(v); };
-      for (const q of rd.structs) { cut(q.s0); cut(q.s1); }
+      for (const q of rd.structs) { cut(q.s0); cut(q.s1); if (D < 200 && q.type === 'tunnel') for (const e of HwyTunnel.plan(q).exits) for (const bi of [0, 1]) HwyTunnel.gap(e, bi).forEach(cut); }      // 비상구 자리의 벽을 뚫는다
       for (const e of near) for (const l of e.on ? [e.s - e.maxT, e.s, e.s - (e.paveT || 0)] : [e.s, e.s + e.maxT, e.s + (e.paveT || 0)]) cut(e.corr.dir > 0 ? l : e.corr.L - l);
       st.sort((a, b) => a - b);
       const S = []; for (let i = 0; i < st.length; i++) if (!i || st[i] - st[i - 1] > 0.01) S.push(Scene.section(st[i]));

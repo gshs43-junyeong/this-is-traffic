@@ -36,6 +36,9 @@ const RoadStd = {
   tunnelH: 7.9,      // 아치 정점 높이 m
   tunnelCz: 2.5,     // 타원 중심 높이 m (노면 기준) — 가장 넓어지는 높이
 };
+/* 연결로 단면 — ★ 본선 끝 차로와 같다: 차로 3.6 · 오른쪽 길어깨 3.0 · 왼쪽 1.0 m. 폭을 달리 두면 노즈에서 길 끝이 꺾이고 선이 어긋난다.
+   반폭은 가장자리선 가운데(차로 끝)보다 0.22 m 밖이라 양쪽 길어깨에서 그만큼 뺀다 */
+const RAMP_HALF = RoadStd.laneW / 2 + 0.22, RAMP_SH = RoadStd.shR - 0.22, RAMP_SH_IN = RoadStd.shL - 0.22;
 RoadStd.Rmin = RoadStd.Vd * RoadStd.Vd / (127 * (RoadStd.eMax + RoadStd.fMax)); // ≈ 437 m
 
 /** 바깥 길어깨를 좁히는 구조물인가 — 200 m 이하 다리는 길어깨를 그대로 잇는다 (render.js · terrain.js 가 같이 묻는다) */
@@ -798,12 +801,18 @@ class Road {
   /** 중심선 기준 횡거 u(오른쪽 +), 노면 위 높이 dz 의 3차원 좌표 */
   world(g, u, dz) {
     const nx = Math.sin(g.hdg), ny = -Math.cos(g.hdg);
-    const cs = Math.abs(g.e) >= RoadStd.crown ? g.e : (-RoadStd.crown * sgn(u || 1)); // 편경사 or 배수구배
-    return [g.x + nx * u, g.y + ny * u, g.z + u * cs + (dz || 0)];
+    return [g.x + nx * u, g.y + ny * u, g.z + u * this.crossK(g.e, u) + (dz || 0)];
+  }
+  /** u 쪽 차도의 기울기. 직선에서는 양쪽 다 바깥으로 2 % 내려가고(배수), 곡선으로 들어가며 바깥 차도만 0 을 지나 반대로 눕는다.
+      ★ '편경사가 2 % 를 넘으면 편경사, 아니면 배수구배' 로 갈라 쓰면 그 경계에서 바깥 차도가 한 단면에 4 % 뒤집혀 길 끝이 0.7 m 끊겼다 */
+  crossK(e, u) {
+    const c = RoadStd.crown, a = Math.abs(e), s = u < 0 ? -1 : 1;
+    if (a >= c) return e;
+    return e * s <= 0 ? -c * s : (2 * a - c) * s;
   }
   /** 노면 횡단경사 (u 위치의 고도 보정량) */
   crossZ(g, u) {
-    const cs = Math.abs(g.e) >= RoadStd.crown ? g.e : (-RoadStd.crown * sgn(u || 1));
+    const cs = this.crossK(g.e, u);
     // ★ 차도 바깥(램프 · 시설)은 갓길 끝 높이에서 평평하게 — 경사를 끝없이 늘이면 본선 램프와 연결로 · 영업소가 0.5 ~ 0.9 m 어긋났다
     const m = (g.med || 1.6) + 18.4;
     return clamp(u, -m, m) * cs;

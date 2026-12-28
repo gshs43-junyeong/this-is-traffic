@@ -18,7 +18,6 @@ const SKY = {
 
 // 본선 형상과 램프의 실제 접속 범위만 그린다.
 const RAMP_VISUAL_EXTENSION = 0;
-const RAMP_SH_IN = 1.0;     // 램프 안쪽 길어깨 (바깥 1.6 m) — 본선과 같은 형태: 차로 + 양쪽 길어깨 + 양쪽 가장자리선
 
 const Render = {
   ctx: null, W: 0, H: 0,
@@ -821,7 +820,7 @@ const Scene = {
         // 램프가 실제로 놓인 구간에서만 비탈면을 잘라 노면을 보존한다.
         const tc = clamp(t, 0, corr.rampLen + RAMP_VISUAL_EXTENSION);
         const inU = corr.rampLat(tc) - corr.rampHalf(tc);
-        const outU = corr.rampLat(tc) + corr.rampHalf(tc) + 1.6;
+        const outU = corr.rampLat(tc) + corr.rampHalf(tc) + RAMP_SH;
         // 지면 띠는 본선 갓길 바깥에서 시작해 램프 안쪽 경계에서 끝난다.
         // 노즈 부근에서는 램프가 본선에 붙으므로 그 사이가 0 이 되고, 지면은 안 그려진다.
         const side = corr.dir > 0 ? 1 : -1;
@@ -1215,7 +1214,7 @@ const Scene = {
     const eA = edgeOf(a), eB = edgeOf(b);
     const rawInA = corr.rampLat(t0) - h0, rawInB = corr.rampLat(t1) - h1;
     const inA = Math.max(rawInA, eA), inB = Math.max(rawInB, eB);
-    const sh = 1.6;
+    const sh = RAMP_SH;
     const pal = this.pal;
     // 본선과 같은 포장 색 — 접속부에서 색이 갈라지지 않게
     const pv = HwyTunnel.pave(this.road, pal, (a.sRoad + b.sRoad) / 2, dist), { road, shoulder } = pv;

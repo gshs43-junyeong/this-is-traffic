@@ -550,7 +550,7 @@ const HwyFx = {
     const zAtL = (tl) => this.zX(G, sg * tl);
     const D = { corr, S, name: site.name, sg, G };
     const mk = (pts) => {           // [tl, wl, z, 반폭, 오른쪽 길어깨] → { x, y, z, h, sr, dx, dy } + 누적 길이
-      const out = pts.map(([tl, wl, z, h, sr]) => { const p = Wl(tl, wl); return { x: p[0], y: p[1], z, tl, wl, h: h || 3.3, sr: sr || 1.6, dx: 0, dy: 0 }; });
+      const out = pts.map(([tl, wl, z, h, sr]) => { const p = Wl(tl, wl); return { x: p[0], y: p[1], z, tl, wl, h: h || RAMP_HALF, sr: sr || RAMP_SH, dx: 0, dy: 0 }; });
       const len = [0];
       for (let i = 0; i < out.length; i++) {
         const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
@@ -574,7 +574,7 @@ const HwyFx = {
     D.mS = tA - 15; D.mE = tA - 115;                  // 합류 — 붙어 달리다(15 m) 100 m 에 걸쳐 3 차로로
     for (let tl = tA - 5; tl > -X.RUN; tl -= (tl > D.mE - 40 ? 5 : 20)) {
       const k = smoothstep((D.mS - tl) / (D.mS - D.mE));
-      loop.push([tl, X.C + (lane3 - X.C) * k, zAtL(tl) - (tl > D.mE ? 0.03 : 0), lerp(3.3, 2.02, k), lerp(1.6, 2.58, k)]);
+      loop.push([tl, X.C + (lane3 - X.C) * k, zAtL(tl) - (tl > D.mE ? 0.03 : 0), RAMP_HALF, lerp(RAMP_SH, 2.58, k)]);
     }
     // ★ 땅 위로 — 사이를 직선으로 이으면 언덕에 묻힌다. 땅 + 0.5 m 아래로 내려가지 않게 하고 경사 6 % 로 다듬는다
     /* ★ 땅 위로 — 양 끝을 직선(종단)으로 이으면 사이의 언덕에 묻힌다. 땅 + 0.5 m 까지 올리되, 양 끝에서 6 % 로
@@ -607,7 +607,7 @@ const HwyFx = {
     const out = [];
     for (let tl = X.RUN; tl > tD; tl -= (tl > D.xS + 40 ? 20 : 5)) {
       const k = smoothstep((D.xS - tl) / (D.xS - D.xE));
-      out.push([tl, lane3 + (X.C - lane3) * k, zAtL(tl) - (tl < D.xS ? 0.03 : 0), lerp(2.02, 3.3, k), lerp(2.58, 1.6, k)]);
+      out.push([tl, lane3 + (X.C - lane3) * k, zAtL(tl) - (tl < D.xS ? 0.03 : 0), RAMP_HALF, lerp(2.58, RAMP_SH, k)]);
     }
     const zD = zAtL(tD), nA = 70, arcL = R2 * Math.PI / 2, strL = Math.max(0, wO - (X.C + R2));
     for (let k = 0; k <= nA; k++) {

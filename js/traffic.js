@@ -288,10 +288,8 @@ class Corridor {
     return smoothstep(Math.min(inT, outT));
   }
 
-  /** 램프 노면 반폭. 노즈에서는 1.8 m, 외곽 연결도로에서는 3.3 m 를 유지한다. */
-  rampHalf(t) {
-    return lerp(1.8, 3.3, clamp(t / 140, 0, 1));
-  }
+  /** 램프 차로 반폭 — 노즈에서 끝까지 본선 차로와 같다 */
+  rampHalf() { return RAMP_HALF; }
   nLaneAt(s) { return this.nLane + (this.auxAt(s) ? 1 : 0); }
 
   /* ---------- 램프 ----------
