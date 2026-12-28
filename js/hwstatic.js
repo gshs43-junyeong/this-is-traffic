@@ -30,10 +30,10 @@ const HwStatic = {
     const S = this._scr || (this._scr = { op: mk(), tr: mk() }); S.op.n = S.tr.n = 0;
     R.cx = org[0]; R.cy = org[1]; R.cz = org[2]; R.rx = 1; R.ry = R.rz = 0; R.uy = 1; R.ux = R.uz = 0; R.fz = 1; R.fx = R.fy = 0;
     R.bOp = S.op; R.bTr = S.tr; R.layer = 0; R.grain = false;
-    const rec = R.rec = { D, tex: [], marks: [], lamps: [] };
+    const rec = R.rec = { D, tex: [], marks: [], lamps: [], pools: [] };
     try { fn(); } finally { R.rec = null; for (const k of K) R[k] = sv[k]; }
     if (rec.tex.length > 1) rec.tex.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);      // 같은 그림끼리 — 한 번에 그린다
-    const gl = R.gl, out = { org, tex: rec.tex, marks: rec.marks, lamps: rec.lamps, n: S.op.n, b: null, tb: null, r: 1, c: [0, 0, 0] };
+    const gl = R.gl, out = { org, tex: rec.tex, marks: rec.marks, lamps: rec.lamps, pools: rec.pools, n: S.op.n, b: null, tb: null, r: 1, c: [0, 0, 0] };
     // 공 — 시야 밖 조각을 거르는 데 쓴다
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], P = S.op.p;
     for (let i = 0; i < S.op.n; i++) for (let k = 0; k < 3; k++) { const v = P[i * 3 + k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
@@ -129,10 +129,13 @@ const HwStatic = {
     for (const m of L) m.d = Math.max(0, Math.hypot(m.c[0] - R.cx, m.c[1] - R.cy, m.c[2] - R.cz) - m.r);
     L.sort((a, b) => a.d - b.d);
     // 화면을 따라 도는 것들
-    const px = R.H / 720, lampOn = 1;
+    const px = R.H / 720, lampOn = 1, eco = HwyTerra.eco;
     for (const m of L) {
       if (m.d < 300) for (const k of m.marks) if (R.depth(k[0], k[1], k[2]) < 300) R.mark(k[0], k[1], k[2], k[3] * px, k[4] * px, k[5]);
-      for (const k of m.lamps) { const z = R.depth(k[0], k[1], k[2]); if (z > 0.3 && z < 900) R.glow(k[0], k[1], k[2], clamp(k[3] / Math.max(z, 2), k[4], k[5]) * px, k[6], k[6] + '66', 0.9 * lampOn); }
+      for (const k of m.lamps) { const z = R.depth(k[0], k[1], k[2]); if (z > 0.3 && z < 900) R.glow(k[0], k[1], k[2], clamp(k[3] / Math.max(z, 2), k[4], k[5]) * px, k[6], k[6] + '66', (k[7] || 0.9) * lampOn); }
+      // 등 아래 떨어진 빛 — 멀어지면 서서히 없앤다. ★ 도막째 끄면 굴 앞쪽이 깜빡인다
+      //    저사양에서는 등이 떨어진 구역의 가까운 빛만 — 촘촘한 구역은 구운 벽 색이 이미 밝다
+      if (m.d < 110) for (const k of m.pools) { if (eco && k[6] < 2) continue; const z = R.depth(k[0][0], k[0][1], k[0][2]), f = 1 - smoothstep(eco ? (z - 22) / 22 : (z - 50) / 60); if (z > -12 && f > 0.02) R.pool(k[0], k[1], k[2], k[3], k[4], k[5] * f); }
     }
     if (this.mesh.size > 700) for (const [k, m] of this.mesh) if (m.used < this.fr - 300) { this.free(m); this.mesh.delete(k); if (this.mesh.size < 550) break; }
   },
