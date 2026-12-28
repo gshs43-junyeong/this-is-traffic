@@ -11,9 +11,9 @@
 'use strict';
 
 const SKY = {
-  day: { top: '#5b93cc', bot: '#c9dced', haze: '#b7cbdc', amb: 1.00, sun: 0.95, road: '#4a4a4d', grass: '#5f7a44', rock: '#7d766a', water: '#3f6b86' },
-  dusk: { top: '#22345f', bot: '#e0895a', haze: '#8d7b78', amb: 0.66, sun: 0.55, road: '#3a3a3f', grass: '#4a5c39', rock: '#645d55', water: '#385668' },
-  night: { top: '#050912', bot: '#101a2c', haze: '#141d31', amb: 0.30, sun: 0.10, road: '#26262b', grass: '#26301f', rock: '#33302c', water: '#1b2a38' },
+  day: { top: '#5b93cc', bot: '#c9dced', haze: '#b7cbdc', amb: 1.00, sun: 0.95, road: '#4a4a4d', conc: '#8d8b84', edge: '#3c3c3e', grass: '#5f7a44', rock: '#7d766a', water: '#3f6b86' },
+  dusk: { top: '#22345f', bot: '#e0895a', haze: '#8d7b78', amb: 0.66, sun: 0.55, road: '#3a3a3f', conc: '#686660', edge: '#2f2f33', grass: '#4a5c39', rock: '#645d55', water: '#385668' },
+  night: { top: '#050912', bot: '#101a2c', haze: '#141d31', amb: 0.30, sun: 0.10, road: '#26262b', conc: '#47474a', edge: '#1d1d21', grass: '#26301f', rock: '#33302c', water: '#1b2a38' },
 };
 
 // 본선 형상과 램프의 실제 접속 범위만 그린다.
@@ -224,7 +224,7 @@ const Render = {
     const dv = this.gl.getExtension('OES_standard_derivatives');
     return (dv ? '#extension GL_OES_standard_derivatives : enable\n' : '') + (HwyTerra.lite ? '#define LITE\n#define LITEF\n' : '') + HW_GLSL.head + 'varying vec4 v;varying vec3 c0;varying vec3 w;uniform sampler2D N;uniform float wet;uniform vec4 cs;' + HW_GLSL.sky + HW_GLSL.cloud +
       'void main(){vec3 col=v.rgb*(1.0-0.32*(1.0-cloudS(w.xy)));float D=length(c0);' +
-      (dv ? 'if(D<' + (HwyTerra.lite ? '60' : '220') + '.0){vec3 nn=normalize(cross(dFdx(w),dFdy(w)));float up=smoothstep(0.96,0.995,abs(nn.z))*step(v.a,0.995)*step(0.985,v.a);float g=(texture2D(N,w.xy/1.7).x-0.5)*0.30*clamp(1.0-D/45.0,0.0,1.0)+(texture2D(N,w.xy/9.0).y-0.5)*0.20*clamp(1.0-D/220.0,0.0,1.0)+(texture2D(N,w.xy/47.0).z-0.5)*0.10;col*=1.0+g*up;' +
+      (dv ? 'if(D<' + (HwyTerra.lite ? '60' : '220') + '.0){vec3 nn=normalize(cross(dFdx(w),dFdy(w)));float up=smoothstep(0.96,0.995,abs(nn.z))*step(v.a,0.995)*step(0.985,v.a);float g=(texture2D(N,w.xy/1.7).x-0.5)*0.30*clamp(1.0-D/45.0,0.0,1.0)+(texture2D(N,w.xy/9.0).y-0.5)*0.20*clamp(1.0-D/220.0,0.0,1.0)+(texture2D(N,w.xy/47.0).z-0.5)*0.10;g*=1.0-0.55*smoothstep(0.35,0.5,v.r)*(1.0-smoothstep(0.75,0.9,v.r));col*=1.0+g*up;' +      // 콘크리트는 골재 얼룩이 아스팔트보다 옅다
         'if(wet>0.0){float pud=smoothstep(0.52,0.70,texture2D(N,w.xy/11.0).w)*up;vec3 e=c0/D;float ce=clamp(-dot(e,cUp),0.0,1.0);col=mix(col*(1.0-0.25*up),skyCol(e+cUp*2.0*ce),up*(0.06+0.55*pow(1.0-ce,5.0))*(0.35+0.65*pud));}}' : '') +
       'gl_FragColor=vec4(fogged(lit2(col,c0),c0)*v.a,v.a);}';
   },
@@ -1125,9 +1125,8 @@ const Scene = {
     // ---- 포장 ----
     /* 스테이션 3 m 마다 아스팔트 명도를 아주 조금 흔든다. 폴리곤을 더 쓰지 않고도
        노면이 흘러가 보여, 속도가 눈에 읽힌다 — 주행감에 가장 크게 기여하는 부분이다. */
-    const road = this.roadTone(a.sRoad, dist);
-    const shoulder = this.haze(shade(pal.road, 0.86), dist);
-    const median = this.haze(shade(pal.road, 0.78), dist);
+    // 다리 · 터널은 콘크리트 포장 — 도막의 가운데로 판정한다(도막은 구조물 끝에서 잘려 있다)
+    const pv = HwyTunnel.pave(rd, pal, (a.sRoad + b.sRoad) / 2, dist), { road, shoulder, median } = pv;
     if (this.G && (a.med > 2.6 || b.med > 2.6)) {     // 쌍굴로 벌어지는 곳 — 가운데는 풀밭으로 두고 안쪽 길어깨만 포장
       const e = 0.5;
       this.quad(this.pt(a, a.bIn, 0), this.pt(b, b.bIn, 0), this.pt(b, b.bIn + e, 0), this.pt(a, a.bIn + e, 0), median);
@@ -1142,7 +1141,7 @@ const Scene = {
     /* 차로 가운데의 기름때 띠 — 실제 고속도로에서 차로가 가장 또렷이 읽히는 무늬다.
        가까운 곳만 (차로당 사각형 하나) 그려 비용이 작다. */
     if (dist < 170) {
-      const oil = this.haze(shade(pal.road, 0.90), dist), lw = RoadStd.laneW, dzo = 0.004;
+      const oil = pv.oil, lw = RoadStd.laneW, dzo = 0.004;
       Render.layer = 1;
       for (let i = 0; i < a.nA; i++) {
         const ua = a.aLane0 + lw * (i + 0.5), ub = b.aLane0 + lw * (i + 0.5);
@@ -1155,10 +1154,17 @@ const Scene = {
       Render.layer = 0;
     }
 
-    if (lod >= 1) this.markings(ctx, a, b, dist, sc);
-    this.barriers(ctx, a, b, dist, lod, brg, tun, sc);
+    if (lod >= 1) this.markings(ctx, a, b, dist, sc, pv);
+    this.barriers(ctx, a, b, dist, lod, brg && !(pv.st && pv.st.type === 'tunnel'), this.G ? !!(pv.st && pv.st.type === 'tunnel') : tun, sc);
     if (brg) this.bridge(ctx, a, b, dist);
-    if (tun || a.st === 2 || b.st === 2) this.tunnel(ctx, a, b, dist, sc);
+    if (this.G) {
+      const T = pv.st;
+      if (T && T.type === 'tunnel') {
+        HwyTunnel.lining(sc, a, b, dist, T);
+        if (Math.abs(a.sRoad - T.s0) < 0.02) this.portalG(a, dist);
+        if (Math.abs(b.sRoad - T.s1) < 0.02) this.portalG(b, dist);
+      }
+    } else if (tun || a.st === 2 || b.st === 2) this.tunnel(ctx, a, b, dist, sc);
   },
 
   /* ---------- 램프 노면 ----------
@@ -1211,9 +1217,8 @@ const Scene = {
     const inA = Math.max(rawInA, eA), inB = Math.max(rawInB, eB);
     const sh = 1.6;
     const pal = this.pal;
-    // 본선과 같은 아스팔트 색 — 접속부에서 색이 갈라지지 않게
-    const road = this.roadTone(a.sRoad, dist);
-    const shoulder = this.haze(shade(pal.road, 0.86), dist);
+    // 본선과 같은 포장 색 — 접속부에서 색이 갈라지지 않게
+    const pv = HwyTunnel.pave(this.road, pal, (a.sRoad + b.sRoad) / 2, dist), { road, shoulder } = pv;
     const white = this.haze(sc.timeOfDay === 'night' ? '#eceade' : '#f2f2ec', dist);
     const P = (sec, u, t) => {
       const uw = corr.dir > 0 ? (sec.g.med + u) : -(sec.g.med + u);
@@ -1250,6 +1255,12 @@ const Scene = {
     }
     Render.layer = 2;
     if (dist < 520) {
+      if (pv.conc && dist < 400) {      // 콘크리트 위 흰 선의 어두운 테두리
+        const ed = HwyTunnel.edge(pal, dist); Render.layer = 1;
+        this.quad(P(a, outA - 0.39, t0), P(b, outB - 0.39, t1), P(b, outB - 0.05, t1), P(a, outA - 0.05, t0), ed);
+        if (outA - inA > 0.9 && outB - inB > 0.9) this.quad(P(a, inA + 0.05, t0), P(b, inB + 0.05, t1), P(b, inB + 0.39, t1), P(a, inA + 0.39, t0), ed);
+        Render.layer = 2;
+      }
       // 바깥 가장자리선
       this.quad(P(a, outA - 0.31, t0), P(b, outB - 0.31, t1), P(b, outB - 0.13, t1), P(a, outA - 0.13, t0), white);
       /* 안쪽(왼쪽) 가장자리선 — 램프 노면이 있는 구간 전체에 긋는다. 노즈 부근에서는 본선
@@ -1266,12 +1277,14 @@ const Scene = {
      점선을 스트립 경계가 아니라 '실제 스테이션'에서 끊는다. 예전처럼 스트립 하나를
      통째로 칠하면 멀리서는 긴 흰 띠가 되어 속도가 전혀 읽히지 않았다. */
   /** 차선·노면 표시 — 노면과 같은 면이라 GL 에서는 한 층 위로 당겨 그린다 */
-  markings(ctx, a, b, dist, sc) {
+  markings(ctx, a, b, dist, sc, pv) {
     Render.layer = 2;
-    try { this.markingsBody(ctx, a, b, dist, sc); } finally { Render.layer = 0; }
+    try { this.markingsBody(ctx, a, b, dist, sc, pv); } finally { Render.layer = 0; }
   },
-  markingsBody(ctx, a, b, dist, sc) {
+  markingsBody(ctx, a, b, dist, sc, pv) {
     const lw = RoadStd.laneW;
+    /* 콘크리트는 밝아서 흰 선이 묻힌다 — 선마다 8 cm 씩 넓은 어두운 바탕을 한 층 아래에 먼저 깐다 */
+    const ed = pv.conc && dist < 400 ? HwyTunnel.edge(this.pal, dist) : null, EG = 0.08;
     const night = sc.timeOfDay === 'night';
     const white = this.haze(night ? '#eceade' : '#f2f2ec', dist);
     const dz = 0.012;
@@ -1280,6 +1293,7 @@ const Scene = {
 
     /** 실선 */
     const solid = (uA, uB, w) => {
+      if (ed) { const v = w / 2 + EG; Render.layer = 1; this.quad(this.pt(a, uA - v, dz), this.pt(b, uB - v, dz), this.pt(b, uB + v, dz), this.pt(a, uA + v, dz), ed); Render.layer = 2; }
       this.quad(this.pt(a, uA - w / 2, dz), this.pt(b, uB - w / 2, dz),
         this.pt(b, uB + w / 2, dz), this.pt(a, uA + w / 2, dz), white);
     };
@@ -1295,6 +1309,10 @@ const Scene = {
         k++;
         if (p1 <= p0) continue;
         const t0 = (p0 - a.sRoad) / span, t1 = (p1 - a.sRoad) / span;
+        if (ed) {
+          const v = w / 2 + EG, q = p0 > a.sRoad ? EG / span : 0, r = p1 < b.sRoad ? EG / span : 0, AL = this.pt(a, uA - v, dz), AR = this.pt(a, uA + v, dz), BL = this.pt(b, uB - v, dz), BR = this.pt(b, uB + v, dz);
+          Render.layer = 1; this.quad(L3(AL, BL, t0 - q), L3(AL, BL, t1 + r), L3(AR, BR, t1 + r), L3(AR, BR, t0 - q), ed); Render.layer = 2;
+        }
         Render.begin();
         const q0 = L3(iL, jL, t0), q1 = L3(iL, jL, t1), q2 = L3(iR, jR, t1), q3 = L3(iR, jR, t0);
         Render.add(q0[0], q0[1], q0[2]); Render.add(q1[0], q1[1], q1[2]);
@@ -1345,25 +1363,39 @@ const Scene = {
       }
     }
 
+    // 다리 양 끝의 신축이음 — 강재 틀 사이 고무
+    if (pv.conc && pv.st.type === 'bridge' && dist < 400) for (const [q, e, dr] of [[a, pv.st.s0, 1], [b, pv.st.s1, -1]]) {
+      if (Math.abs(q.sRoad - e) > 0.02 || span < 1) continue;
+      Render.layer = 3;
+      for (const [x0, x1, c] of [[0.1, 0.62, shade(pv.base, 0.72)], [0.24, 0.48, '#26272a']]) {
+        const o = q === a ? b : a, t0 = x0 / span, t1 = x1 / span;
+        for (const [u, v, u2, v2] of [[q.aIn, q.aSh, o.aIn, o.aSh], [q.bIn, q.bSh, o.bIn, o.bSh]]) {
+          const A = this.pt(q, u, dz), B = this.pt(q, v, dz), C = this.pt(o, u2, dz), D = this.pt(o, v2, dz);
+          this.quad(L3(A, C, t0), L3(A, C, t1), L3(B, D, t1), L3(B, D, t0), this.haze(c, dist));
+        }
+      }
+      Render.layer = 2; void dr;
+    }
     if (dist > 80) return;
 
     // ---- 가까운 곳만: 노면 이음매 · 캣츠아이 · 갓길 요철 ----
     const seamZ = 0.006;
     /* 포장 이음매 — 12 m 마다 옅은 가로줄. 값싼 광학 흐름이다.
        ★ 진하고 두꺼우면(0.86 · 0.36 m) 위에서 볼 때 차 없이 떠 있는 검은 막대로 보였다. */
-    const seamC = this.haze(shade(this.pal.road, 0.95), dist);
-    let k = Math.floor(a.sRoad / 12);
-    while (k * 12 < b.sRoad) {
-      const ss = k * 12; k++;
+    const seamC = this.haze(shade(pv.base, pv.conc ? 0.74 : 0.95), dist), JT = pv.conc ? 6 : 12;      // 콘크리트 슬래브는 가로줄눈이 6 m 마다 또렷하다
+    Render.layer = pv.conc ? 1 : 2;
+    let k = Math.floor(a.sRoad / JT);
+    while (k * JT < b.sRoad) {
+      const ss = k * JT; k++;
       if (ss < a.sRoad || span <= 0) continue;
       const t = (ss - a.sRoad) / span;
-      const wA = this.pt(a, a.aIn, seamZ), wB = this.pt(b, b.aIn, seamZ);
-      const eA = this.pt(a, a.aSh, seamZ), eB = this.pt(b, b.aSh, seamZ);
-      const p0 = L3(wA, wB, t), p1 = L3(eA, eB, t);
-      const t2 = Math.min(1, t + 0.18 / Math.max(span, 0.5));
-      const p2 = L3(eA, eB, t2), p3 = L3(wA, wB, t2);
-      this.quad(p0, p1, p2, p3, seamC);
+      const t2 = Math.min(1, t + (pv.conc ? 0.05 : 0.18) / Math.max(span, 0.5));
+      for (const [u0, u1, v0, v1] of pv.conc ? [[a.aIn, a.aSh, b.aIn, b.aSh], [a.bIn, a.bSh, b.bIn, b.bSh]] : [[a.aIn, a.aSh, b.aIn, b.aSh]]) {
+        const wA = this.pt(a, u0, seamZ), wB = this.pt(b, v0, seamZ), eA = this.pt(a, u1, seamZ), eB = this.pt(b, v1, seamZ);
+        this.quad(L3(wA, wB, t), L3(eA, eB, t), L3(eA, eB, t2), L3(wA, wB, t2), seamC);
+      }
     }
+    Render.layer = 2;
     // 표지병(캣츠아이) — 점선의 빈 칸 가운데, 20 m 간격 · 12 cm. ★ 칠한 줄 위에 겹치면 차선이 계단처럼 어긋나 보인다
     const eye = night ? '#ffe9a8' : '#dfe0d8';
     if (!night && dist > 55) return;
@@ -1383,7 +1415,7 @@ const Scene = {
     }
     // 갓길 요철 포장 — 차로를 벗어나면 이 줄무늬가 빠르게 스친다
     if (dist < 46) {
-      const rum = this.haze(shade(this.pal.road, 0.84), dist);   // 진하면(0.72) 위에서 끊긴 막대로 보였다
+      const rum = this.haze(shade(pv.base, 0.84), dist);   // 진하면(0.72) 위에서 끊긴 막대로 보였다
       let r = Math.floor(a.sRoad / 2.4);
       while (r * 2.4 < b.sRoad) {
         const ss = r * 2.4; r++;
@@ -1434,8 +1466,9 @@ const Scene = {
     }
 
     // 바깥쪽 가드레일 — 성토가 높거나 구조물일 때
-    const needR = brg || a.g.z - a.dayRz > 3.0;
-    const needL = brg || a.g.z - a.dayLz > 3.0;
+    const inside = this.G && tun;                // 굴 안 — 땅이 낮은 얕은 굴에서 공동구 위에 가드레일이 섰다
+    const needR = !inside && (brg || a.g.z - a.dayRz > 3.0);
+    const needL = !inside && (brg || a.g.z - a.dayLz > 3.0);
     const beam = this.haze('#b9b9b4', dist);
     const rail = (u) => {
       // 레일 두 줄
@@ -1587,36 +1620,25 @@ const Scene = {
     }
   },
 
+  /** 2D 캔버스로 그릴 때의 굴 — 타일벽 · 콘크리트 아치 · 등만. GL 은 tunnel.js 가 그린다 */
   tunnel(ctx, a, b, dist, sc) {
-    const wall = this.haze('#5e5c56', dist * 0.3), ceil = this.haze('#403f3b', dist * 0.3);
-    const bs = this.bores(a), bsB = this.bores(b);
-    const N = this.G ? 15 : 11;
-    // 갱구 가까이는 바깥 빛이 든다 · 허리 아래는 밝은 타일 벽
-    const dl = this.G ? 1 + 0.9 * this.pal.amb * Math.exp(-Math.max(0, this.road.hg.dT[this.road.idxOf(a.sRoad)]) / 16) : 1;
-    const wc = this.G ? shade('#6b6962', dl) : wall, cc = this.G ? shade('#48473f', dl) : ceil, tc = this.G ? shade('#a8a69b', Math.min(1.35, dl)) : wall;
+    const tile = this.haze('#c9c7be', dist * 0.3), wall = this.haze('#8d8a81', dist * 0.3), ceil = this.haze('#74726a', dist * 0.3);
+    const bs = this.bores(a), bsB = this.bores(b), N = 11;
     for (let bi = 0; bi < bs.length; bi++) {
       const ga = this.boreGeom(bs[bi][0], bs[bi][1]);
       const gb = this.boreGeom(bsB[bi][0], bsB[bi][1]);
       const ta1 = Math.PI - ga.t0, tb1 = Math.PI - gb.t0;
       let pa = this.borePt(ga, ga.t0), pb = this.borePt(gb, gb.t0);
-      if (this.G) {        // 포장 끝에서 벽까지 — 검사원 통로. 비워 두면 벽 밑으로 하늘이 보인다
-        const ea = this.borePt(ga, ta1), eb = this.borePt(gb, tb1);
-        this.quad(this.pt(a, pa[0], -0.08), this.pt(b, pb[0], -0.08), this.pt(b, eb[0], -0.08), this.pt(a, ea[0], -0.08), shade('#7b7971', dl));
-        for (const [p, q] of [[pa, pb], [ea, eb]]) this.quad(this.pt(a, p[0], -0.1), this.pt(b, q[0], -0.1), this.pt(b, q[0], Math.max(0, q[1])), this.pt(a, p[0], Math.max(0, p[1])), tc);
-      }
       for (let k = 1; k <= N; k++) {
         const na = this.borePt(ga, lerp(ga.t0, ta1, k / N));
         const nb = this.borePt(gb, lerp(gb.t0, tb1, k / N));
-        const mid = Math.abs(k / N - 0.5);
         this.quad(this.pt(a, pa[0], pa[1]), this.pt(b, pb[0], pb[1]),
-          this.pt(b, nb[0], nb[1]), this.pt(a, na[0], na[1]), mid < 0.20 ? cc : this.G && Math.min(pa[1], na[1]) < 2.4 ? tc : wc);
+          this.pt(b, nb[0], nb[1]), this.pt(a, na[0], na[1]), Math.abs(k / N - 0.5) < 0.20 ? ceil : Math.min(pa[1], na[1]) < 2.4 ? tile : wall);
         pa = na; pb = nb;
       }
-      if (Math.floor(a.sRoad / 25) !== Math.floor(b.sRoad / 25)) {
-        const lp = this.pt(a, ga.c, RoadStd.tunnelH - 0.35);
-        const dz = Render.depth(lp[0], lp[1], lp[2]);
-        if (Render.rec) Render.rec.lamps.push([lp[0], lp[1], lp[2], 220, 2, 42, '#fff6d0']);
-        else if (dz > 0.3) Render.glow(lp[0], lp[1], lp[2], clamp(220 / Math.max(dz, 2), 2, 42) * Render.H / 720, '#fff6d0', '#ffeaa066', 0.9);
+      if (Math.floor(a.sRoad / 25) !== Math.floor(b.sRoad / 25)) for (const sd of [-1, 1]) {
+        const lp = this.pt(a, ga.c + sd * ga.A * 0.55, 6.7), dz = Render.depth(lp[0], lp[1], lp[2]);
+        if (dz > 0.3) Render.glow(lp[0], lp[1], lp[2], clamp(180 / Math.max(dz, 2), 2, 34) * Render.H / 720, '#fffbe8', '#fff3c866', 0.9);
       }
     }
     if (a.st !== 2 && b.st === 2) this.portal(ctx, b, dist);
@@ -2047,8 +2069,8 @@ const Scene = {
       }
       ctx.stroke();
     }
-    if (sc.inTunnel) {                       // 터널 내부는 어둡다
-      ctx.fillStyle = 'rgba(4,6,10,0.30)'; ctx.fillRect(0, 0, W, H);
+    if (sc.inTunnel) {                       // 바깥 낮보다 조금 어둡다 (LED 등이라 많이 어둡지는 않다)
+      ctx.fillStyle = 'rgba(4,6,10,0.10)'; ctx.fillRect(0, 0, W, H);
     }
     // 비네트
     const vg = ctx.createRadialGradient(W / 2, H * 0.52, H * 0.45, W / 2, H * 0.52, H * 1.05);

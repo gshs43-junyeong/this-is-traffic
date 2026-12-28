@@ -470,7 +470,8 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
         for (const w of [0, 1, 2, 0, 2, 3]) eco ? this.put(P, p[w][0], p[w][1], p[w][2], nx, ny, nz, C[0], C[1], C[2], 0, 1, 1) : this.put(P, p[w][0], p[w][1], p[w][2], nx, ny, nz, 110, 0, 0, 0, 1, 1);
       }
       const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, P.ab, gl.STATIC_DRAW);
-      this.vg.push({ b, n: P.n, x: ox, y: oy, oz });
+      let r = 0; for (const p of Q) for (const v of p) if (Array.isArray(v)) r = Math.max(r, Math.hypot(v[0], v[1], v[2]));
+      this.vg.push({ b, n: P.n, x: ox, y: oy, oz, r });
     }
   },
 
@@ -489,7 +490,8 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     E.U = [R.rz, R.uz, R.fz];
     E.fog = sc.inTunnel ? [1 / 900, 1.2, 0.35] : rain ? [1 / 900, 1.15, 0.97] : sc.timeOfDay === 'night' ? [1 / 4200, 1.0, 0.96] : [1 / 4600, 1.12, 0.96];
     E.lamp = sc.timeOfDay === 'night' && !sc.spectate ? [2.6, 0.86, 55, 0] : [0, 0, 1, 0];
-    E.wet = rain ? 1 : 0; E.time = sc.time || 0;
+    E.wet = rain && !sc.inTunnel ? 1 : 0; E.cs = sc.inTunnel ? 0 : E.disc * 0.55;      // 굴 안에는 물웅덩이 · 구름 그림자가 없다
+     E.time = sc.time || 0;
     this.E = E;
     const ek = sc.timeOfDay + sc.weather; if (this.eco && this.ek !== ek && this.rd) { this.clear(); this.vgTodo = true; this.first = true; } this.ek = ek;
     return E;
@@ -498,7 +500,21 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     const gl = Render.gl, E = this.E, U = (k) => Render._uni(P, k), v3 = (k, v) => { const l = U(k); if (l) gl.uniform3f(l, v[0], v[1], v[2]); };
     v3('sTop', E.top); v3('sBot', E.bot); v3('sGlow', E.glow); v3('cSun', E.C); v3('cUp', E.U); v3('fogP', E.fog); v3('sun', E.W); v3('sunC', E.sun); v3('ambC', E.amb);
     gl.uniform4f(U('lamp'), E.lamp[0], E.lamp[1], E.lamp[2], 0);
-    const c = U('cs'); if (c) gl.uniform4f(c, E.time * 0.0011 % 1, E.time * 0.0006 % 1, E.disc * 0.55, 0);
+    const c = U('cs'); if (c) gl.uniform4f(c, E.time * 0.0011 % 1, E.time * 0.0006 % 1, E.cs, 0);
+  },
+  /* 카메라가 굴 속이면 바깥은 두 갱구로만 보인다 — 산에 가려질 땅 · 나무를 GPU 에 보내지 않는다.
+     ★ 갱구까지보다 가까운 조각만 버리면 안 되고(갱구를 품은 조각이 있다) 조각의 먼 끝으로 재야 갱구 둘레 땅이 비지 않는다 */
+  holes() {
+    const R = Render, rd = this.rd, hg = this.hg, l = hg.last, q = hg.proj(R.cx, R.cy), i = q.i, u = q.au; hg.last = l;
+    const s = i * hg.ds, st = rd.structs.find((v) => v.type === 'tunnel' && s > v.s0 + 6 && s < v.s1 - 6); if (!st || Math.abs(q.along) > 6) return null;      // q.far 는 성긴 격자라 못 쓴다
+    const h = R.cz - rd.z[i]; if (u > hg.edge[0][i] + 1.5 || u < hg.med[i] - 1.5 || h > 7 || h < -2) return null;
+    return [st.s0, st.s1].map((e) => { const g = rd.at(e), k = q.u, x = g.x + Math.sin(g.hdg) * k - R.cx, y = g.y - Math.cos(g.hdg) * k - R.cy, z = g.z + 3 - R.cz, d = Math.hypot(x, y, z); return { x: x / d, y: y / d, z: z / d, d, a: Math.atan2(22, d) }; })
+      .filter((h) => h.d < 1 || h.x * R.fx + h.y * R.fy + h.z * R.fz > -0.3);
+  },
+  through(h, x, y, z, r) {
+    const R = Render, dx = x - R.cx, dy = y - R.cy, dz = z - R.cz, d = Math.hypot(dx, dy, dz);
+    if (d + r < h.d - 4) return false; if (d <= r) return true;
+    return Math.acos(clamp((dx * h.x + dy * h.y + dz * h.z) / d, -1, 1)) < Math.asin(r / d) + h.a;
   },
   draw(gl, n, F) {
     const R = Render, W = gl.canvas.width, H = gl.canvas.height, E = this.E;
@@ -511,6 +527,8 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     this.t1 = performance.now() + (this.first ? 900 : jump ? 350 : this.budget); this.first = false;
     const RS = 2048, cx = Math.floor(R.cx / RS), cy = Math.floor(R.cy / RS), rad = this.E.fog[0] > 1 / 1500 ? 2 : this.eco ? 3 : 4;
     for (let i = cx - rad; i <= cx + rad; i++) for (let j = cy - rad; j <= cy + rad; j++) this.pick(i * RS, j * RS, RS);
+    const hole = this.holes(), vis = (x, y, z, r) => !hole || hole.some((h) => this.through(h, x, y, z, r));
+    if (hole) this.list = this.list.filter((c) => vis(c.x0 + c.S / 2, c.y0 + c.S / 2, (c.lo + c.hi) / 2, Math.hypot(c.S * 0.7072, (c.hi - c.lo) / 2 + (c.tb ? 7 : 0))));
     this.list.sort((a, b) => a.d - b.d);
     // 땅
     const bind = (P, list, fn) => {
@@ -532,7 +550,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     if (eco) { bind(this.pG, this.list.filter((c) => !c.bore), mesh); bind(this.pGc, this.list.filter((c) => c.bore), mesh); }
     else bind(this.pG, this.list, mesh);
     bind(eco ? this.pW : this.pG, this.list.filter((c) => c.wb), (c, go) => { go(c.wb, c.x0, c.y0, c.oz); gl.drawArrays(gl.TRIANGLES, 0, c.wn); });
-    bind(this.pG, this.vg.filter((v) => Math.hypot(v.x - R.cx, v.y - R.cy) < R.drawDist + 300), (v, go) => { go(v.b, v.x, v.y, v.oz); gl.drawArrays(gl.TRIANGLES, 0, v.n); });
+    bind(this.pG, this.vg.filter((v) => Math.hypot(v.x - R.cx, v.y - R.cy) < R.drawDist + 300 && vis(v.x, v.y, v.oz, v.r)), (v, go) => { go(v.b, v.x, v.y, v.oz); gl.drawArrays(gl.TRIANGLES, 0, v.n); });
     bind(this.pT, this.list.filter((c) => c.tb && (!this.lite || c.d < (this.sw ? 220 : eco ? 300 : 520))), (c, go) => { go(c.tb, c.x0, c.y0, c.oz); gl.drawArrays(gl.TRIANGLES, 0, c.tn); });
     // 하늘
     const P = this.pS; gl.useProgram(P);

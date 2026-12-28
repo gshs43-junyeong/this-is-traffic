@@ -401,13 +401,19 @@ const HwyFx = {
   stripIn(pts, wl, wr, o, d) {
     const ctx = this.ctx, night = this.sc.timeOfDay === 'night', pierC = '#b9b6ad';
     let run = 0;
+    /* 다리 위 노면은 콘크리트 — 뜬 높이가 문턱을 오르내려도 색이 얼룩지지 않게 4 도막보다 짧은 다리 · 틈은 이웃에 맞춘다 */
+    const cb = []; for (let i = 0; i + 1 < pts.length; i++) {
+      let h = -1; for (const f of [-1, 1]) { const e = (p) => { const q = this.side(p, f < 0 ? -this.wL(p) : this.wR(p)); return p.z - this.ground(q[0], q[1]); }; h = Math.max(h, Math.min(e(pts[i]), e(pts[i + 1]))); }
+      cb.push(h > 2.6 || !!(o.bridge && o.bridge(i)));
+    }
+    for (const want of [false, true]) for (let i = 0, j; i < cb.length; i = j) { for (j = i + 1; j < cb.length && cb[j] === cb[i];) j++; if (cb[i] === want && j - i < 4 && i > 0 && j < cb.length) cb.fill(!want, i, j); }
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i], b = pts[i + 1];
       const seg = Math.hypot(b.x - a.x, b.y - a.y); run += seg;
       const depth = Render.depth(a.x, a.y, a.z);
       if (depth < -60 || depth > Render.drawDist + 300) continue;
       d = Math.max(1, Render.distTo([a.x, a.y, a.z]));   // 안개는 이 조각까지의 거리로
-      const asph = Scene.roadTone(run, d), bar = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
+      const asph = cb[i] ? Scene.haze(shade(Scene.pal.conc, 0.97 + ihash(Math.floor(run / 6)) * 0.06), d) : Scene.roadTone(run, d), bar = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
       const surf = o.surf ? Scene.haze(o.surf(i), d) : asph;
       const la = -this.wL(a), lb = -this.wL(b), ra = this.wR(a), rb = this.wR(b);
       Scene.quad(this.side(a, la), this.side(b, lb), this.side(b, rb), this.side(a, ra), surf);
@@ -417,6 +423,7 @@ const HwyFx = {
       if (d < 900) for (const sd of [-1, 1]) {
         if (o.markSkip && o.markSkip(i, sd)) continue;
         const oa = sd * (a.h - 0.22), ob = sd * (b.h - 0.22);
+        if (cb[i] && d < 400) { Render.layer = 1; Scene.quad(this.side(a, oa - 0.17, up(a)), this.side(b, ob - 0.17, up(b)), this.side(b, ob + 0.17, up(b)), this.side(a, oa + 0.17, up(a)), HwyTunnel.edge(Scene.pal, d)); Render.layer = 2; }
         Scene.quad(this.side(a, oa - 0.09, up(a)), this.side(b, ob - 0.09, up(b)), this.side(b, ob + 0.09, up(b)), this.side(a, oa + 0.09, up(a)), white);
       }
       Render.layer = 0;
@@ -691,11 +698,16 @@ const HwyFx = {
       const ta = stations[i], tb = stations[i + 1], tm = (ta + tb) / 2;
       const pm = P3(tm, 0), d = Math.max(1, Render.distTo([pm[0], pm[1], pm[2]]));
       const dep = Render.depth(pm[0], pm[1], pm[2]); if (dep < -40 || dep > Render.drawDist + 200) continue;
-      const asph = Scene.roadTone(ta, d), shoulder = Scene.haze(shade(Scene.pal.road, 0.86), d);
+      
       const white = Scene.haze(night ? '#eceade' : '#f2f2ec', d), conc = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
       const Q = (t0, t1, w0, w1, dz, col) => Scene.quad(P3(t0, w0, dz), P3(t1, w0, dz), P3(t1, w1, dz), P3(t0, w1, dz), col);
       const ga = Math.max(this.ground(...this.W(G, tm, -14)), this.ground(...this.W(G, tm, 14)));
       const zr = this.zX(G, tm), isBr = Math.abs(tm) < X.BR || zr - ga > 7;
+      const asph = isBr ? Scene.haze(shade(Scene.pal.conc, 0.97 + ihash(Math.floor(ta / 6)) * 0.06), d) : Scene.roadTone(ta, d), shoulder = Scene.haze(isBr ? shade(Scene.pal.conc, 0.95) : shade(Scene.pal.road, 0.86), d);
+      const mk = (t0, t1, w0, w1, dz) => {      // 흰 선 — 콘크리트 위에서는 어두운 테두리를 먼저 깐다
+        if (isBr && d < 400) { const e = Math.sign(w1 - w0) * 0.08; Render.layer = 1; Q(t0, t1, w0 - e, w1 + e, dz, HwyTunnel.edge(Scene.pal, d)); Render.layer = 2; }
+        Q(t0, t1, w0, w1, dz, white);
+      };
       for (const side of [1, -1]) {
         const a = a3(side, tm), E = this.jxEdge(a), eL = X.L1 + X.LW * (2 + a);
         Render.grain = !!Render.gpuFog;
@@ -704,11 +716,11 @@ const HwyFx = {
         Render.grain = false;
         Render.layer = 2;
         if (d < 900) {
-          Q(ta, tb, side * (X.L1 - 0.22), side * (X.L1 - 0.08), 0.03, white);                         // 안쪽 가장자리
-          const dash = (w, wid, on, per) => { for (let k = Math.floor(ta / per); k * per < tb; k++) { const p = Math.max(ta, k * per), q = Math.min(tb, k * per + on); if (q > p) Q(p, q, side * (w - wid / 2), side * (w + wid / 2), 0.03, white); } };      // 자리로 끊는다 — 단면 간격으로 끊으면 먼 데서 실선이 됐다
+          mk(ta, tb, side * (X.L1 - 0.22), side * (X.L1 - 0.08), 0.03);                         // 안쪽 가장자리
+          const dash = (w, wid, on, per) => { for (let k = Math.floor(ta / per); k * per < tb; k++) { const p = Math.max(ta, k * per), q = Math.min(tb, k * per + on); if (q > p) mk(p, q, side * (w - wid / 2), side * (w + wid / 2), 0.03); } };      // 자리로 끊는다 — 단면 간격으로 끊으면 먼 데서 실선이 됐다
           dash(X.L1 + X.LW, 0.15, 8, 20);
           if (a) { const D = side > 0 ? A : B, tl = side * tm, nearX = D && (Math.abs(tl - D.mE) < 220 || Math.abs(tl - D.xS) < 300); dash(X.L1 + 2 * X.LW, nearX ? 0.3 : 0.15, nearX ? 3 : 8, nearX ? 6 : 20); }
-          Q(ta, tb, side * (eL - 0.09), side * (eL + 0.09), 0.03, white);
+          mk(ta, tb, side * (eL - 0.09), side * (eL + 0.09), 0.03);
         }
         Render.layer = 0;
         // 바깥 — 교량이면 콘크리트 난간 · 거더, 아니면 성토 비탈과 높은 곳만 가드레일

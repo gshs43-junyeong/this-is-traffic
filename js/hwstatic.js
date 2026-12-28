@@ -32,6 +32,7 @@ const HwStatic = {
     R.bOp = S.op; R.bTr = S.tr; R.layer = 0; R.grain = false;
     const rec = R.rec = { D, tex: [], marks: [], lamps: [] };
     try { fn(); } finally { R.rec = null; for (const k of K) R[k] = sv[k]; }
+    if (rec.tex.length > 1) rec.tex.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);      // 같은 그림끼리 — 한 번에 그린다
     const gl = R.gl, out = { org, tex: rec.tex, marks: rec.marks, lamps: rec.lamps, n: S.op.n, b: null, tb: null, r: 1, c: [0, 0, 0] };
     // 공 — 시야 밖 조각을 거르는 데 쓴다
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], P = S.op.p;
@@ -81,6 +82,7 @@ const HwStatic = {
       st.sort((a, b) => a - b);
       const S = []; for (let i = 0; i < st.length; i++) if (!i || st[i] - st[i - 1] > 0.01) S.push(Scene.section(st[i]));
       for (let i = 0; i + 1 < S.length; i++) Scene.strip(Render.ctx, S[i], S[i + 1], D, sc);
+      HwyTunnel.fixtures(rd, s0, s1, D);
       if (near.length) { Render.grain = true; for (let i = 0; i + 1 < S.length; i++) Scene.rampSurf(Render.ctx, S[i], S[i + 1], D, sc); Render.grain = false; }
       Scene.activeRamps = sv;
     });
@@ -161,11 +163,12 @@ const HwStatic = {
     for (const m of L) {
       if (!m.tb) continue;
       gl.uniform3f(U('o'), m.org[0] - R.cx, m.org[1] - R.cy, m.org[2] - R.cz);
-      m.tex.forEach((t, i) => {
-        const X = R.texGet(t.key, t.make); gl.bindTexture(gl.TEXTURE_2D, X.tex);
-        gl.bindBuffer(gl.ARRAY_BUFFER, m.tb); gl.vertexAttribPointer(B[0], 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(B[1], 2, gl.FLOAT, false, 20, 12);
-        gl.drawArrays(gl.TRIANGLES, i * 6, 6);
-      });
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.tb); gl.vertexAttribPointer(B[0], 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(B[1], 2, gl.FLOAT, false, 20, 12);
+      for (let i = 0, j; i < m.tex.length; i = j) {
+        const t = m.tex[i]; for (j = i + 1; j < m.tex.length && m.tex[j].key === t.key;) j++;
+        const X = R.texGet(t.key, t.make); gl.bindTexture(gl.TEXTURE_2D, X.tex); gl.uniform1f(U('k'), t.key.startsWith('tun') ? 1 : HwyFx.bright || 1);      // 굴 안 표지는 제 빛을 낸다 — 밤에도 어두워지지 않는다
+        gl.drawArrays(gl.TRIANGLES, i * 6, (j - i) * 6);
+      }
     }
     gl.disable(gl.CULL_FACE);
   },
