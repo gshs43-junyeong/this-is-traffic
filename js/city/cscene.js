@@ -61,7 +61,10 @@ const CScene = {
       if (N.ctl === 'signal') for (const L of N.inLinks) this.signalMast(M, L);
       if (N.ctl === 'stop') for (const L of N.inLinks) if (N.conns.some((c) => c.from.link === L && c.minor)) this.stopSign(M, L);
     });
-    for (const B of net.blds) { const b = B.m; put(b.x, b.y, H(base, [b.id, b.x, b.y, b.w, b.d, b.h, n1(b.rot), b.kind, B.lane ? B.link.road._sg + ',' + n1(B.sIn) + ',' + n1(B.door.x) + ',' + n1(B.door.y) : 0].join()), (M) => this.building(M, new RNG('bld:' + this.seed + ':' + b.id), B)); }
+    let hi = null; for (const { m } of net.blds) if (m.kind === 'office' && Math.min(m.w, m.d) >= 18 && (!hi || m.h > hi.h)) hi = m; this.top = hi && hi.id;
+    // ★ 몸통은 맨 뒤에 모아 뒷면을 거른다(T.nb 부터) — 안팎이 다 보이는 주차빌딩 · 진입로는 앞쪽에
+    for (const B of net.blds) { const b = B.m, sg = H(base, [b.id, b.x, b.y, b.w, b.d, b.h, n1(b.rot), b.kind, this.landmark(b), B.lane ? B.link.road._sg + ',' + n1(B.sIn) + ',' + n1(B.door.x) + ',' + n1(B.door.y) : 0].join()); put(b.x, b.y, sg, (M) => { if (b.kind === 'parking') this.building(M, new RNG('bld:' + this.seed + ':' + b.id), B); else this.garage(M, B); }); }
+    for (const B of net.blds) { const b = B.m; if (b.kind !== 'parking') put(b.x, b.y, b.id | 1, (M, T) => { if (T.nb == null) T.nb = M.n; this.building(M, new RNG('bld:' + this.seed + ':' + b.id), B); }); }
     {   // 땅 — 둘레와 지하 구간 · 강 · 공원이 바뀔 때만
       const b = this.bounds(), un = net.roads.filter((R) => R.level === 'tunnel' || R.A.z < -1 || R.B.z < -1).map((R) => R._sg);
       const ar = net.map.areas, sg = H(base, [b.x0, b.y0, b.x1, b.y1, un, ar ? JSON.stringify(ar) + net.roads.length : ''].join());
@@ -73,7 +76,7 @@ const CScene = {
       if (q && q.sig === T.sig && q.a === T.a) { tiles.set(k, q); old.delete(k); for (const h of q.heads) { h.N = net.nodeById.get(h.nid); h.L = net.roadById.get(h.rid).links[h.k]; } continue; }
       const M = new MeshB(); built++;
       this.lamps = T.lamps = []; this.heads = T.heads = []; this.lids = T.lids = [];
-      for (const f of T.draw) f(M);
+      for (const f of T.draw) f(M, T);
       T.draw = null; M.done(); T.P = M.P; T.C = M.C; T.n = M.n; T.box = this.boxOf(M.P); T.buf = null;
     }
     for (const T of old.values()) if (T.buf && this.gl) { this.gl.deleteBuffer(T.buf[0]); this.gl.deleteBuffer(T.buf[1]); }
@@ -594,44 +597,100 @@ const CScene = {
     M.box(x - r, y - r, z + 2.0 * k, x + r, y + r, z + 3.6 * k, c, 0, false);
     M.box(x - r * 0.62, y - r * 0.62, z + 3.6 * k, x + r * 0.62, y + r * 0.62, z + 4.7 * k, shade(c, 1.06), 0, true);
   },
-  /** 돌린 상자 (네 옆면 · 윗면) — P 는 꼭짓점 넷 (반시계) */
+  /** 돌린 기둥 (옆면 · 윗면) — P 는 꼭짓점들 (반시계). top 이 false 면 뚜껑 없음 */
   prism(M, P, z0, z1, col, top) {
-    for (let i = 0; i < 4; i++) {
-      const a = P[i], b = P[(i + 1) % 4], nx = b[1] - a[1], ny = -(b[0] - a[0]), L = Math.hypot(nx, ny) || 1;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length], nx = b[1] - a[1], ny = -(b[0] - a[0]), L = Math.hypot(nx, ny) || 1;
       M.quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1], shade(col, faceLit(nx / L, ny / L, 0, 0)));
     }
-    if (top !== false) M.quad([P[0][0], P[0][1], z1], [P[1][0], P[1][1], z1], [P[2][0], P[2][1], z1], [P[3][0], P[3][1], z1], shade(top || col, faceLit(0, 0, 1, 0)));
+    if (top !== false) this.cap(M, P, z1, top || col);
   },
-  /** 건물 — 바닥 판 · 몸통 · 층마다 창 띠(밤엔 집집마다 불) · 옥상 · 주차 출입구 · 진입로 */
-  building(M, rng, B) {
-    const b = B.m, P = bldCorners(b), H0 = Math.max(4, b.h || 12);
-    const ins = (k) => { const c = Math.cos(b.rot || 0), s = Math.sin(b.rot || 0), hw = b.w / 2 + k, hd = b.d / 2 + k; return [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => [b.x + c * u - s * v, b.y + s * u + c * v]); };
-    if (!this.coarse) this.prism(M, ins(1.2), -0.05, 0.12, CCOL.pad);
-    if (b.kind === 'parking') return this.parkingBld(M, rng, B, P, H0);
-    const tall = H0 > 34, col = tall && rng.chance(0.6) ? rng.pick(CGLASS) : rng.pick(CBLD);
-    const fl = 3.4, n = Math.max(1, Math.floor((H0 - 1) / fl)), H = n * fl + 0.8;
-    this.prism(M, P, 0.12, H, col);
-    const win = tall ? '#3d4f60' : '#4a5560';
-    for (let i = 0; i < 4; i++) {
-      const a = P[i], c = P[(i + 1) % 4], len = Math.hypot(c[0] - a[0], c[1] - a[1]); if (len < 3) continue;
-      const ux = (c[0] - a[0]) / len, uy = (c[1] - a[1]) / len, nx = uy, ny = -ux, o = 0.03;
-      const lit = faceLit(nx, ny, 0, 0);
-      const Q = (s, z) => [a[0] + ux * s + nx * o, a[1] + uy * s + ny * o, z];
-      const fs = this.coarse ? 3 : 1;          // 큰 도시는 창 띠 하나가 세 층
-      for (let f = 0; f < n; f += f > 0 ? fs : 1) {
-        const zA = f * fl + 1.0, zB = zA + (tall ? 2.1 : 1.4) + (f > 0 ? (Math.min(fs, n - f) - 1) * fl : 0);
-        if (f === 0 && !tall && b.kind !== 'apart') { M.quad(Q(0.6, zA - 0.6), Q(len - 0.6, zA - 0.6), Q(len - 0.6, zB + 0.3), Q(0.6, zB + 0.3), PNIGHT ? '#f2dfa8' : shade('#5b6670', lit)); continue; }
-        if (!PNIGHT) { M.quad(Q(0.7, zA), Q(len - 0.7, zA), Q(len - 0.7, zB), Q(0.7, zB), shade(win, lit * rng.range(0.92, 1.08))); continue; }
-        const k = Math.max(1, Math.round((len - 1.4) / 3.6)), wq = (len - 1.4) / k;
-        for (let q = 0; q < k; q++) {
-          const cc = rng.chance(b.kind === 'apart' ? 0.45 : 0.28) ? (rng.chance(0.5) ? '#ffd98a' : '#f4e7c4') : '#1b2230';
-          M.quad(Q(0.7 + q * wq + 0.15, zA), Q(0.7 + (q + 1) * wq - 0.15, zA), Q(0.7 + (q + 1) * wq - 0.15, zB), Q(0.7 + q * wq + 0.15, zB), cc);
-        }
+  /** 랜드마크가 되는 건물인가 — 넓고 높은 업무 빌딩 가운데 2 %, 도시에서 가장 높은 빌딩(top)은 절반. ★ 건물 번호로만 정한다 — 다른 건물을 고쳐도 바뀌지 않게 */
+  landmark(b) {
+    if (b.kind !== 'office' || (b.h || 0) < 46 || Math.min(b.w, b.d) < 18) return null; const h = (k) => ihash(b.id * 977 + (this.seed | 0) * 31 + k * 7919);
+    if (h(1) > (b.id === this.top ? 0.5 : 0.02)) return null; const L = b.h > 80 || b.id === this.top ? ['spire', 'sail', 'mast', 'gate', 'spire'] : ['sail', 'mast', 'gate']; return L[Math.floor(h(2) * L.length)];
+  },
+  /** 층이 있는 몸통. A → B 는 밑 · 위 꼭짓점(반시계), n 층. 벽 위에 층마다 창 띠를 붙인다 — 밤에는 집집마다 불 */
+  storeys(M, rng, A, B, z0, n, col, o) {
+    const fl = 3.4, z1 = z0 + n * fl, K = A.length, win = o.win || '#4a5560', gl = o.glass, fs = this.coarse ? 3 : 1, slim = A !== B;
+    for (let i = 0; i < K; i++) {
+      const a = A[i], c = A[(i + 1) % K], a1 = B[i], c1 = B[(i + 1) % K], len = Math.hypot(c[0] - a[0], c[1] - a[1]); if (len < 0.2) continue;
+      const ux = (c[0] - a[0]) / len, uy = (c[1] - a[1]) / len, nx = uy, ny = -ux, lit = faceLit(nx, ny, 0, 0), side = o.side && i % 2 === 1;
+      M.quad([a[0], a[1], z0], [c[0], c[1], z0], [c1[0], c1[1], z1], [a1[0], a1[1], z1], shade(side ? o.side : col, lit));
+      if (len < 3 || side) continue; const e = gl ? 0.25 : 0.7;
+      const Q = (d, z) => { const t = slim ? (z - z0) / (z1 - z0) : 0, L = len, x0 = a[0] + (a1[0] - a[0]) * t, y0 = a[1] + (a1[1] - a[1]) * t, x1 = c[0] + (c1[0] - c[0]) * t, y1 = c[1] + (c1[1] - c[1]) * t, k = d / L; return [x0 + (x1 - x0) * k + nx * 0.04, y0 + (y1 - y0) * k + ny * 0.04, z]; };
+      for (let f = 0; f < n; f += fs) {
+        const zA = z0 + f * fl + (gl ? 0.45 : 0.95), zB = zA + (gl ? 2.75 : o.kind === 'apart' ? 1.5 : 1.75) + (Math.min(fs, n - f) - 1) * fl;
+        if (!PNIGHT) { M.quad(Q(e, zA), Q(len - e, zA), Q(len - e, zB), Q(e, zB), shade(win, lit * rng.range(0.92, 1.08))); continue; }
+        const k = Math.max(1, Math.round((len - 2 * e) / 3.6)), w = (len - 2 * e) / k;
+        for (let q = 0; q < k; q++) M.quad(Q(e + q * w + 0.15, zA), Q(e + (q + 1) * w - 0.15, zA), Q(e + (q + 1) * w - 0.15, zB), Q(e + q * w + 0.15, zB), rng.chance(o.kind === 'apart' ? 0.45 : 0.28) ? (rng.chance(0.5) ? '#ffd98a' : '#f4e7c4') : '#1b2230');
       }
     }
-    this.prism(M, ins(-0.3), H, H + 0.5, shade(col, 0.9));
-    if (b.w > 10 && b.d > 10 && (!this.coarse || tall)) { const c = Math.cos(b.rot || 0), s = Math.sin(b.rot || 0), u = rng.range(-b.w / 4, b.w / 4), v = rng.range(-b.d / 4, b.d / 4); const cx = b.x + c * u - s * v, cy = b.y + s * u + c * v; M.box(cx - 2, cy - 1.8, H, cx + 2, cy + 1.8, H + 2.6, CCOL.roof, 0, true); }
-    this.garage(M, B);
+    if (o.top !== false) this.cap(M, B, z1, o.top || shade(col, 0.82));
+    return z1;
+  },
+  cap(M, P, z, col) { const c = shade(col, faceLit(0, 0, 1, 0)); for (let i = 1; i + 1 < P.length; i += 2) { const d = P[i + 2] || P[0]; M.quad([P[0][0], P[0][1], z], [P[i][0], P[i][1], z], [P[i + 1][0], P[i + 1][1], z], [d[0], d[1], z], c); } },
+  /** 건물 — 바닥 판 · 길가 저층부 · 몸통(갈래마다 다른 모양) · 옥상 · 주차 출입구. ★ 1 층은 늘 땅 전체를 채운다 — 주차 출입구가 그 벽에 붙는다 */
+  building(M, rng, B) {
+    const b = B.m, P = bldCorners(b), H0 = Math.max(4, b.h || 12), cs = Math.cos(b.rot || 0), sn = Math.sin(b.rot || 0), w = b.w, d = b.d;
+    const W = (u, v) => [b.x + cs * u - sn * v, b.y + sn * u + cs * v], rect = (a, c, u, v) => [[-a / 2, -c / 2], [a / 2, -c / 2], [a / 2, c / 2], [-a / 2, c / 2]].map(([x, y]) => W(x + (u || 0), y + (v || 0)));
+    const oct = (a, c, k) => { const e = Math.min(a, c) * k, x = a / 2, y = c / 2; return [[-x + e, -y], [x - e, -y], [x, -y + e], [x, y - e], [x - e, y], [-x + e, y], [-x, y - e], [-x, -y + e]].map(([p, q]) => W(p, q)); };
+    if (!this.coarse) this.prism(M, rect(w + 2.4, d + 2.4), -0.05, 0.12, CCOL.pad);
+    if (b.kind === 'parking') return this.parkingBld(M, rng, B, P, H0);
+    const fl = 3.4, z0 = 0.12, n = Math.max(1, Math.floor((H0 - 1) / fl)), tall = H0 > 34, lm = this.landmark(b);
+    const box = (a, c, u, v, zA, zB, col, top) => this.prism(M, rect(a, c, u, v), zA, zB, col, top), red = (z, u, v) => box(0.9, 0.9, u || 0, v || 0, z, z + 0.9, '#ff3b2a');
+    /** 옥탑 · 실외기 */
+    const roof = (a, c, z, u, v) => { if (a < 7 || c < 7 || this.coarse && !tall) return; const x = rng.range(-a / 5, a / 5), y = rng.range(-c / 5, c / 5); box(Math.min(6, a * 0.4), Math.min(5, c * 0.4), x + (u || 0), y + (v || 0), z, z + 3.2, CCOL.roof); if (!this.coarse) for (let k = 0; k < 3; k++) box(1.5, 1.2, (u || 0) - a / 2 + 1.8 + k * 2.1, (v || 0) - c / 2 + 1.6, z, z + 1.1, '#c9ccca'); };
+    /** 길가 저층부 — 유리 진열창과 간판 띠 */
+    const base = (m, col) => {
+      const z = z0 + m * fl + 0.7; this.prism(M, P, z0, z, col, shade(col, 0.86)); const sg = rng.pick(['#2f6f8f', '#a8483a', '#3f7a55', '#c08a35', '#4a4f73', '#8a8f94']);
+      for (let i = 0; i < 4; i++) {
+        const a = P[i], c = P[(i + 1) % 4], len = Math.hypot(c[0] - a[0], c[1] - a[1]), ux = (c[0] - a[0]) / len, uy = (c[1] - a[1]) / len, lit = faceLit(uy, -ux, 0, 0), Q = (q, h) => [a[0] + ux * q + uy * 0.03, a[1] + uy * q - ux * 0.03, h];
+        for (let f = 0; f < m; f += this.coarse ? m : 1) { const zA = z0 + f * fl + 0.35, zB = zA + 2.3 + (this.coarse ? (m - 1) * fl : 0); M.quad(Q(0.6, zA), Q(len - 0.6, zA), Q(len - 0.6, zB), Q(0.6, zB), PNIGHT ? (f ? '#d9c48c' : '#f2dfa8') : shade(f ? '#56646f' : '#5b6670', lit)); }
+        if (b.kind !== 'apart' && !this.coarse) M.quad(Q(0.4, z0 + 2.75), Q(len - 0.4, z0 + 2.75), Q(len - 0.4, z0 + 3.4), Q(0.4, z0 + 3.4), PNIGHT ? sg : shade(sg, lit));
+      }
+      return z;
+    };
+    const glass = rng.pick(CGLASS), wall = rng.pick(CBLD), G = { glass: true, win: rng.pick(['#4a6b86', '#3f6076', '#5a7f93']) }, O = { win: '#4a5560', kind: b.kind };
+    if (lm) {
+      let z = base(3, '#c3c5c0'); const S = Math.min(w, d) * 0.86;
+      if (lm === 'spire') {      // 위로 갈수록 가늘어지는 초고층 탑 — 끝이 둘로 갈라진다
+        const T = [1, 0.95, 0.84, 0.68, 0.5], h = Math.round((H0 * 1.5 + 60) / fl / 4); for (let i = 0; i < 4; i++) { z = this.storeys(M, rng, oct(S * T[i], S * T[i], 0.2), oct(S * T[i + 1], S * T[i + 1], 0.2), z, h, '#8fa9bb', Object.assign({ top: i === 3 ? '#8fa9bb' : false }, G)); this.prism(M, oct(S * T[i + 1] + 0.5, S * T[i + 1] + 0.5, 0.2), z - 0.6, z, '#f3dca6', false); }
+        for (const k of [-1, 1]) { const q = S * 0.13; this.prism(M, rect(q, S * 0.34, k * q * 0.8, 0), z, z + 22, '#b9cdd8'); red(z + 22, k * q * 0.8); }
+      } else if (lm === 'sail') {      // 한쪽이 휘어 오르는 돛
+        const h = Math.round((H0 * 1.25 + 40) / fl / 6), a = w * 0.84, X = (t) => a * Math.sqrt(1 - t * t * 0.93), R = (t) => { const x = X(t), y = d * 0.4 * (1 - 0.3 * t); return [[-a / 2, -y], [-a / 2 + x * 0.6, -y], [-a / 2 + x, 0], [-a / 2 + x * 0.6, y], [-a / 2, y]].map(([p, q]) => W(p, q)); };
+        const zb = z; for (let i = 0; i < 6; i++) z = this.storeys(M, rng, R(i / 6), R((i + 1) / 6), z, h, '#86aabd', Object.assign({ top: i === 5 ? '#a9bfca' : false }, G)); box(1.6, d * 0.5, -a / 2 - 0.8, 0, zb, z + 14, '#e8ebea'); red(z + 14, -a / 2 - 0.8);
+      } else if (lm === 'mast') {      // 원반 전망대를 인 탑
+        const R = (q) => Array.from({ length: 10 }, (_, i) => W(Math.cos(i / 10 * TAU) * q, Math.sin(i / 10 * TAU) * q)), ring = (q, r, zA, zB, col, top) => { const A = R(q), C = R(r); for (let i = 0; i < 10; i++) { const k = (i + 1) % 10, nx = Math.cos((i + 0.5) / 10 * TAU) , ny = Math.sin((i + 0.5) / 10 * TAU), c = cs * nx - sn * ny, e = sn * nx + cs * ny; M.quad([A[i][0], A[i][1], zA], [A[k][0], A[k][1], zA], [C[k][0], C[k][1], zB], [C[i][0], C[i][1], zB], shade(col, faceLit(c, e, 0, 0))); } if (top) this.cap(M, C, zB, top); };
+        const h = H0 * 1.1 + 45; ring(S * 0.24, S * 0.15, z, h, '#dcd9d0'); ring(S * 0.15, S * 0.52, h, h + 6, '#cdd2d2'); ring(S * 0.52, S * 0.52, h + 6, h + 11, PNIGHT ? '#ffe2a0' : '#6f93a8'); ring(S * 0.54, S * 0.3, h + 11, h + 15, '#e8eaea', '#c4c8c8');
+        for (let i = 0; i < 5; i++) box(1.9 - i * 0.25, 1.9 - i * 0.25, 0, 0, h + 15 + i * 9, h + 24 + i * 9, i % 2 ? '#e8e8e6' : '#c8402f'); red(h + 60);
+      } else {      // 문 모양 빌딩
+        const h = Math.round((H0 * 0.95) / fl), t = w * 0.27; for (const k of [-1, 1]) this.storeys(M, rng, rect(t, d * 0.8, k * (w / 2 - t / 2 - 1), 0), rect(t, d * 0.8, k * (w / 2 - t / 2 - 1), 0), z, h, '#b9bfbf', G); z += h * fl; z = this.storeys(M, rng, rect(w - 1, d * 0.86), rect(w - 1, d * 0.86), z, 5, '#c7ccca', G); roof(w * 0.6, d * 0.6, z); red(z + 3.4);
+        this.cap(M, rect(w - t * 2 - 2, d * 0.8).reverse(), z - 5 * fl, '#f3dca6');
+      }
+      return;
+    }
+    if (b.kind === 'apart' && n >= 5) {      // 아파트 — 판상형 · 십자 탑상형. 옆벽은 단지 색
+      const z = base(1, shade(wall, 0.95)), col = rng.pick(['#e6e2d8', '#dcd8cc', '#dfe3e4', '#e4dccb']), side = rng.pick(['#5f7f9c', '#8a9a78', '#b08a5e', '#7d6f8c', '#5e8f8a']), m = n - 1;
+      if (Math.min(w, d) > 19 && rng.chance(0.45)) { const a = Math.min(w, d) * 0.84; this.storeys(M, rng, rect(a, a * 0.5), rect(a, a * 0.5), z, m, col, O); const e = this.storeys(M, rng, rect(a * 0.48, a), rect(a * 0.48, a), z, m, col, O); if (!this.coarse) this.prism(M, rect(a * 0.48 + 0.3, 3.2), z, e + 1.6, side); box(a * 0.3, a * 0.3, 0, 0, e, e + 4.6, '#c6c3ba'); if (n > 24) red(e + 4.6); }
+      else { const lie = w >= d, L = lie ? rect(w * 0.94, Math.min(13, d * 0.7)) : [1, 2, 3, 0].map((k) => rect(Math.min(13, w * 0.7), d * 0.94)[k]), e = this.storeys(M, rng, L, L, z, m, col, Object.assign({ side }, O)); for (const k of this.coarse ? tall ? [0] : [] : w > 15 || !lie ? [-0.26, 0.26] : [0]) box(4.6, 5, lie ? k * w : 0, lie ? 0 : k * d, e, e + 3.6, '#c6c3ba'); }
+      return;
+    }
+    if (tall) {      // 고층 업무 빌딩
+      const z = base(2 + (n > 16), shade(wall, 0.96)), m = Math.max(3, n - 3), sh = rng.pick(['step', 'oct', 'taper', 'crown', 'fin', 'box']), gl = rng.chance(0.62), col = gl ? glass : wall, o = gl ? G : O, a = w * 0.88, c = d * 0.88; let e;
+      if (sh === 'step') { const p = Math.round(m * 0.55), q = Math.round(m * 0.28), r = Math.max(1, m - p - q); e = this.storeys(M, rng, rect(a, c), rect(a, c), z, p, col, o); e = this.storeys(M, rng, rect(a * 0.78, c * 0.78), rect(a * 0.78, c * 0.78), e, q, col, o); e = this.storeys(M, rng, rect(a * 0.54, c * 0.54), rect(a * 0.54, c * 0.54), e, r, col, o); if (n > 18) { box(0.7, 0.7, 0, 0, e, e + 15, '#c9ccce'); red(e + 15); } }
+      else if (sh === 'oct') { e = this.storeys(M, rng, oct(a, c, 0.22), oct(a, c, 0.22), z, m, col, o); roof(a * 0.7, c * 0.7, e); }
+      else if (sh === 'taper') { e = this.storeys(M, rng, rect(a, c), rect(a * 0.7, c * 0.7), z, m, col, o); box(a * 0.4, c * 0.4, 0, 0, e, e + 5, '#cfd6da'); if (n > 20) red(e + 5); }
+      else if (sh === 'crown') { e = this.storeys(M, rng, rect(a, c), rect(a, c), z, m, col, o); for (const [x, y, p, q] of [[0, -c / 2 + 0.4, a, 0.8], [0, c / 2 - 0.4, a, 0.8], [-a / 2 + 0.4, 0, 0.8, c], [a / 2 - 0.4, 0, 0.8, c]]) box(p, q, x, y, e, e + 4.4, PNIGHT ? '#e9d6a2' : shade(col, 1.06)); box(a * 0.4, c * 0.4, 0, 0, e, e + 3, '#9aa0a2'); }
+      else if (sh === 'fin') { e = this.storeys(M, rng, rect(a, c), rect(a, c), z, m, col, o); box(a * 0.18, c + 1.4, a * 0.2, 0, z, e + 5, '#d9dbd9'); roof(a * 0.5, c * 0.7, e, -a * 0.2, 0); }
+      else { e = this.storeys(M, rng, rect(a, c), rect(a, c), z, m, col, o); roof(a, c, e); }
+      return;
+    }
+    // 낮은 건물 · 상가 — 뒤로 물린 위층, 옥상 난간, 색 지붕
+    const z = base(1, wall), m = n - 1; let e = z;
+    if (m > 0) { const sb = m > 2 && rng.chance(0.4) ? 1 : 0, L = rect(w, d); e = this.storeys(M, rng, L, L, z, m - sb, wall, Object.assign({ top: rng.pick(['#7f9a86', '#9aa09c', '#8b8f90', '#a07262']) }, O)); if (sb) { const q = rect(w * 0.7, d * 0.7, -w * 0.1, d * 0.08); e = this.storeys(M, rng, q, q, e, 1, shade(wall, 1.05), O); } }
+    if (!this.coarse && (m === 0 || rng.chance(0.6))) for (const [x, y, p, q] of [[0, -d / 2 + 0.15, w, 0.3], [0, d / 2 - 0.15, w, 0.3], [-w / 2 + 0.15, 0, 0.3, d], [w / 2 - 0.15, 0, 0.3, d]]) if (e === z || m > 0 && e > z + (m - 0.5) * fl) box(p, q, x, y, e, e + 0.9, shade(wall, 0.93));
+    roof(w * 0.7, d * 0.7, e, -w * 0.1, d * 0.08);
   },
   /** 주차빌딩 — 층마다 슬래브 · 난간 · 기둥, 안에 세운 차 몇 대 */
   parkingBld(M, rng, B, P, H0) {
@@ -703,11 +762,13 @@ const CScene = {
     const fg = this.fogCol || [0.72, 0.78, 0.84];
     // 안개는 보고 있는 땅보다 먼 곳부터 — 420 m 로 묶어 두면 도시를 한눈에 볼 때 화면 전체가 절반쯤 안개색이었다
     gl.uniform4f(Lc.fog, fg[0], fg[1], fg[2], Math.max(420, Render.cz / Math.max(0.2, -Render.fz) * 1.5));
-    const draw = (bp, bc, count) => {
+    const draw = (bp, bc, count, nb) => {
       if (count <= 0) return;
       gl.bindBuffer(gl.ARRAY_BUFFER, bp); gl.enableVertexAttribArray(Lc.p); gl.vertexAttribPointer(Lc.p, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, bc); gl.enableVertexAttribArray(Lc.c); gl.vertexAttribPointer(Lc.c, 4, gl.UNSIGNED_BYTE, true, 0, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, count);
+      if (nb == null) { gl.drawArrays(gl.TRIANGLES, 0, count); return; }
+      if (nb) gl.drawArrays(gl.TRIANGLES, 0, nb);
+      gl.enable(gl.CULL_FACE); gl.drawArrays(gl.TRIANGLES, nb, count - nb); gl.disable(gl.CULL_FACE);
     };
     this.vertsSeen = 0; this.calls = 0;
     for (const T of this.tiles.values()) {
@@ -718,7 +779,7 @@ const CScene = {
         gl.bindBuffer(gl.ARRAY_BUFFER, T.buf[1]); gl.bufferData(gl.ARRAY_BUFFER, T.C, gl.STATIC_DRAW);
         T.P = T.C = null;             // 올린 뒤에는 GPU 만 갖고 있는다
       }
-      draw(T.buf[0], T.buf[1], T.n); this.vertsSeen += T.n; this.calls++;
+      draw(T.buf[0], T.buf[1], T.n, T.nb); this.vertsSeen += T.n; this.calls++;
     }
     if (this.dn) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cp); gl.bufferData(gl.ARRAY_BUFFER, this.dP.subarray(0, this.dn * 3), gl.STREAM_DRAW);
