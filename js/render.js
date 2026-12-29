@@ -438,13 +438,13 @@ const Render = {
       const fb = gl.createFramebuffer();
       gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+      if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('framebuffer incomplete');
       return { tex, fb, w, h };
     };
     const depth = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, W, H);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, W, H);      // WebGL1 에서 24 비트 깊이를 얻는 길 — 16 비트면 30 m 밖 차의 등 · 유리가 깜빡인다
     const hw = Math.max(1, W >> 1), hh = Math.max(1, H >> 1);
     this.fxT = { W, H, depth, scene: mk(W, H, depth), a: mk(hw, hh), b: mk(hw, hh) };
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -554,6 +554,7 @@ const Render = {
     gl.disable(gl.BLEND);
     draw(this.gpuFog ? this.hwyProgs() : T ? this.pSolidFx : this.pSolid, this.bOp, false);
     draw(this.gpuFog ? this.hwyProgs() : this.pSolid, this.bMk, false);
+    if (this.carEnv) CarGL.draw(gl, n, F, this.carEnv);      // 자동차 (carmodel.js)
     // ★ 고속도로 — 차 · 도로를 먼저, 땅을 가까운 것부터, 하늘을 맨 뒤에. 가려질 픽셀을 셈하지 않아 느린 GPU 에서 크게 빨라진다
     if (this.gpuFog) { HwStatic.draw(gl, n, F); HwyCity.draw(gl, n, F, Scene.sc); if (this.preFlush) this.preFlush(gl, n, F); }
     // 표지판 글씨 — 불투명, 깊이 판정
@@ -583,6 +584,7 @@ const Render = {
     // 반투명(그림자) — 불투명 위에 순서대로, 깊이는 쓰지 않는다
     gl.enable(gl.BLEND); gl.depthMask(false);
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    if (this.carEnv) CarGL.shadows(gl, n, F, this.carEnv.sh || 0.5);
     draw(this.pSolid, this.bTr, false);
     // 빛 번짐 — 더하기
     gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ONE, gl.ONE);
@@ -639,14 +641,14 @@ const Scene = {
 
     // GL 이면 하늘·원경은 맨 아래 2D 캔버스에, 3D 는 GL 에, 효과는 맨 위 2D 캔버스에 그린다
     const skyCtx = Render.gl && sc.skyCtx ? sc.skyCtx : ctx;
-    if (Render.gl) { ctx.clearRect(0, 0, W, H); Render.glBegin(); }
+    if (Render.gl) { ctx.clearRect(0, 0, W, H); Render.glBegin(); CarGL.begin(); }
     if (!G) { this.sky(skyCtx, W, H, pal, sc); if (!sc.inTunnel) this.hills(skyCtx, W, H, pal, sc); }
     if (typeof HwyFx !== 'undefined' && sc.road.ics) HwyFx.sync(sc);
     if (G) { HwyTerra.attach(sc.road, sc.corrA, sc.corrB); HwyBridge.plan(sc.road); HwyTerra.setEnv(sc); HwyCity.sync(sc.road, sc.timeOfDay + sc.weather); Render.preFlush = (gl, n, F) => HwyTerra.draw(gl, n, F); }
     else Render.preFlush = null;
     if (G) { HwStatic.pick(sc); this.traffic(ctx, sc); } else this.corridor(ctx, sc);
     if (typeof HwyFx !== 'undefined' && sc.road.ics && !sc.inTunnel) HwyFx.draw(ctx, sc);     // 표지판 · 휴게소 · 영업소 · 분기점 연결로
-    if (Render.gl) Render.glFlush();
+    if (Render.gl) { Render.carEnv = this.carEnv(sc); Render.glFlush(); }
     this.overlay(ctx, W, H, sc);
   },
 
@@ -1861,10 +1863,12 @@ const Scene = {
     let bx = g.x + nx * u, by = g.y + ny * u, bz = g.z + rd.crossZ(g, u) + (v.dz || 0);
     if (pose) { bx = pose.x; by = pose.y; bz = pose.z; hdg = pose.hdg; }
     const dist = Render.depth(bx, by, bz);
-    if (dist < 0.08 || dist > Render.drawDist + 60) return;
+    if (dist < (Render.gl ? -v.len : 0.08) || dist > Render.drawDist + 60) return;
     const tn = !(v.rampT > 0) && this.G && rd.struct[rd.idxOf(sRoad)] === 2 ? HwyTunnel.structAt(rd, sRoad) : null;
     Render.dimK = tn ? Math.min(1, HwyTunnel.lux(tn, corr.dir > 0 ? 0 : 1, sRoad, this.pal.amb) * 1.12) : 0;
 
+    if (Render.gl) { const dim = Render.dimK; Render.dimK = 0; return this.vehicleGL(ctx, v, corr, sc, { pose, sRoad, u, gLocal, bx, by, bz, hdg, dim, dist: Math.max(0.5, Math.hypot(bx - Render.cx, by - Render.cy, bz - Render.cz)) }); }
+    // 아래는 WebGL 이 없을 때 — 면을 하나씩 칠한다
     const p = v.p;
     const ch = Math.cos(hdg), sh = Math.sin(hdg);
     // 차체 중심은 앞범퍼에서 뒤로 len/2
@@ -1940,6 +1944,74 @@ const Scene = {
 
     if (dist < 340) this.lights(ctx, v, corr, bx, by, bz, hdg, dist, sc);
     Render.dimK = 0;
+  },
+
+  /** 겉모양 — 차마다 정해진다. 화물차는 트랙터 뒤에 끄는 트레일러의 갈래 */
+  look(v) {
+    if (v._look) return v._look;
+    const h = (k) => ihash(v.id * 7 + k), a = h(1), b = h(2), pick = (L, f) => L[Math.min(L.length - 1, Math.floor(f * L.length))];
+    if (v.cls === 'bus') return (v._look = { type: 'bus', col: v.color });
+    if (v.cls === 'truck') { const t = a < 0.52 ? 'wing' : a < 0.86 ? 'cont' : 'tank'; return (v._look = { type: 'tractor', col: v.color, tr: t, trCol: t === 'wing' ? pick(['#e4e6e8', '#dfe3e6', '#cfd8e2', '#e6e2d6'], b) : t === 'cont' ? pick(['#a8402f', '#2f5a86', '#4b7350', '#b9752e', '#80868c', '#6f2f3a'], b) : pick(['#d3d7da', '#e4e6e8'], b) }); }
+    if (v.isPlayer) return (v._look = { type: 'sedan', col: v.color });
+    const t = a < 0.46 ? 'sedan' : a < 0.79 ? 'suv' : a < 0.86 ? 'mini' : a < 0.92 ? 'van' : a < 0.96 ? 'porter' : 'porterV';
+    return (v._look = { type: t, col: t.startsWith('porter') ? pick(['#e3e5e7', '#e3e5e7', '#2f5688'], b) : v.color });
+  },
+  /** 본선 위 차의 기울기 — 앞 범퍼에서 [a, b] m 뒤 사이의 몸. 가운데 높이 · 앞이 들린 각 · 왼쪽이 들린 각.
+      카메라(main.js)도 이 값을 그대로 써서 차와 똑같이 기운다 */
+  tilt(v, corr, a, b) {
+    const rd = corr.road, D = corr.dir, at = (d) => { const g = rd.at(corr.roadS(v.s - d)), u = D > 0 ? g.med + v.u : -(g.med + v.u); let z = v.dz || 0; if (v.rampT > 0) z = corr.rampDz(v.rampT + (v.onRamp ? d : -d)); return { g, u, z: g.z + rd.crossZ(g, u) + z }; };
+    const f = at(a + (b - a) * 0.15), r = at(b - (b - a) * 0.15);
+    return { z: (f.z + r.z) / 2, pitch: Math.atan2(f.z - r.z, (b - a) * 0.7), roll: -D * Math.atan(rd.crossK(f.g.e, f.u)) };
+  },
+  /** 차를 GPU 모형으로 — 노면의 종단경사 · 편경사만큼 차체째 기운다 (carmodel.js).
+      앞 · 뒤 바퀴가 놓인 두 점의 높이차로 기울기를 정해, 고갯마루나 다리 어귀에서도 바퀴가 노면에 붙는다 */
+  vehicleGL(ctx, v, corr, sc, e) {
+    const rd = this.road, K = this.look(v), L = CarGL.LAMP, tun = e.dim > 0, night = sc.timeOfDay !== 'day' || tun, bk = Math.floor((sc.time + v.blinkPhase) * 1.6) & 1;
+    // v.blink > 0 은 차로 번호가 커지는 쪽 = 진행방향 오른쪽
+    let lamp = (night ? L.tail | L.head : 0) | (v.brake ? L.brake : 0); if (bk && v.hazard) lamp |= L.bl | L.br; else if (bk && v.blink) lamp |= v.blink > 0 ? L.br : L.bl;
+    const steer = v.isPlayer ? -(v.steer || 0) * 0.42 : clamp((v.yawRel || 0) * 1.8, -0.35, 0.35);
+    // 앞에서 뒤로 [a, b] m 사이에 놓이는 몸 하나의 자리
+    const place = (a, b, first) => {
+      const pp = e.pose; if (pp) { const q = first || !pp.tr ? pp : pp.tr, h = q.hdg, l = (a + b) / 2 - (q === pp ? 0 : q.off), pt = q.pitch || 0; return { x: q.x - Math.cos(h) * l, y: q.y - Math.sin(h) * l, z: q.z - Math.tan(pt) * l, hdg: h, pitch: pt, roll: 0 }; }
+      const t = this.tilt(v, corr, a, b), m = (a + b) / 2, h = first ? e.hdg : e.hdg + wrapPi(rd.at(corr.roadS(v.s - m)).hdg - rd.at(e.sRoad).hdg);
+      const c = first ? { x: e.bx, y: e.by } : K.pin, l = first ? m : m - K.pd;
+      return { x: c.x - Math.cos(h) * l, y: c.y - Math.sin(h) * l, z: t.z, hdg: h, pitch: t.pitch, roll: t.roll };
+    };
+    const put = (type, q, col, st) => { q.type = type; CarGL.add(type, q.x, q.y, q.z, q.hdg, q.pitch, q.roll, col, lamp, st, e.dim, 0, e.dist); return q; };
+    let F, R;
+    if (v.cls === 'truck') {
+      F = put('tractor', place(0, 6, true), K.col, steer); const ch = Math.cos(F.hdg), sh = Math.sin(F.hdg); K.pd = 4.7; K.pin = { x: F.x - ch * 1.7, y: F.y - sh * 1.7 };
+      R = put(K.tr, place(2.95, 16.65, false), K.trCol, 0);
+    } else F = R = put(K.type, place(0, v.p.len, true), K.col, steer);
+    if (e.dist < 900) this.lampsGL(v, F, R, e.dist, sc, lamp, night, tun);
+  },
+  /** 등 번짐 — 켜진 등은 셰이더가 칠하고, 여기서는 빛 번짐과 멀리서도 보이는 점만 얹는다 */
+  lampsGL(v, F, R, dist, sc, lamp, night, tun) {
+    const L = CarGL.LAMP, px = Render.H / 720, size = clamp(70 / dist, 0.8, 9) * px, A = CAR_LAMPS[F.type], B = CAR_LAMPS[R.type];
+    const pt = (q, x, y, z) => { const c = Math.cos(q.hdg), s = Math.sin(q.hdg), t = Math.sin(q.pitch); return [q.x + c * x - s * y - c * t * z, q.y + s * x + c * y - s * t * z, q.z + t * x + Math.sin(q.roll) * y + z]; };
+    const facing = Math.cos(F.hdg) * (Render.cx - F.x) + Math.sin(F.hdg) * (Render.cy - F.y), k = sc.timeOfDay === 'night' && !tun ? 1 : 0.5, sd = [-1, 1];
+    Render.layer = 1;
+    if (facing < 0) for (const e of sd) {
+      const q = pt(R, B[3] - 0.06, B[4] * e, B[5]);
+      if (dist > 90 && (night || v.brake)) Render.mark(...q, size * 1.1, size * 0.64, v.brake ? '#ff2a1e' : '#d1241c');
+      if (v.brake) { if (dist < 180) Render.glow(...q, Math.max(size, 3 * px) * 2.8, '#ff4a30', '#ff4a3055', 0.62); } else if (this.G && night && dist < 700) Render.glow(...q, Math.max(size * 1.9, 1.6 * px), '#ff3a26', '#ff3a2655', 0.42 * k);
+    }
+    if (lamp & (L.bl | L.br)) for (const e of sd) if (lamp & (e > 0 ? L.bl : L.br)) {
+      const fr = facing > 0, q = fr ? pt(F, A[0] + 0.06, A[1] * e * 1.05, A[2]) : pt(R, B[3] - 0.06, B[4] * e, B[5]), hz = v.hazard;
+      if (dist > 110 || hz) Render.mark(...q, Math.max(size, hz ? 2.4 * px : 0) * 0.95, Math.max(size, hz ? 2.4 * px : 0) * 0.6, '#ffb020');
+      // 번짐 — 가까이에서만. 비상등은 멀리서도 알아보게
+      const g = hz ? 1 : clamp(1 - (dist - 40) / 120, 0, 1); if (g > 0.02) Render.glow(...q, hz ? Math.max(size, 4 * px) * (night ? 4.5 : 3.2) : size * 2.2, '#ffc040', '#ffa82566', (hz ? 0.8 : 0.7) * g);
+    }
+    if (night) {
+      if (this.G) { const P = (x, y) => pt(F, x, y, 0.12), x0 = A[0] + 0.5; Render.pool(P(x0, 2.6), P(x0, -2.6), P(x0 + 34, -5.2), P(x0 + 34, 5.2), '#ffe9b8', 0.40 * k); }      // 노면에 떨어진 전조등 빛 — 차와 같은 기울기로
+      if (facing > 0) for (const e of sd) Render.glow(...pt(F, A[0] + 0.05, A[1] * e, A[2]), clamp(200 / dist, 1.5, 26) * px, '#fffbe8', '#ffeeb055', 1);
+    }
+    Render.layer = 0;
+  },
+  /** 차에 비치는 빛 — 하늘 · 땅 색과 해. 밤에도 옛 밝기 셈(amb)을 따른다 */
+  carEnv(sc) {
+    const a = this.pal.amb, b = (1 - a) * (sc.timeOfDay === 'night' && !sc.inTunnel ? 0.32 : 0.42), E = this.G ? HwyTerra.E : null, h = (c) => hexRgb(c).map((v) => v / 255), rain = sc.weather === 'rain', S = this.L;
+    return { S, fog: [...h(this.pal.haze), Render.drawDist * 0.95], top: E ? E.top : h(this.pal.top), bot: E ? E.bot : h(this.pal.bot), gnd: [0.23, 0.235, 0.22].map((v) => v * (a * 0.9 + 0.1)), k: [0.60 * a + b, 0.24 * a, (rain ? 0.12 : 0.42) * a, rain || sc.inTunnel || sc.timeOfDay === 'night' ? 0 : 0.55 * a] };
   },
 
   /** 직육면체 — 뒷면을 제거하고 깊이순으로 칠한다. 바퀴·적재함처럼 각진 부분에 쓴다 */

@@ -176,13 +176,14 @@ const CApp = {
     if (this.mode === 'driver' && s) {
       const ch = Math.cos(s.h), sh = Math.sin(s.h), x = s.x + ch * s.len * 0.02 - sh * s.wid * 0.22, y = s.y + sh * s.len * 0.02 + ch * s.wid * 0.22;
       this.dYaw = this.dYaw == null ? s.h : this.dYaw + wrapPi(s.h - this.dYaw) * Math.min(1, dt * 10);
-      this.camPose = { x, y, z: s.z + 1.12 * s.hei / 1.45, yaw: this.dYaw, pitch: (s.p || 0) - 0.06 };
+      this.camPose = { x, y, z: s.z + 1.12 * s.hei / 1.45, yaw: this.dYaw, pitch: (s.p || 0) - 0.06 };      // 운전석도 차와 같은 각으로 기운다
       return;
     }
     if (this.mode === 'follow' && s) {
       const k = 1 - Math.exp(-dt / 0.4);
       this.fYaw = this.fYaw == null ? s.h : this.fYaw + wrapPi(s.h - this.fYaw) * k;
-      const x = s.x - Math.cos(this.fYaw) * 11, y = s.y - Math.sin(this.fYaw) * 11, z = s.z + 4.6;
+      // 카메라는 차에 붙은 막대 끝 — 오르막 · 내리막에서 차가 기운 각만큼 자리와 시선이 함께 기운다
+      const cp = Math.cos(s.p || 0), sp = Math.sin(s.p || 0), bk = 11 * cp + 4.6 * sp, x = s.x - Math.cos(this.fYaw) * bk, y = s.y - Math.sin(this.fYaw) * bk, z = s.z - 11 * sp + 4.6 * cp;
       this.fPos = this.fPos ? this.fPos.map((p, i) => p + ([x, y, z][i] - p) * Math.min(1, k * 2)) : [x, y, z];
       const [px, py, pz] = this.fPos, dx = s.x - px, dy = s.y - py;
       this.camPose = { x: px, y: py, z: pz, yaw: Math.atan2(dy, dx), pitch: Math.atan2(s.z + 1.2 - pz, Math.hypot(dx, dy)) };

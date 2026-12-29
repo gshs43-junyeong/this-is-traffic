@@ -24,7 +24,7 @@ const { chromium } = require('playwright');
           else { const T = HwyFx.TOLL, G = HwyFx.tollGeom(); for (let v = HwyFx.TV; v < T.vRoad - 8; v += 5) for (const f of [-0.95, -0.5, 0, 0.5, 0.95]) at('toll', f * G.half(v, f), v); const nat = site.G.nat; for (let a = nat.a0; a <= nat.a1; a += 7) for (const v of [T.vRoad - 7, T.vRoad, T.vRoad + 7]) { const p = K.P(a, v, nat.z(a)); chk('road', p[0], p[1], p[2]); } }
         }
         for (const G of HwyFx.jx || []) {
-          for (let t = G.t0; t <= G.t1; t += 7) for (const f of [-0.95, -0.4, 0.4, 0.95]) { const w = f * HwyFx.xE(G, t); const p = HwyFx.W(G, t, w); chk('cross', p[0], p[1], HwyFx.zX(G, t)); }
+          for (let t = G.t0; t <= G.t1; t += 7) for (const f of [-0.95, -0.4, 0.4, 0.95]) { const w = f * HwyFx.xW(G, t, Math.sign(f)); const p = HwyFx.W(G, t, w); chk('cross', p[0], p[1], HwyFx.zX(G, t)); }
           for (const { pts: P } of G.strips) for (let i = 0; i + 1 < P.length; i++) { const p = P[i], q = P[i + 1]; for (let f = 0; f < 1; f += 0.125) for (const w of [-3, 0, 3.6]) chk(G.form, lerp(p.x + p.dy * w, q.x + q.dy * w, f), lerp(p.y - p.dx * w, q.y - q.dx * w, f), lerp(p.z, q.z, f)); }
         }
         out[h] = Object.entries(N).map(([k, v]) => k + ' ' + v[1] + '/' + v[0] + (W[k] ? ' max+' + W[k].join('@') : '')).join('  ');

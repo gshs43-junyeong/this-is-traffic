@@ -696,8 +696,12 @@ const App = {
     const nx = Math.sin(g.hdg), ny = -Math.cos(g.hdg);
     let tx = g.x + nx * u * (view === 'high' ? 0.5 : 1);
     let ty = g.y + ny * u * (view === 'high' ? 0.5 : 1);
-    let tz = g.z + rd.crossZ(g, u) + up + (p.rampT > 0 ? p.dz : 0);
-    if (pose) { tx = pose.x - Math.cos(pose.hdg) * back; ty = pose.y - Math.sin(pose.hdg) * back; tz = pose.z + up; }
+    /* ★ 카메라는 차에 붙은 막대 끝에 있다 — 차가 오르막에서 고개를 들면 자리도 시선도 같은 각으로 함께 든다.
+       예전에는 70 m 앞 노면을 겨눠, 경사가 바뀌는 곳마다 화면 속 차만 기울거나 화면만 기울었다 */
+    const tl = pose ? { z: pose.z - Math.tan(pose.pitch || 0) * p.len / 2, pitch: pose.pitch || 0, roll: 0 } : Scene.tilt(p, c, 0, p.len), cp = Math.cos(tl.pitch), sp = Math.sin(tl.pitch);
+    let tz = tl.z - sp * (back - p.len / 2) + cp * up;
+    if (pose) { tx = pose.x - Math.cos(pose.hdg) * back; ty = pose.y - Math.sin(pose.hdg) * back; }
+    { const h = pose ? pose.hdg : g.hdg + (c.dir > 0 ? 0 : Math.PI); tx -= Math.cos(h) * sp * up; ty -= Math.sin(h) * sp * up; }
     /* 상공·추적 시점 카메라가 산속에 묻히지 않게 한다. 굴 안이면 천장 아래로, 땅 위면 지면 위로.
        ★ 그대로 두면 터널 출구 근처에서 카메라가 산 안에 들어가 화면이 지형 면으로 뒤덮였다. */
     if (view !== 'cockpit') {
@@ -707,13 +711,11 @@ const App = {
     // 조향한 쪽을 조금 먼저 본다 — 굽이를 미리 읽게 되어 조작이 붙는다
     const look = (view === 'cockpit' ? 0.85 : 0.35) * p.eps + (view === 'high' ? 0 : 0.10 * (p.steer || 0));
     const yawT = pose ? pose.hdg : g.hdg + (c.dir > 0 ? 0 : Math.PI) + look + (p.rampT > 0 ? -(p.yawRel || 0) : 0);
-    // 앞쪽 도로의 종단경사를 보고 시선을 맞춘다
-    const ahead = c.geo(Math.min(p.s + 70, c.L - 1));
-    const pitchT = (pose ? 0 : Math.atan2((ahead.z - g.z), 70)) * (view === 'high' ? 0.4 : 1) - (view === 'high' ? 0.30 : 0.028);
+    const pitchT = tl.pitch - (view === 'high' ? 0.30 : 0.028);      // 차가 기운 각 + 시점마다 정해진 내려다보는 각
     // 편경사에 더해, 횡가속만큼 차체가 기운다
     const aLat = p.v * p.v * Math.abs(g.kap) * sgn(g.kap) * c.dir;
     // 편경사 + 횡가속 + 조향입력. 조향에 직접 묶인 롤이 꺾는 감각을 만든다.
-    const rollT = pose ? 0 : (view === 'cockpit' ? -g.e * 0.75 : -g.e * 0.35) * c.dir
+    const rollT = pose ? 0 : tl.roll * (view === 'high' ? 0.5 : 1)
       + clamp(aLat * 0.020, -0.13, 0.13)
       - (p.steer || 0) * (view === 'high' ? 0.010 : 0.055) * clamp(p.v / 22, 0, 1);
 
@@ -722,8 +724,8 @@ const App = {
     const tau = view === 'cockpit' ? 0.04 : 0.10;
     cam.x = approach(cam.x, tx, tau, dt); cam.y = approach(cam.y, ty, tau, dt); cam.z = approach(cam.z, tz, tau, dt);
     cam.yaw += wrapPi(yawT - cam.yaw) * (1 - Math.exp(-dt / (view === 'cockpit' ? 0.05 : 0.13)));
-    cam.pitch = approach(cam.pitch, pitchT, 0.18, dt);
-    cam.roll = approach(cam.roll, rollT, 0.22, dt);
+    cam.pitch = approach(cam.pitch, pitchT, tau, dt);      // 자리와 같은 빠르기로 — 어긋나면 차가 화면에서 위아래로 흔들린다
+    cam.roll = approach(cam.roll, rollT, 0.14, dt);
     // 가감속에 따라 카메라가 앞뒤로 밀린다 (같은 스프링에 얹는다)
     const surgeT = clamp((p.a || 0) * -0.09, -0.45, 0.55);
     this.surge = approach(this.surge || 0, surgeT, 0.22, dt);

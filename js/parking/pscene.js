@@ -1,13 +1,13 @@
 /* =============================================================================
    pscene.js — 주차장 3D 렌더
 
-   구조물(슬래브 · 기둥 · 벽 · 경사로 · 주차선)과 세워 둔 차는 거의 안 바뀌므로
+   구조물(슬래브 · 기둥 · 벽 · 경사로 · 주차선)은 거의 안 바뀌므로
    세계 좌표 정점을 GPU 에 한 번만 올려 두고 시점 행렬만 바꿔 그린다.
    ★ 매 프레임 JS 에서 정점을 카메라 좌표로 바꾸는 render.js 의 길로 수천 면의 구조물을
-     그리면 프레임 대부분을 변환에 쓴다. 움직이는 차만 그 길(Render.fill)로 그린다.
+     그리면 프레임 대부분을 변환에 쓴다. 사람 · 차단기 같은 작은 것만 그 길(Render.fill)로 그린다.
    두 길은 같은 투영식 · 같은 깊이 버퍼를 써서 서로 정확히 가린다.
    층마다 정점 구간을 나눠 두어, 단면 보기(위층 숨김)는 그릴 구간 끝만 바꾼다.
-   세워 둔 차는 면마다 정해진 칸(정점 구간)을 갖고, 차가 들고 날 때 그 칸만 고쳐 올린다.
+   자동차는 세워 둔 것까지 carmodel.js 가 인스턴스로 그린다.
    ========================================================================== */
 'use strict';
 
@@ -31,82 +31,10 @@ function faceLit(nx, ny, nz, covered) {
   return 0.52 + 0.26 * Math.max(0, nz) + 0.42 * Math.max(0, d);
 }
 
-/* ---------- 차 메쉬 ---------- */
-const PPROF = {
-  mini: [[-1, 0.88, 0.34, 0.92], [-0.86, 0.97, 0.32, 1.46], [0.18, 1, 0.32, 1.52], [0.52, 0.97, 0.32, 1.02], [1, 0.88, 0.36, 0.9]],
-  sedan: [[-1, 0.80, 0.30, 0.80], [-0.82, 0.96, 0.28, 0.98], [-0.48, 1, 0.27, 1.40], [0.06, 1, 0.27, 1.43], [0.36, 0.99, 0.27, 1.04], [0.76, 0.94, 0.28, 0.86], [1, 0.82, 0.32, 0.78]],
-  suv: [[-1, 0.9, 0.38, 1.02], [-0.9, 0.98, 0.36, 1.62], [0.26, 1, 0.36, 1.70], [0.52, 0.98, 0.36, 1.18], [0.86, 0.95, 0.38, 1.02], [1, 0.88, 0.42, 0.96]],
-  van: [[-1, 0.92, 0.36, 1.1], [-0.93, 0.98, 0.34, 1.82], [0.56, 1, 0.34, 1.86], [0.80, 0.97, 0.36, 1.26], [1, 0.9, 0.4, 1.02]],
-};
-const GLASS = '#232a33';
-/**
- * 차 한 대를 emit.quad(a,b,c,d,col) 로 내보낸다. 모든 면을 낸다(깊이 버퍼가 가린다).
- * 반환: 쓴 사각형 수
- */
-function carMesh(emit, v, x, y, z, h, p, covered, full) {
-  const prof = PPROF[v.cls.key], L = v.len / 2, Wd = v.wid / 2, Hk = v.hei / (v.cls.key === 'sedan' ? 1.43 : v.cls.key === 'suv' ? 1.70 : v.cls.key === 'van' ? 1.86 : 1.52);
-  const ch = Math.cos(h), sh = Math.sin(h), cp = Math.cos(p), sp = Math.sin(p);
-  const fx = ch * cp, fy = sh * cp, fz = sp, lx = -sh, ly = ch, ux = -ch * sp, uy = -sh * sp, uz = cp;
-  const P = (a, b, c) => [x + fx * a + lx * b + ux * c, y + fy * a + ly * b + uy * c, z + fz * a + uz * c];
-  const col = v.color;
-  const tone = (nx, ny, nz) => shade(col, faceLit(nx, ny, nz, covered));
-  const n = prof.length - 1;
-  let q = 0;
-  const sideL = tone(lx, ly, 0), sideR = tone(-lx, -ly, 0);
-  for (let i = 0; i < n; i++) {
-    const A = prof[i], B = prof[i + 1];
-    const ax = A[0] * L, bx = B[0] * L, aw = A[1] * Wd, bw = B[1] * Wd;
-    const az0 = A[2] * Hk, az1 = A[3] * Hk, bz0 = B[2] * Hk, bz1 = B[3] * Hk;
-    const s = (bz1 - az1) / Math.max(0.05, bx - ax), nl = 1 / Math.sqrt(1 + s * s);
-    emit.quad(P(ax, -aw, az1), P(bx, -bw, bz1), P(bx, bw, bz1), P(ax, aw, az1), tone(-s * nl * fx, -s * nl * fy, nl));
-    emit.quad(P(ax, aw, az0), P(bx, bw, bz0), P(bx, bw, bz1), P(ax, aw, az1), sideL);
-    emit.quad(P(ax, -aw, az0), P(bx, -bw, bz0), P(bx, -bw, bz1), P(ax, -aw, az1), sideR);
-    q += 3;
-    if (az1 - az0 > 0.95 * Hk && bz1 - bz0 > 0.95 * Hk && full) {     // 옆유리 (캐빈)
-      const gh = 0.42 * Hk;
-      emit.quad(P(ax, aw + 0.012, az1 - gh), P(bx, bw + 0.012, bz1 - gh), P(bx, bw + 0.012, bz1 - 0.06), P(ax, aw + 0.012, az1 - 0.06), GLASS);
-      emit.quad(P(ax, -aw - 0.012, az1 - gh), P(bx, -bw - 0.012, bz1 - gh), P(bx, -bw - 0.012, bz1 - 0.06), P(ax, -aw - 0.012, az1 - 0.06), GLASS);
-      q += 2;
-    }
-  }
-  const F = prof[n], R = prof[0];
-  emit.quad(P(F[0] * L, -F[1] * Wd, F[2] * Hk), P(F[0] * L, F[1] * Wd, F[2] * Hk), P(F[0] * L, F[1] * Wd, F[3] * Hk), P(F[0] * L, -F[1] * Wd, F[3] * Hk), tone(fx, fy, 0));
-  emit.quad(P(R[0] * L, -R[1] * Wd, R[2] * Hk), P(R[0] * L, R[1] * Wd, R[2] * Hk), P(R[0] * L, R[1] * Wd, R[3] * Hk), P(R[0] * L, -R[1] * Wd, R[3] * Hk), tone(-fx, -fy, 0));
-  q += 2;
-  if (full) {
-    // 앞 · 뒷유리 — 지붕선이 가장 가파르게 오르내리는 구간
-    let iB = -1, dB = 0.05, iW = -1, dW = 0.05;
-    for (let i = 0; i < n; i++) {
-      const d = (prof[i + 1][3] - prof[i][3]) * Hk;
-      if (d > dB) { dB = d; iB = i; }
-      if (-d > dW) { dW = -d; iW = i; }
-    }
-    for (const i of [iB, iW]) {
-      if (i < 0) continue;
-      const A = prof[i], B = prof[i + 1];
-      emit.quad(P(A[0] * L, -A[1] * Wd * 0.86, A[3] * Hk + 0.012), P(B[0] * L, -B[1] * Wd * 0.86, B[3] * Hk + 0.012),
-        P(B[0] * L, B[1] * Wd * 0.86, B[3] * Hk + 0.012), P(A[0] * L, A[1] * Wd * 0.86, A[3] * Hk + 0.012), GLASS);
-      q++;
-    }
-    // 등화 — 뒤는 빨간 후미등, 앞은 흰 전조등 (마구리 면 바로 바깥)
-    const lz0 = Math.max(R[2], F[2]) * Hk + 0.28, lz1 = lz0 + 0.14;
-    for (const sd of [-1, 1]) {
-      const yr = R[1] * Wd * 0.62 * sd, yf = F[1] * Wd * 0.6 * sd;
-      emit.quad(P(R[0] * L - 0.012, yr - 0.2, lz0), P(R[0] * L - 0.012, yr + 0.2, lz0), P(R[0] * L - 0.012, yr + 0.2, lz1), P(R[0] * L - 0.012, yr - 0.2, lz1), '#a4241c');
-      emit.quad(P(F[0] * L + 0.012, yf - 0.18, lz0), P(F[0] * L + 0.012, yf + 0.18, lz0), P(F[0] * L + 0.012, yf + 0.18, lz1), P(F[0] * L + 0.012, yf - 0.18, lz1), '#e9eef2');
-      q += 2;
-    }
-    // 바퀴 — 옆면 하나와, 앞뒤에서 볼 때의 두께 한 장 (옆면만 두면 앞 · 뒤에서 가는 막대로 보였다). 앞바퀴는 조향각만큼 돌린다
-    const wr = 0.33, st = v.mode === 'parked' ? 0 : v.steer || 0, cs = Math.cos(st), ss = Math.sin(st);
-    for (const wx of [L * 0.6, -L * 0.6]) for (const sd of [1, -1]) {
-      // 바퀴 면을 차체 옆면보다 조금 안쪽에 두면 문턱 아래로만 보여 바퀴집처럼 보인다
-      const f = wx > 0, c = f ? cs : 1, s = f ? ss : 0, W = (a, b, z) => P(wx + a * c - b * s, (Wd - 0.13) * sd + a * s + b * c, z), t = -0.21 * sd;
-      emit.quad(W(-wr, 0, 0.03), W(wr, 0, 0.03), W(wr, 0, wr * 1.6), W(-wr, 0, wr * 1.6), '#1c1e21');
-      emit.quad(W(0, 0, 0.03), W(0, t, 0.03), W(0, t, wr * 1.5), W(0, 0, wr * 1.5), '#17191b');
-      q += 2;
-    }
-  }
-  return q;
+/** 자동차에 비치는 빛 (carmodel.js) — 건물 면과 같은 해 · 하늘 셈(faceLit)을 쓴다. far: 안개 거리 */
+function carEnv(fog, far) {
+  const N = PNIGHT;
+  return { S: SUN, k: N ? [0.32, 0.08, 0, 0] : [0.52, 0.26, 0.42, 0.5], sh: N ? 0.45 : 0.42, fog: [...(fog || [0.72, 0.78, 0.84]), far], top: N ? [0.03, 0.05, 0.10] : [0.42, 0.58, 0.78], bot: N ? [0.12, 0.15, 0.22] : [0.80, 0.85, 0.89], gnd: N ? [0.06, 0.065, 0.075] : [0.27, 0.28, 0.27] };
 }
 
 /* ---------- 정적 메쉬 ---------- */
@@ -147,7 +75,6 @@ const PScene = {
   init(G, sim, night) {
     this.G = G; this.sim = sim; PNIGHT = !!night;
     this.buildStatic();
-    this.buildSlots();
     this.uploaded = false;
   },
 
@@ -567,55 +494,6 @@ const PScene = {
     for (const [a, b] of segs) M.box(a, y - 0.11, z, b, y + 0.11, z + h, col, covered, true);
   },
 
-  /* ---------- 세워 둔 차 칸 ---------- */
-  buildSlots() {
-    const G = this.G;
-    this.SLOT = 40 * 6;          // 차 한 대 최대 사각형 수 × 6 정점 (등화 · 바퀴 포함)
-    // 층 순서대로 칸을 둔다 — 층 구간이 이어지게
-    const order = G.stalls.slice().sort((a, b) => a.level - b.level || a.id - b.id);
-    this.slotOf = new Map();
-    this.lvSlotEnd = new Array(G.NL).fill(0);
-    order.forEach((s, k) => { this.slotOf.set(s.id, k); this.lvSlotEnd[s.level] = (k + 1); });
-    for (let i = 1; i < G.NL; i++) this.lvSlotEnd[i] = Math.max(this.lvSlotEnd[i], this.lvSlotEnd[i - 1]);
-    const N = order.length * this.SLOT;
-    this.sP = new Float32Array(Math.max(3, N * 3)); this.sC = new Uint8Array(Math.max(4, N * 4));
-    this.slotCar = new Array(order.length).fill(null);
-    this.slotDirty = new Set();
-    this.allSlotsDirty = true;
-  },
-  writeSlot(k, v) {
-    const S = this.SLOT, P = this.sP, C = this.sC;
-    let i = k * S;
-    const end = i + S;
-    if (v) {
-      const lv = this.G.levels[v.stall.level];
-      const covered = lv.under ? 2 : v.stall.level < this.G.NL - 1 ? 1 : 0;
-      const em = {
-        quad: (a, b, c, d, style) => {
-          if (i + 6 > end) return;
-          const col = Render.color(style);
-          for (const q of [a, b, c, a, c, d]) {
-            P[i * 3] = q[0]; P[i * 3 + 1] = q[1]; P[i * 3 + 2] = q[2];
-            C[i * 4] = col[0]; C[i * 4 + 1] = col[1]; C[i * 4 + 2] = col[2]; C[i * 4 + 3] = 255;
-            i++;
-          }
-        },
-      };
-      carMesh(em, v, v.x, v.y, v.z, v.h, 0, covered, true);
-      // 그림자 (차 밑 어두운 판)
-    }
-    for (; i < end; i++) { P[i * 3] = P[i * 3 + 1] = P[i * 3 + 2] = 0; C[i * 4 + 3] = 0; }
-  },
-  syncSlots() {
-    const G = this.G;
-    // 면 상태와 칸 내용을 맞춘다 (바뀐 칸만)
-    for (const s of G.stalls) {
-      const k = this.slotOf.get(s.id);
-      const v = s.car && s.car.mode === 'parked' && s.car.stall === s ? s.car : null;
-      if (this.slotCar[k] !== v) { this.slotCar[k] = v; this.writeSlot(k, v); this.slotDirty.add(k); }
-    }
-  },
-
   /* ---------- GL ---------- */
   initGL(gl) {
     const VS = 'attribute vec3 p;attribute vec4 c;uniform vec3 E;uniform vec3 R;uniform vec3 U;uniform vec3 F;uniform vec2 f;uniform vec2 d;uniform vec4 fog;varying vec4 v;varying vec4 g;' +
@@ -630,7 +508,7 @@ const PScene = {
     this.loc = {};
     for (const u of ['E', 'R', 'U', 'F', 'f', 'd', 'fog']) this.loc[u] = gl.getUniformLocation(pr, u);
     this.loc.p = gl.getAttribLocation(pr, 'p'); this.loc.c = gl.getAttribLocation(pr, 'c');
-    this.buf = { sp: gl.createBuffer(), sc: gl.createBuffer(), cp: gl.createBuffer(), cc: gl.createBuffer() };
+    this.buf = { sp: gl.createBuffer(), sc: gl.createBuffer() };
     this.gl = gl;
     this.uploaded = false;
   },
@@ -638,30 +516,12 @@ const PScene = {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.sp); gl.bufferData(gl.ARRAY_BUFFER, this.mesh.P, gl.STATIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.sc); gl.bufferData(gl.ARRAY_BUFFER, this.mesh.C, gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cp); gl.bufferData(gl.ARRAY_BUFFER, this.sP, gl.DYNAMIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cc); gl.bufferData(gl.ARRAY_BUFFER, this.sC, gl.DYNAMIC_DRAW);
-    this.uploaded = true; this.slotDirty.clear();
-  },
-  flushSlots() {
-    const gl = this.gl;
-    if (!this.slotDirty.size) return;
-    if (this.slotDirty.size > 40) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cp); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.sP);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cc); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.sC);
-    } else {
-      const S = this.SLOT;
-      for (const k of this.slotDirty) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cp); gl.bufferSubData(gl.ARRAY_BUFFER, k * S * 12, this.sP.subarray(k * S * 3, (k + 1) * S * 3));
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.cc); gl.bufferSubData(gl.ARRAY_BUFFER, k * S * 4, this.sC.subarray(k * S * 4, (k + 1) * S * 4));
-      }
-    }
-    this.slotDirty.clear();
+    this.uploaded = true;
   },
   /** Render.glFlush 가 화면을 지운 직후 부른다 */
   drawStatic(gl, n, F) {
     if (!this.prog) return;
     if (!this.uploaded) this.upload();
-    this.flushSlots();
     const L = this.loc, W = gl.canvas.width, H = gl.canvas.height;
     gl.useProgram(this.prog);
     gl.uniform3f(L.E, Render.cx, Render.cy, Render.cz);
@@ -681,8 +541,6 @@ const PScene = {
     const cut = this.cut;
     const end = this.gStart[cut + 2];
     draw(this.buf.sp, this.buf.sc, 0, end);
-    const sEnd = this.lvSlotEnd[cut] * this.SLOT;
-    draw(this.buf.cp, this.buf.cc, 0, sEnd);
     gl.disableVertexAttribArray(L.p); gl.disableVertexAttribArray(L.c);
   },
 
@@ -693,27 +551,18 @@ const PScene = {
     Render.drawDist = 5000;
     Render.setup(ctx, W, H, cam);
     this.cut = opt.cut;
-    this.syncSlots();
-    if (Render.gl) { ctx.clearRect(0, 0, W, H); Render.glBegin(); }
+    if (Render.gl) { ctx.clearRect(0, 0, W, H); Render.glBegin(); CarGL.begin(); }
     this.sky(opt.skyCtx || ctx, W, H, cam);
     const zCut = G.levels[opt.cut].z + G.H * 0.98;
     const em = { quad: (a, b, c, d, style) => { Render.begin(); Render.add(a[0], a[1], a[2]); Render.add(b[0], b[1], b[2]); Render.add(c[0], c[1], c[2]); Render.add(d[0], d[1], d[2]); Render.fill(style); } };
+    const roof = Render.cz > G.levels[G.NL - 1].z + 6;      // 하늘에서 볼 때 덮인 층의 차는 난간 틈으로만 보인다 — 낮은 단계로
     for (const v of sim.cars) {
-      if (v.mode === 'parked' || v.mode === 'done' || v === opt.hide) continue;
-      if (v.z > zCut - 0.6) continue;
-      const dist = Render.depth(v.x, v.y, v.z);
-      if (dist < -6 || dist > 900) continue;
-      const lv = this.lvAt(v.z);
-      const covered = G.levels[lv].under ? 2 : lv < G.NL - 1 ? 1 : 0;
-      // 그림자
-      Render.layer = 3; ctx.globalAlpha = 0.35;
-      const ch = Math.cos(v.h), sh = Math.sin(v.h), hl = v.len * 0.5, hw = v.wid * 0.5;
-      Render.begin();
-      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) Render.add(v.x + ch * hl * a - sh * hw * b, v.y + sh * hl * a + ch * hw * b, v.z + 0.03 + Math.tan(v.p) * hl * a);
-      Render.fill('#000000');
-      ctx.globalAlpha = 1; Render.layer = 0;
-      carMesh(em, v, v.x, v.y, v.z, v.h, v.p, covered, dist < 260);
-      this.lights(v, opt.time, dist);
+      if (v.mode === 'done' || v === opt.hide) continue;
+      const pk = v.mode === 'parked', lv = pk && v.stall ? v.stall.level : this.lvAt(v.z);
+      if (pk && v.stall ? lv > opt.cut : v.z > zCut - 0.6) continue;
+      const dist = Render.depth(v.x, v.y, v.z); if (dist < -6 || dist > 1500) continue;
+      const cover = G.levels[lv].under ? 2 : lv < G.NL - 1 ? 1 : 0, go = !pk || v.leaving, b = go ? v.blink || (v.mode === 'drive' ? v.tblink : 0) : 0, L = CarGL.LAMP;
+      addCar(v, dist, cover, go && (this.dark || cover > 0), b && (Math.floor((opt.time + v.blinkPhase) * 1.7) & 1) ? (b === 2 ? L.bl | L.br : b > 0 ? L.bl : L.br) : 0, roof && cover ? 0.3 : 1);
       if (v === opt.sel && !opt.follow) this.selMark(v);
     }
     if (G.mech) this.mechLifts(em, opt.dt);
@@ -745,13 +594,6 @@ const PScene = {
       if (dist < 0.5 || dist > 260) continue;
       this.person(em, p, dist);
     }
-    // 세워 둔 차 중 나가려는 차 (깜빡이)
-    for (const v of sim.cars) {
-      if (v.mode !== 'parked' || !v.leaving || v.z > zCut) continue;
-      this.lights(v, opt.time, Render.depth(v.x, v.y, v.z));
-      if (v === opt.sel) this.selMark(v);
-    }
-    if (opt.sel && opt.sel.mode === 'parked' && !opt.sel.leaving) this.selMark(opt.sel);
     // 차단기 막대
     for (const ed of G.gated) {
       const g = ed.gate;
@@ -806,7 +648,7 @@ const PScene = {
       }
     }
     this.dark = PNIGHT;
-    if (Render.gl) { Render.preFlush = (gl, n, F) => this.drawStatic(gl, n, F); Render.glFlush(); }
+    if (Render.gl) { Render.preFlush = (gl, n, F) => this.drawStatic(gl, n, F); Render.carEnv = carEnv(this.fogCol, 500); Render.glFlush(); }
   },
   /** 회전한 상자 (윗면 + 네 옆면) */
   obox(em, cx, cy, z0, h, hl, hw, hh, col) {
@@ -843,33 +685,6 @@ const PScene = {
       Render.begin(); Render.add(...A); Render.add(...B); Render.add(...C); Render.add(...D); Render.fill('#5fd0ff');
     }
     Render.layer = 0;
-  },
-  lights(v, t, dist) {
-    if (dist > 400) return;
-    const ch = Math.cos(v.h), sh = Math.sin(v.h), L = v.len / 2, w = v.wid * 0.38;
-    const zT = 0.82 * v.hei / 1.45;
-    const rx = v.x - ch * (L + 0.02), ry = v.y - sh * (L + 0.02);
-    const px = Render.H / 720, sz = clamp(60 / Math.max(dist, 1), 1.2, 7) * px;
-    for (const sd of [-1, 1]) {
-      const lx = rx - sh * w * sd, ly = ry + ch * w * sd;
-      Render.mark(lx, ly, v.z + zT, sz * 1.3, sz * 0.7, v.brake ? '#ff2a1e' : '#8e1a15');
-      if (v.brake) Render.glow(lx, ly, v.z + zT, sz * 3.2, '#ff4a30', '#ff4a3055', 0.6);
-      if (v.rev) { Render.mark(rx - sh * w * 0.5 * sd, ry + ch * w * 0.5 * sd, v.z + zT - 0.1, sz, sz * 0.6, '#f4f4ff'); Render.glow(rx - sh * w * 0.5 * sd, ry + ch * w * 0.5 * sd, v.z + zT - 0.1, sz * 3, '#ffffff', '#ffffff44', 0.5); }
-      // 전조등 (지하 · 덮인 층에서는 늘 켠다)
-      const fxp = v.x + ch * (L + 0.02) - sh * w * sd, fyp = v.y + sh * (L + 0.02) + ch * w * sd;
-      Render.mark(fxp, fyp, v.z + zT * 0.82, sz * 1.2, sz * 0.6, '#fff8e0');
-      if (this.dark) Render.glow(fxp, fyp, v.z + zT * 0.82, sz * 4, '#fff4d0', '#fff4d044', 0.55);
-    }
-    const bl = v.blink || (v.mode === 'drive' ? v.tblink : 0);
-    if (bl && (Math.floor((t + v.blinkPhase) * 1.7) & 1)) {
-      const sides = bl === 2 ? [1, -1] : [bl];       // 2 = 비상등 (양쪽)
-      for (const bs of sides) for (const end of [1, -1]) {
-        const bl = bs;
-        const ex = v.x + ch * L * end * 0.98 - sh * v.wid * 0.5 * bl, ey = v.y + sh * L * end * 0.98 + ch * v.wid * 0.5 * bl;
-        Render.mark(ex, ey, v.z + zT * 0.9, sz, sz * 0.7, '#ffa825');
-        Render.glow(ex, ey, v.z + zT * 0.9, sz * 3, '#ffa825', '#ffa82544', 0.5);
-      }
-    }
   },
   sky(ctx, W, H, cam) {
     const G = this.G;

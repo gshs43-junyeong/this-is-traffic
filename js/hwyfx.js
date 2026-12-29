@@ -122,7 +122,7 @@ const HwyFx = {
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = (Math.floor(x / 64) + a) + ',' + (Math.floor(y / 64) + b); if (!H.has(k)) H.set(k, []); H.get(k).push(q); }
     };
     (this.jx || []).forEach((G) => {
-      const lim = G.form === 'diamond' ? G.c0 - 12 : G.BR + 2; for (let t = G.t0; t <= G.t1; t += 8) if (Math.abs(t) > G.c0 - 24) { const p = this.W(G, t, 0); put('x' + G.key, p[0], p[1], this.zX(G, t), this.xE(G, t) + 0.5, G.nx, G.ny, Math.abs(t) <= lim); }      // 다리 끝 곁은 깎기만(cut) — 쌓으면 밑의 연결로가 묻힌다
+      const lim = G.form === 'diamond' ? G.c0 - 12 : G.BR + 2; for (let t = G.t0; t <= G.t1; t += 8) if (Math.abs(t) > G.c0 - 24) { const p = this.W(G, t, 0); put('x' + G.key, p[0], p[1], this.zX(G, t), Math.max(this.xW(G, t, 1), this.xW(G, t, -1)) + 0.5, G.nx, G.ny, Math.abs(t) <= lim); }      // 다리 끝 곁은 깎기만(cut) — 쌓으면 밑의 연결로가 묻힌다
       // ★ 고리는 제 위를 넘는다 — 앞뒤 반을 다른 길로 적는다. 한 길로 적으면 가장 가까운 표본 하나가 위층이 되어 아래층이 땅에 묻혔다
       const line = (id, P, h) => { for (let i = 0; i < P.length; i++) {
         const p = P[i], n = P[i + 1] || p, m = Math.max(1, Math.ceil(Math.hypot(n.x - p.x, n.y - p.y) / 2.5));      // 2.5 m 마다 — 성기면 표본 사이에서 땅이 노면을 덮는다
@@ -395,42 +395,70 @@ const HwyFx = {
     return true;
   },
   /** 한 줄의 교각 — at(w): 가로 w 자리의 세계 점, ws: 바라는 기둥 자리들. 막힌 기둥은 안쪽이면 빼고 바깥이면 길 밖까지 벌려 세운 뒤 코핑으로 잇는다 */
-  pierSet(at, ws, top, hdg, size, own, d, color) {
-    const lo = ws[0], hi = ws[ws.length - 1], out = [], r = size * 0.7, gnd = (p) => this.ground(p[0], p[1]);
-    const c = at((lo + hi) / 2); if (top - gnd(c) < 1.2) return;
+  pierSet(at, ws, top, hdg, size, own, d, color) { const w = this.pierPlan(at, ws, top, size, own); if (w) this.pierDraw(at, w, top, hdg, size, own, d, color); return !!w; },
+  /** 기둥을 세울 가로 자리들 — 세울 수 없으면 null */
+  pierPlan(at, ws, top, size, own) {
+    const lo = ws[0], hi = ws[ws.length - 1], out = [], r = size * 0.7;
+    { const c = at((lo + hi) / 2); if (top - this.ground(c[0], c[1]) < 1.2) return null; }
     const ok = (w) => { const p = at(w); return this.clearAt(p[0], p[1], r, top, own); };
     for (const w of ws) if (ok(w)) out.push(w);
     if (out.length < ws.length) {
       const go = (w, sg) => { for (let k = 0; k <= 26; k += 0.5) if (ok(w + sg * k)) return w + sg * k; return null; };
-      if (ws.length === 1) { out.length = 0; const a = go(lo - 3, -1), b = go(hi + 3, 1); if (a == null || b == null) return; out.push(a, b); }
-      else { if (!out.includes(lo)) { const a = go(lo, -1); if (a == null) return; out.unshift(a); } if (!out.includes(hi)) { const b = go(hi, 1); if (b == null) return; out.push(b); } }
+      if (ws.length === 1) { out.length = 0; const a = go(lo - 3, -1), b = go(hi + 3, 1); if (a == null || b == null) return null; out.push(a, b); }
+      else { if (!out.includes(lo)) { const a = go(lo, -1); if (a == null) return null; out.unshift(a); } if (!out.includes(hi)) { const b = go(hi, 1); if (b == null) return null; out.push(b); } }
     }
+    return out;
+  },
+  pierDraw(at, out, top, hdg, size, own, d, color) {
     const L = Math.min(...out), R = Math.max(...out), one = R - L < 0.1, cap = 1.4, col = color || '#b9b6ad';
     for (const w of out) {
-      const p = at(w), g = Math.min(gnd(p), top - 0.5);
+      const p = at(w), g = Math.min(this.ground(p[0], p[1]), top - 0.5);
       if (this.pierLog) this.pierLog.push([p[0], p[1], size / 2, top, own]);
       Scene.box(this.ctx || Render.ctx, p[0], p[1], g - 1, hdg, size, size, top - cap - g + 1, 0, col, 1, d, true);
     }
     { const m = at((L + R) / 2); Scene.box(this.ctx || Render.ctx, m[0], m[1], top - cap, hdg, size * 1.15, one ? 5.2 : R - L + size * 1.4, cap, 0, col, 1, d, false); }
   },
+  /**
+   * 다리 도막 정하기 — h[i]: 점 i 가 땅에서 뜬 가장 큰 높이, force(i): 도막 i 는 무조건 다리. 돌려주는 값: 도막마다 1(다리) · 0
+   * ★ 도막마다 따로 정하지 말 것. 흙쌓기가 끝나는 한 칸에서 한쪽 끝만 떠 있으면 거더도 난간도 빠져 다리가 끊어져 보였다
+   */
+  decks(h, force, step) {
+    const n = h.length - 1, br = new Uint8Array(n), gap = Math.round(28 / step), run = (v, f) => { for (let i = 0, j; i < n; i = j) { for (j = i + 1; j < n && br[j] === br[i];) j++; if (br[i] === v) f(i, j); } };
+    for (let i = 0; i < n; i++) br[i] = (force && force(i)) || Math.max(h[i], h[i + 1]) > 1.6 ? 1 : 0;
+    run(0, (i, j) => { if (i > 0 && j < n && j - i <= gap) br.fill(1, i, j); });      // 짧은 틈은 잇는다
+    const e = br.slice(); for (let i = 0; i < n; i++) if (!e[i] && (e[i - 1] || e[i + 1])) br[i] = 1;      // 양 끝은 한 칸 더 — 흙 속으로 들어간 뒤에 끝난다
+    return br;
+  },
+  /** 다리 끝의 받침벽 — 흙과 거더 사이를 막는다. p: 끝의 한가운데 [x, y, z], g: 바닥 */
+  abutment(x, y, z, g, hdg, wid, d) { if (z - g > 0.9) Scene.box(this.ctx || Render.ctx, x, y, g - 1, hdg, 1.4, wid, z - 0.06 - g + 1, 0, '#a9a69d', 1, d, false); },
+  /** 길 하나의 다리 계획 — 도막 · 받침벽 · 교각 자리. 땅이 바뀌지 않는 한 한 번만 */
+  deckPlan(pts, o) {
+    const rd = this.road, key = rd.hg || rd; if (pts._dk && pts._dk.key === key) return pts._dk;
+    const n = pts.length, h = new Float32Array(n), lo = new Float32Array(n), len = [0];
+    for (let i = 0; i < n; i++) { const p = pts[i]; h[i] = -1e9; lo[i] = 1e9; for (const w of [-this.wL(p), 0, this.wR(p)]) { const q = this.side(p, w), g = this.ground(q[0], q[1]); h[i] = Math.max(h[i], p.z - g); lo[i] = Math.min(lo[i], g); } if (i) len.push(len[i - 1] + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)); }
+    const br = this.decks(h, o.bridge, len[n - 1] / Math.max(1, n - 1)), ends = [], piers = [];
+    let last = null; const gap = o.pierGap || 32;
+    for (let i = 0; i < n; i++) {
+      const L = i > 0 && br[i - 1], R = i < n - 1 && br[i]; if (!L && !R) { last = null; continue; }
+      if (L !== R && i > 0 && i < n - 1) { const s = R ? 1 : -1; let k = i; for (let q = 0; q < 3 && h[k] < 1.6 && k + s > 0 && k + s < n - 1; q++) k += s; ends.push([k, lo[k]]); last = len[i]; continue; }      // 뜨기 시작하는 자리에
+      if (last == null) last = len[i] - gap / 2;
+      // 세울 수 없는 자리(밑으로 길이 지난다 · 다른 다리에 얹혔다)는 다음 점에서 다시 — 건너뛰면 그 뒤로 한참 받침이 없었다
+      if (len[i] - last < gap || (o.noPier && o.noPier(i)) || pts[i].lo) continue; const p = pts[i], ws = this.pierPlan((w) => this.side(p, w), [0.3], p.z - 1.8, 1.5, o.id); if (ws) { piers.push([i, ws]); last = len[i]; }
+    }
+    return pts._dk = { key, br, ends, piers };
+  },
   /** 연결로 한 점의 왼쪽 · 오른쪽 포장 끝 — h: 차로 반폭, sr: 오른쪽 길어깨 */
   wL(p) { return p.h + RAMP_SH_IN; }, wR(p) { return p.h + p.sr; },
-  stripIn(pts, wl, wr, o, d) {
-    const ctx = this.ctx, night = this.sc.timeOfDay === 'night', pierC = '#b9b6ad';
+  stripIn(all, wl, wr, o, d) {
+    const night = this.sc.timeOfDay === 'night', K = this.deckPlan(all, o), n = all.length, st = o.step || 1, dOf = (p) => Math.max(1, Render.distTo([p.x, p.y, p.z])), out = (p) => { const q = Render.depth(p.x, p.y, p.z); return q < -60 || q > Render.drawDist + 300; };
     let run = 0;
-    /* 다리 위 노면은 콘크리트 — 뜬 높이가 문턱을 오르내려도 색이 얼룩지지 않게 4 도막보다 짧은 다리 · 틈은 이웃에 맞춘다 */
-    const cb = []; for (let i = 0; i + 1 < pts.length; i++) {
-      let h = -1; for (const f of [-1, 1]) { const e = (p) => { const q = this.side(p, f < 0 ? -this.wL(p) : this.wR(p)); return p.z - this.ground(q[0], q[1]); }; h = Math.max(h, Math.min(e(pts[i]), e(pts[i + 1]))); }
-      cb.push(h > 2.6 || !!(o.bridge && o.bridge(i)));
-    }
-    for (const want of [false, true]) for (let i = 0, j; i < cb.length; i = j) { for (j = i + 1; j < cb.length && cb[j] === cb[i];) j++; if (cb[i] === want && j - i < 4 && i > 0 && j < cb.length) cb.fill(!want, i, j); }
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const a = pts[i], b = pts[i + 1];
+    for (let i = 0, j; i + 1 < n; i = j) {
+      j = Math.min(n - 1, i + st); let br = 0; for (let k = i; k < j; k++) br |= K.br[k]; const lastI = j - 1;      // 멀면 몇 점씩 건너뛴다 — 다리인지는 그 사이 하나라도
+      const a = all[i], b = all[j], any = (f) => { for (let k = i; k <= lastI; k++) if (f(k)) return true; return false; };
       const seg = Math.hypot(b.x - a.x, b.y - a.y); run += seg;
-      const depth = Render.depth(a.x, a.y, a.z);
-      if (depth < -60 || depth > Render.drawDist + 300) continue;
-      d = Math.max(1, Render.distTo([a.x, a.y, a.z]));   // 안개는 이 조각까지의 거리로
-      const asph = cb[i] ? Scene.haze(shade(Scene.pal.conc, 0.97 + ihash(Math.floor(run / 6)) * 0.06), d) : Scene.roadTone(run, d), bar = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
+      if (out(a)) continue;
+      d = dOf(a);   // 안개는 이 조각까지의 거리로
+      const asph = br ? Scene.haze(shade(Scene.pal.conc, 0.97 + ihash(Math.floor(run / 6)) * 0.06), d) : Scene.roadTone(run, d), bar = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
       const surf = o.surf ? Scene.haze(o.surf(i), d) : asph;
       const la = -this.wL(a), lb = -this.wL(b), ra = this.wR(a), rb = this.wR(b);
       Scene.quad(this.side(a, la), this.side(b, lb), this.side(b, rb), this.side(a, ra), surf);
@@ -438,40 +466,48 @@ const HwyFx = {
       Render.layer = 2;
       const white = Scene.haze(night ? '#eceade' : '#f2f2ec', d), up = (p) => 0.03 + (p.z3 ? 0.04 : 0);
       if (d < 900) for (const sd of [-1, 1]) {
-        if (o.markSkip && o.markSkip(i, sd)) continue;
+        if (o.markSkip && any((k) => o.markSkip(k, sd))) continue;
         const oa = sd * (a.h - 0.22), ob = sd * (b.h - 0.22);
         if (sd > 0 && o.dash && o.dash(i)) {      // 옆 차로와 나뉘는 점선 — 3 m 긋고 3 m 띄운다
           const pt = (f, w) => { const p = this.side(a, oa + w, up(a)), q = this.side(b, ob + w, up(b)); return [lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2], q[2], f)]; };
           for (let k = Math.floor((run - seg) / 6); k * 6 < run; k++) { const f0 = clamp((k * 6 - run + seg) / seg, 0, 1), f1 = clamp((k * 6 + 3 - run + seg) / seg, 0, 1); if (f1 > f0) Scene.quad(pt(f0, -0.075), pt(f1, -0.075), pt(f1, 0.075), pt(f0, 0.075), white); }
           continue;
         }
-        if (cb[i] && d < 400) { Render.layer = 1; Scene.quad(this.side(a, oa - 0.17, up(a)), this.side(b, ob - 0.17, up(b)), this.side(b, ob + 0.17, up(b)), this.side(a, oa + 0.17, up(a)), HwyTunnel.edge(Scene.pal, d)); Render.layer = 2; }
+        if (br && d < 400) { Render.layer = 1; Scene.quad(this.side(a, oa - 0.17, up(a)), this.side(b, ob - 0.17, up(b)), this.side(b, ob + 0.17, up(b)), this.side(a, oa + 0.17, up(a)), HwyTunnel.edge(Scene.pal, d)); Render.layer = 2; }
         Scene.quad(this.side(a, oa - 0.09, up(a)), this.side(b, ob - 0.09, up(b)), this.side(b, ob + 0.09, up(b)), this.side(a, oa + 0.09, up(a)), white);
       }
       Render.layer = 0;
-      const forced = o.bridge && o.bridge(i);
-      if (forced) Scene.quad(this.side(a, la, -1.8), this.side(b, lb, -1.8), this.side(b, rb, -1.8), this.side(a, ra, -1.8), Scene.haze('#8f8c84', d));
+      if (br) Scene.quad(this.side(a, la, -1.8), this.side(b, lb, -1.8), this.side(b, rb, -1.8), this.side(a, ra, -1.8), Scene.haze('#8f8c84', d));
       for (const [k, off, ofb] of [[0, la, lb], [1, ra, rb]]) {
-        const e0 = this.side(a, off), e1 = this.side(b, ofb);
-        const g0 = this.ground(e0[0], e0[1]), g1 = this.ground(e1[0], e1[1]);
-        const h = Math.min(a.z - g0, b.z - g1);
-        if (h > 2.6 || forced) {      // 교량 — 거더 옆면 (두께 1.8 m)
+        const e0 = this.side(a, off), e1 = this.side(b, ofb), skip = o.parSkip && any((q) => o.parSkip(q, k));
+        if (br) {      // 교량 — 거더 옆면 (두께 1.8 m) · 난간
           Scene.quad([e0[0], e0[1], e0[2] - 1.8], [e1[0], e1[1], e1[2] - 1.8], e1, e0, deck);
-        } else if (!this.road.hg && (a.z > g0 + 0.05 || b.z > g1 + 0.05) && !(o.noFill && o.noFill(i))) {   // 성토 — 1 : 1.5 비탈로 땅까지
+          if ((o.par || [])[k] && !skip) this.parapet(e0, e1, this.side(a, off * 0.93), this.side(b, ofb * 0.93), bar);
+          continue;
+        }
+        const g0 = this.ground(e0[0], e0[1]), g1 = this.ground(e1[0], e1[1]);
+        if (!this.road.hg && (a.z > g0 + 0.05 || b.z > g1 + 0.05) && !(o.noFill && o.noFill(i))) {   // 성토 — 1 : 1.5 비탈로 땅까지
           const s = off < 0 ? -1 : 1, w0 = Math.max(0, a.z - g0) * 1.5 + 0.5, w1 = Math.max(0, b.z - g1) * 1.5 + 0.5;
           const f0 = this.side(a, off + s * w0), f1 = this.side(b, off + s * w1);
           f0[2] = this.ground(f0[0], f0[1]) - 0.2; f1[2] = this.ground(f1[0], f1[1]) - 0.2;
           Scene.quad(e0, e1, f1, f0, fillC);
-        }
-        // 난간 — 교량 · 높은 성토에만 (낮은 곳까지 세우면 기본 램프와 만나는 자리에서 벽이 뚝 끊겼다)
-        if ((o.par || [])[k] && !(o.parSkip && o.parSkip(i, k)) && (h > 1.5 || forced)) {
-          Scene.quad(e0, e1, [e1[0], e1[1], e1[2] + 1.0], [e0[0], e0[1], e0[2] + 1.0], bar);
-        }
+        } else if (this.road.hg && !skip) this.shoulder(e0, e1, g0, g1, (o.par || [])[k], d);
       }
-      // 교각 — 땅에서 높이 뜬 곳에만. 밑에 다른 길이 있으면 그 밖으로 벌려 문형으로 (pierSet)
-      const pe = o.pierEvery || 3;
-      if (i % pe === (o.pierBase || 1) && !(o.noPier && o.noPier(i))) this.pierSet((w) => this.side(a, w), [0.3], a.z - 1.8, Math.atan2(a.dy, a.dx), 1.5, o.id, d, pierC);
     }
+    for (const [i, g] of K.ends) { const p = all[i]; if (out(p)) continue; const m = this.side(p, (this.wR(p) - this.wL(p)) / 2); this.abutment(m[0], m[1], p.z, g, Math.atan2(p.dy, p.dx), this.wR(p) + this.wL(p) - 0.1, dOf(p)); }
+    for (const [i, ws] of K.piers) { const p = all[i]; if (!out(p)) this.pierDraw((w) => this.side(p, w), ws, p.z - 1.8, Math.atan2(p.dy, p.dx), 1.5, o.id, dOf(p), '#b9b6ad'); }
+  },
+  /** 콘크리트 난간 — 바깥 면 · 윗면 · 안쪽 면. i0 · i1: 안쪽 자리 */
+  parapet(e0, e1, i0, i1, col) {
+    const z = (p, h) => [p[0], p[1], p[2] + h], t0 = z(e0, 1), t1 = z(e1, 1), u0 = z(i0, 1), u1 = z(i1, 1);
+    Scene.quad(e0, e1, t1, t0, shade(col, 0.93)); Scene.quad(t0, t1, u1, u0, col); Scene.quad(i0, i1, u1, u0, shade(col, 0.86));
+  },
+  /** 흙 위 길의 갓 — 포장 끝과 땅 사이가 뜬 만큼 막고, 원래 땅보다 높이 쌓은 데는 가드레일을 세운다 */
+  shoulder(e0, e1, g0, g1, rail, d) {
+    if (Math.max(e0[2] - g0, e1[2] - g1) > 0.75) Scene.quad(e0, e1, [e1[0], e1[1], Math.min(g1, e1[2]) - 0.3], [e0[0], e0[1], Math.min(g0, e0[2]) - 0.3], Scene.haze('#8b8a7c', d));
+    const T = this.road._terr0; if (!rail || !T || d > 700 || Math.min(e0[2] - T(e0[0], e0[1]), e1[2] - T(e1[0], e1[1])) < 2.4) return;
+    Scene.quad([e0[0], e0[1], e0[2] + 0.42], [e1[0], e1[1], e1[2] + 0.42], [e1[0], e1[1], e1[2] + 0.76], [e0[0], e0[1], e0[2] + 0.76], Scene.haze('#b4b9bd', d));
+    if (d < 250) Scene.box(this.ctx || Render.ctx, e0[0], e0[1], e0[2] - 0.1, 0, 0.12, 0.12, 0.8, 0, '#8d9398', 1, d, true);
   },
 
   /** 교차로 앞 일반국도 방향 표지 — 왼쪽 · 오른쪽 갈 곳과 국도 번호 */

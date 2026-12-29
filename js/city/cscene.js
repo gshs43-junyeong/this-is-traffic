@@ -4,7 +4,7 @@
    주차장 렌더(pscene.js)와 같은 방식: 도로 · 노면표시 · 교차로 · 건물 · 다리 · 신호등 기둥처럼 안 바뀌는 것은
    세계 좌표 정점을 GPU 에 한 번 올려 두고, 달리는 차 · 켜진 신호 알은 프레임마다 세계 좌표 버퍼 하나로 그린다.
    반투명 덧칠(그림자 · 지하차도 덮개 · 소통 지도 · 고른 것)만 render.js 의 길(Render.fill)을 탄다.
-   차 모양 · 면 밝기 · 정적 메쉬(carMesh · faceLit · MeshB · NX)는 pscene.js 의 것을 쓴다.
+   차 모양 · 면 밝기 · 정적 메쉬(carEnv · faceLit · MeshB · NX)는 pscene.js 의 것을 쓴다.
 
    ★ 지하차도 위 땅은 칸(8 m)으로 깔고 지하 구간이 지나는 칸만 비운다 — 큰 판 하나로 덮으면 땅이 지하차도를 가린다.
    ★ 교차로 바닥은 다리마다 물러선 자리의 가장자리 점을 잇고, 이웃한 두 다리 사이는 연석 곡선(두 가장자리 선의
@@ -75,7 +75,7 @@ const CScene = {
       const q = old.get(k);
       if (q && q.sig === T.sig && q.a === T.a) { tiles.set(k, q); old.delete(k); for (const h of q.heads) { h.N = net.nodeById.get(h.nid); h.L = net.roadById.get(h.rid).links[h.k]; } continue; }
       const M = new MeshB(); built++;
-      this.lamps = T.lamps = []; this.heads = T.heads = []; this.lids = T.lids = [];
+      this.lamps = T.lamps = []; this.heads = T.heads = []; this.lids = T.lids = []; this.still = T.still = [];
       for (const f of T.draw) f(M, T);
       T.draw = null; M.done(); T.P = M.P; T.C = M.C; T.n = M.n; T.box = this.boxOf(M.P); T.buf = null;
     }
@@ -706,7 +706,7 @@ const CScene = {
         if (!this.coarse) for (let u = -b.w / 2 + 2.5; u < b.w / 2 - 2.5; u += 2.6) for (const v of [-b.d / 2 + 3, b.d / 2 - 3]) {
           if (!rng.chance(0.55)) continue;
           const cls = rng.weighted(CCLASS.map((k) => [k, k.share])), q = W(u, v);
-          carMesh(M, { cls, len: cls.len, wid: cls.wid, hei: cls.hei, color: rng.weighted(CAR_COLORS) }, q[0], q[1], z + 0.31, (b.rot || 0) + Math.PI / 2 * (v > 0 ? 1 : -1), 0, 1, false);
+          this.still.push([cls.key, q[0], q[1], z + 0.31, (b.rot || 0) + Math.PI / 2 * (v > 0 ? 1 : -1), 0, 0, rng.weighted(CAR_COLORS), 0, 0, 0, 1]);
         }
       }
     }
@@ -795,27 +795,17 @@ const CScene = {
     Render.pal = { amb: 1, haze: '#b8c4cf' };
     Render.drawDist = 6000;
     Render.setup(ctx, W, H, cam);
-    if (Render.gl) { ctx.clearRect(0, 0, W, H); Render.glBegin(); }
+    if (Render.gl) { ctx.clearRect(0, 0, W, H); Render.glBegin(); CarGL.begin(); }
     this.sky(opt.skyCtx || ctx, W, H);
     this.dn = 0;
     const em = { quad: (a, b, c, d, s) => this.dquad(a, b, c, d, s) };
     const t = sim ? sim.time : 0;
     if (sim && !opt.noCars) for (const v of sim.cars) {
       if (v === opt.hide) continue;
-      const dist = Render.depth(v.x, v.y, v.z + 1);
-      if (dist < -8 || dist > 2600) continue;
-      if (dist < 280) {
-        Render.layer = 3; ctx.globalAlpha = 0.33;
-        const ch = Math.cos(v.h), sh = Math.sin(v.h), hl = v.len * 0.5, hw = v.wid * 0.5;
-        Render.begin();
-        for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) Render.add(v.x + ch * hl * a - sh * hw * b, v.y + sh * hl * a + ch * hw * b, v.z + 0.03 + Math.tan(v.p) * hl * a);
-        Render.fill('#000000');
-        ctx.globalAlpha = 1; Render.layer = 0;
-      }
-      if (dist < 420 || v === opt.sel) carMesh(em, v, v.x, v.y, v.z, v.h, v.p, v.z < -4 ? 2 : 0, dist < 240);
-      else this.carBox(v);           // 먼 차는 상자 하나 — 대도시 1 만 대를 다 빚으면 프레임마다 정점 수백만 개였다
-      if (dist < 420) this.lights(v, t, dist);
+      const dist = Render.depth(v.x, v.y, v.z + 1); if (dist < -8 || dist > 2600) continue;
+      const b = dist < 420 ? this.blinkOf(v, t) : 0, L = CarGL.LAMP; addCar(v, dist, v.z < -4 ? 2 : 0, PNIGHT || v.z < -4, b ? (b > 0 ? L.bl : L.br) : 0);
     }
+    for (const T of this.tiles.values()) if (T.still && T.still.length) { const d = Math.hypot(T.box.x - Render.cx, T.box.y - Render.cy) - T.box.hr; if (d < 260 && this.seen(T.box)) for (const c of T.still) { const e = Math.hypot(c[1] - Render.cx, c[2] - Render.cy, c[3] - Render.cz); if (e < 320) CarGL.add(...c, e); } }      // 주차빌딩 안에 세워 둔 차
     if (sim && sim.ped) this.people(sim.ped, t);
     if (sim) for (const hd of this.heads) this.headLamps(em, hd);
     // 지하차도 덮개 — 반투명 (안의 차가 비친다)
@@ -836,7 +826,7 @@ const CScene = {
       Render.mark(x, y, z, clamp(300 / d, 1.5, 6) * k, clamp(180 / d, 1, 3.5) * k, '#fff2cc');
       Render.glow(x, y, z - 0.2, clamp(2600 / d, 6, 60) * k, '#ffe9b0', '#ffe9b044', 0.45);
     }
-    if (Render.gl) { Render.zNear = this.nearZ(); Render.preFlush = (gl, n, F) => this.drawStatic(gl, n, F); Render.glFlush(); }
+    if (Render.gl) { Render.zNear = this.nearZ(); Render.preFlush = (gl, n, F) => this.drawStatic(gl, n, F); Render.carEnv = carEnv(this.fogCol, Math.max(500, Render.cz / Math.max(0.2, -Render.fz) * 2.4)); Render.glFlush(); }
   },
   /** 보행자 — 차와 같은 버퍼에 네모 몇 장으로 (그리기 호출은 늘지 않는다). 90 m 안은 머리 · 몸통 · 두 다리,
       그 밖 240 m 까지는 카메라를 보는 두 장, 더 멀면 그리지 않는다. 길 토막 단위로 먼저 거른다 */
@@ -873,16 +863,6 @@ const CScene = {
         B(0.11, 2.68, 2.92, 0.05, g === 0 ? '#ff3b2e' : CCOL.lampOff); B(0.11, 2.38, 2.62, 0.05, g === 1 ? '#3df07a' : CCOL.lampOff);
       }
     }
-  },
-  /** 먼 차 — 윗면과 카메라 쪽 옆면 둘 */
-  carBox(v) {
-    const ch = Math.cos(v.h), sh = Math.sin(v.h), hl = v.len * 0.5, hw = v.wid * 0.5, z0 = v.z + 0.25, z1 = v.z + v.hei;
-    const P = (a, b, z) => [v.x + ch * hl * a - sh * hw * b, v.y + sh * hl * a + ch * hw * b, z];
-    const c = v._boxC || (v._boxC = [v.color, shade(v.color, 0.78), shade(v.color, 0.62)]);
-    this.dquad(P(-1, -1, z1), P(1, -1, z1), P(1, 1, z1), P(-1, 1, z1), c[0]);
-    const fx = Render.cx - v.x, fy = Render.cy - v.y, sa = fx * ch + fy * sh > 0 ? 1 : -1, sb = -fx * sh + fy * ch > 0 ? 1 : -1;
-    this.dquad(P(sa, -1, z0), P(sa, 1, z0), P(sa, 1, z1), P(sa, -1, z1), c[1]);
-    this.dquad(P(-1, sb, z0), P(1, sb, z0), P(1, sb, z1), P(-1, sb, z1), c[2]);
   },
   headLamps(em, hd) {
     const [lx, ly, lz] = hd.lamps[1], dist = Render.depth(lx, ly, lz);
@@ -981,21 +961,8 @@ const CScene = {
     const d = v.dest;
     if (d) { const p = d.bld ? d.bld.door : d.gate.N; Render.mark(p.x, p.y, 3, 12, 12, '#5fd0ff'); }
   },
-  lights(v, t, dist) {
-    const ch = Math.cos(v.h), sh = Math.sin(v.h), L = v.len / 2, w = v.wid * 0.38, zT = v.z + 0.82 * v.hei / 1.45;
-    const px = Render.H / 720, sz = clamp(60 / Math.max(dist, 1), 1.2, 7) * px;
-    const rx = v.x - ch * (L + 0.02), ry = v.y - sh * (L + 0.02);
-    const dark = PNIGHT || v.z < -4;
-    for (const sd of [-1, 1]) {
-      const lx = rx - sh * w * sd, ly = ry + ch * w * sd;
-      if (v.brake) { Render.mark(lx, ly, zT, sz * 1.3, sz * 0.7, '#ff2a1e'); if (dist < 200) Render.glow(lx, ly, zT, sz * 3, '#ff4a30', '#ff4a3055', 0.55); }
-      else if (dark) Render.mark(lx, ly, zT, sz * 1.1, sz * 0.6, '#9e1d16');
-      if (dark) {
-        const fxp = v.x + ch * (L + 0.02) - sh * w * sd, fyp = v.y + sh * (L + 0.02) + ch * w * sd;
-        Render.mark(fxp, fyp, zT - 0.15, sz * 1.2, sz * 0.6, '#fff8e0');
-        Render.glow(fxp, fyp, zT - 0.15, sz * 4, '#fff4d0', '#fff4d044', 0.5);
-      }
-    }
+  /** 켜진 깜빡이 쪽 — 1 왼쪽 · -1 오른쪽 · 0 꺼짐 */
+  blinkOf(v, t) {
     let bl = 0;
     const e = v.edge;
     if (e.kind === 'conn' && e.mv !== 'S') bl = e.mv === 'L' ? 1 : -1;
@@ -1003,13 +970,7 @@ const CScene = {
     else if (e.kind === 'din' || (e.kind === 'lane' && v.dest.bld && v.dest.bld.lane === e && v.dest.bld.sIn - v.s < 30 && v.dest.bld.sIn > v.s)) bl = -1;
     else if (e.kind === 'dout') bl = 1;
     else if (v.lc) bl = v.lc > 0 ? 1 : -1;
-    if (bl && (Math.floor((t + (v.id % 7) * 0.13) * 1.7) & 1)) {
-      for (const end of [1, -1]) {
-        const ex = v.x + ch * L * end * 0.98 - sh * v.wid * 0.5 * bl, ey = v.y + sh * L * end * 0.98 + ch * v.wid * 0.5 * bl;
-        Render.mark(ex, ey, zT - 0.1, sz, sz * 0.7, '#ffa825');
-        if (dist < 200) Render.glow(ex, ey, zT - 0.1, sz * 3, '#ffa825', '#ffa82544', 0.5);
-      }
-    }
+    return bl && (Math.floor((t + (v.id % 7) * 0.13) * 1.7) & 1) ? bl : 0;
   },
   sky(ctx, W, H) {
     const g = ctx.createLinearGradient(0, 0, 0, H);

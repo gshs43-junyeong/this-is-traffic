@@ -152,7 +152,9 @@ const PApp = {
       const wantYaw = s.h;
       this.fYaw = this.fYaw == null ? wantYaw : this.fYaw + wrapPi(wantYaw - this.fYaw) * k;
       const ped = !!s.pts, back = ped ? 5.0 : 8.5, up = ped ? 2.7 : 3.2;
-      let x = s.x - Math.cos(this.fYaw) * back, y = s.y - Math.sin(this.fYaw) * back, z = s.z + up;
+      // 카메라는 차에 붙은 막대 끝 — 경사로에서 차가 기운 각만큼 자리와 시선이 함께 기운다
+      const tp = s.p || 0, cp = Math.cos(tp), sp = Math.sin(tp), bk = back * cp + up * sp;
+      let x = s.x - Math.cos(this.fYaw) * bk, y = s.y - Math.sin(this.fYaw) * bk, z = s.z - back * sp + up * cp;
       const lv = PScene.lvAt(s.z);
       const inside = s.z > -900 && x > -1 && x < G.W + 1 && y > -1 && y < G.D + 1;
       if (!ped && s.edge && s.edge.helix && G.hx) {

@@ -48,7 +48,7 @@ Object.assign(HwyFx, {
   gateFlags(G) {
     for (const g of G.gates || []) {
       const near = (p) => { let b = 1e9, k = null; for (const q of g.base) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < b) { b = d; k = q; } } return b < 2.4 && Math.abs((p.x - k.x) * k.dy - (p.y - k.y) * k.dx) < 0.7 && Math.abs(p.z - k.z) < 0.8 ? k : null; };
-      for (const s of G.strips) for (const p of s.pts) { const q = near(p); if (!q) continue; if (q.f > 0.02) p.nm[1] = p.nb[1] = 1; if (Math.abs(q.s) < 14) p.nb[0] = 1; }
+      for (const s of G.strips) for (const p of s.pts) { const q = near(p); if (!q) continue; if (q.f > 0.02) p.nm[1] = 1; if (q.f > 0.003 && !p.nb[1]) p.nb[1] = 2; if (Math.abs(q.s) < 14) p.nb[0] = 1; }
       for (const q of g.base) { const o = this.GATE.off * q.f + 2, x = q.x + q.dy * o, y = q.y - q.dx * o; q.cut = G.strips.some((s) => { let b = 1e9, k = null; for (const p of s.pts) { const d = Math.hypot(p.x - x, p.y - y); if (d < b) { b = d; k = p; } } return k && b < 6 && Math.abs(k.z - q.z) < 1.2 && Math.abs((x - k.x) * k.dy - (y - k.y) * k.dx) < k.h - 0.1; }); }
     }
   },
@@ -64,10 +64,10 @@ Object.assign(HwyFx, {
     const st = G.tstyle, line = (a, u, b, v, w, c) => this.stroke(F, a, u, b, v, w, c, d), edge = (q) => -(O * q.f + RAMP_HALF), out = (q) => edge(q) - 1.3 * Math.min(1, q.f * 3) - RAMP_SH * (1 - Math.min(1, q.f * 3));
     // 넓어진 포장 — 연결로 오른쪽 끝에 잇는다
     Render.grain = !!Render.gpuFog; const S = [];
-    for (let i = 0; i + 1 < N.length; i++) { const p = N[i], q = N[i + 1]; if (p.f + q.f < 0.01) continue; Render.layer = 1; Scene.quad(F.P(-1.2, p.s, -0.01), F.P(-1.2, q.s, -0.01), F.P(out(q), q.s, -0.01), F.P(out(p), p.s, -0.01), Scene.roadTone(p.s + 200, d)); }
+    const up = N.map((q) => { const p = F.P(out(q), q.s, 0); return q.f > 0.001 && p[2] - this.ground(p[0], p[1]) > 1.1; });      // 연결로가 다리로 바뀌는 높이와 맞춘다 — 높게 잡으면 그 사이 난간이 끊긴다
+    for (let i = 0; i + 1 < N.length; i++) { const p = N[i], q = N[i + 1]; if (p.f + q.f < 0.01) continue; Render.layer = 1; Scene.quad(F.P(-1.2, p.s, -0.01), F.P(-1.2, q.s, -0.01), F.P(out(q), q.s, -0.01), F.P(out(p), p.s, -0.01), (up[i] || p.f < 0.002) && (up[i + 1] || q.f < 0.002) ? Scene.haze(shade(Scene.pal.conc, 0.98), d) : Scene.roadTone(p.s + 200, d)); }
     Render.grain = false; Render.layer = 0;
     // 높이 뜬 곳에서는 넓힌 쪽도 다리다 — 옆 거더 · 밑면 · 난간
-    const up = N.map((q) => { const p = F.P(out(q), q.s, 0); return q.f > 0.03 && p[2] - this.ground(p[0], p[1]) > 2.6; });
     for (let i = 0; i + 1 < N.length; i++) { if (!up[i] && !up[i + 1]) continue; const p = N[i], q = N[i + 1], P = (r, a, z) => F.P(a, r.s, z), dk = Scene.haze('#a9a69d', d), br = Scene.haze('#cfcdc4', d);
       Scene.quad(P(q, out(q), -1.8), P(p, out(p), -1.8), P(p, out(p), 0), P(q, out(q), 0), dk); Scene.quad(P(p, 1.5, -1.8), P(q, 1.5, -1.8), P(q, out(q), -1.8), P(p, out(p), -1.8), Scene.haze('#8f8c84', d)); Scene.quad(P(q, out(q), 0), P(p, out(p), 0), P(p, out(p), 1), P(q, out(q), 1), br); Scene.quad(P(p, out(p), 0), P(q, out(q), 0), P(q, out(q), 1), P(p, out(p), 1), br); }
     for (const [i, q] of N.entries()) if (!up[i] && q.f > 0.03 && !q.cut) S.push([out(q), q.s, -1, 0]); this.skirt(F, S, d);

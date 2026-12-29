@@ -117,7 +117,7 @@ Object.assign(HwyFx, {
     const d = v.onRamp ? F.on.L - (v.rampT - F.T0) : v.rampT - F.T0, Q = v.onRamp ? F.on : F.off;
     if (d < 0 || d > Q.L + 1) return { hide: true };
     if (v.stall && !v.onRamp && d > v.stall.d0) { const site = this.sites.find((s) => s.fx === F); return this.stallPose(site, v.stall, d - v.stall.d0); }
-    const p = this.pathAt(Q, d);
+    const p = this.pathAt(Q, d), l = Math.max(2, v.len * 0.78), q = this.pathAt(Q, Math.max(0, d - l)); p.pitch = Math.atan2(p.z - q.z, l);
     return p;
   },
   /** 칸에 서 있는 차 */
@@ -154,23 +154,10 @@ Object.assign(HwyFx, {
     }
   },
   /** 세워 둔 차 — 옆모습을 폭만큼 민 몸 + 유리 + 바퀴. (x, y) 가운데 · h 방향 · kind: car · van · truck · bus */
-  parkCar(x, y, z, h, kind, col, d) {
-    const c = Math.cos(h), s = Math.sin(h), V = (a, b, k) => [x + c * a + s * b, y + s * a - c * b, z + k], cen = [x, y, z + 0.8], gl = '#26313c';
-    const S = kind === 'car' ? { w: 0.9, p: [[-2.2, 0.32], [-2.25, 0.82], [-1.65, 0.95], [-0.95, 1.43], [0.45, 1.43], [1.2, 0.95], [2.1, 0.78], [2.2, 0.32]], g: [3, 5] }
-      : kind === 'van' ? { w: 0.95, p: [[-2.3, 0.34], [-2.35, 1.0], [-2.1, 1.78], [-1.9, 1.86], [0.9, 1.86], [1.65, 1.1], [2.25, 0.9], [2.3, 0.34]], g: [2, 5] } : null;
-    const wheel = (a, b, r) => { for (const e of [-1, 1]) this.face([V(a - r, b * e, 0.02), V(a + r, b * e, 0.02), V(a + r * 0.8, b * e, r * 1.8), V(a - r * 0.8, b * e, r * 1.8)], '#17181a', cen, d); };
-    if (S) {
-      const P = S.p, w = S.w, g = S.g;
-      for (let i = 0; i + 1 < P.length; i++) this.face([V(P[i][0], -w, P[i][1]), V(P[i][0], w, P[i][1]), V(P[i + 1][0], w, P[i + 1][1]), V(P[i + 1][0], -w, P[i + 1][1])], g.includes(i + 1) && d < 700 ? gl : col, cen, d);
-      const lo = kind === 'car' ? [0, 1, 2, 5, 6, 7] : [0, 1, 5, 6, 7], up = kind === 'car' ? [2, 3, 4, 5] : [1, 2, 3, 4, 5];
-      for (const e of [-1, 1]) { this.face(lo.map((i) => V(P[i][0], w * e, P[i][1])), col, cen, d); this.face(up.map((i) => V(P[i][0], w * e, P[i][1])), gl, cen, d); }
-      if (d < 700) { wheel(-1.35, w + 0.02, 0.33); wheel(1.4, w + 0.02, 0.33); }
-      return;
-    }
-    const L = kind === 'bus' ? 11.6 : 10.4, B = (a, la, w, z0, hh, k) => { const p = V(a, 0, 0); Scene.box(this.ctx, p[0], p[1], z + z0, h, la, w, hh, 0, k, 1, d, false); };
-    if (kind === 'bus') { B(0, L, 2.46, 0.4, 2.85, col); B(0, L * 0.94, 2.5, 1.65, 0.95, gl); B(L / 2 - 0.02, 0.1, 2.2, 1.3, 1.6, gl); }
-    else { B(-1.2, L - 2.6, 2.46, 1.0, 2.5, col); B(-1.2, L - 2.8, 1.2, 0.6, 0.45, '#2b2d30'); B(L / 2 - 1.1, 2.0, 2.3, 0.55, 2.1, '#dfe2e4'); B(L / 2 - 0.12, 0.12, 2.05, 1.55, 0.85, gl); }
-    if (d < 700) for (const a of [-L * 0.34, -L * 0.24, L * 0.34]) wheel(a, 1.26, 0.48);
+  parkCar(x, y, z, h, kind, col) {
+    const L = Render.rec && Render.rec.cars; if (!L) return; const f = ihash(Math.round(x * 3) * 31 + Math.round(y * 3)), t = kind === 'car' ? (f < 0.5 ? 'sedan' : f < 0.86 ? 'suv' : 'mini') : kind === 'van' ? (f < 0.7 ? 'van' : 'porter') : kind;
+    if (t !== 'truck') { L.push([t, x, y, z, h, 0, 0, col]); return; }
+    const c = Math.cos(h), s = Math.sin(h); L.push(['tractor', x + c * 5.3, y + s * 5.3, z, h, 0, 0, col]); L.push([f < 0.6 ? 'wing' : 'cont', x - c * 1.5, y - s * 1.5, z, h, 0, 0, f < 0.6 ? '#e4e6e8' : '#2f5a86']);
   },
   /** 화단 — 연석 위 잔디 [a0, a1] × [v0, v1] */
   bed(F, a0, a1, v0, v1, d, h) {
@@ -201,7 +188,7 @@ Object.assign(HwyFx, {
   },
   /** 가장자리에서 땅으로 내려가는 풀 비탈 — E: [a, v, 바깥 a, 바깥 v] 점들 */
   skirt(F, E, d) {
-    const g = Scene.haze(this.dim('#66823c'), d), cb = Scene.haze(this.dim('#c6c4bc'), d);
+    const g = Scene.haze(this.dim('#74863d'), d), cb = Scene.haze(this.dim('#c6c4bc'), d);
     for (let i = 0; i + 1 < E.length; i++) {
       const p = E[i], q = E[i + 1], w = 2.2;
       Scene.quad(F.P(p[0], p[1], 0), F.P(q[0], q[1], 0), F.P(q[0] + q[2] * w, q[1] + q[3] * w, -0.95), F.P(p[0] + p[2] * w, p[1] + p[3] * w, -0.95), g);
@@ -486,7 +473,7 @@ Object.assign(HwyFx, {
   tollRoad(site, F0, d, { asph, WH, YE, vE }) {
     const T = this.TOLL, vr = T.vRoad, hw = T.hw, near = d < 700, R = 13, h = T.half, ctx = this.ctx, nat = site.G.nat, E0 = -nat.a0, E1 = nat.a1;
     const F = { P: (a, v, z) => F0.P(a, v, (z || 0) + nat.z(a)), H: F0.H }, line = (a0, v0, a1, v1, w, col) => this.stroke(F, a0, v0, a1, v1, w, col, d), Q = (pts, col) => Scene.quad(...pts.map((p) => F.P(p[0], p[1], p[2])), Scene.haze(col, d));
-    this.strip(nat.path.pts, 0, 0, { markSkip: () => true, par: [1, 1], pierEvery: 3, id: 'n' + site.G.key }, d);
+    this.strip(nat.path.pts, 0, 0, { markSkip: () => true, par: [1, 1], parSkip: (i) => Math.abs(nat.a0 + i * 10) < 50, id: 'n' + site.G.key }, d);
     Render.grain = !!Render.gpuFog;
     for (const sd of [-1, 1]) for (let k = 0; k < 7; k++) {      // 모서리 — 곡선과 국도 사이만
       const p = (j) => { const t = Math.PI / 2 * j / 7; return [sd * (h + R - R * Math.cos(t)), vE - R + R * Math.sin(t)]; }, A = p(k), B = p(k + 1);
