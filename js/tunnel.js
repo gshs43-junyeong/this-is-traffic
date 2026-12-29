@@ -278,6 +278,7 @@ const HwyTunnel = {
       for (const e of [st.s0, st.s1]) if (has(e) || e === s1) this.kerbEnd(S.section(e));
       for (const s of F.fans) if (has(s) && !K.art.some((v) => Math.abs(v.s - s) < 38)) for (const o of bore(s)) this.fans(o, s, D);
       F.exits.forEach((s, i) => { if (has(s)) for (let bi = 0; bi < 2; bi++) this.exit(s, bi, D, K, st, i + 1); });
+      HwyIts.road = rd; HwyIts.boxes(st, s0, s1, D);
       if (D > 200) continue;
       for (const q of F.signs) if (has(q.s)) for (let bi = 0; bi < 2; bi++) this.guide(q, bi);
       for (const q of F.hyd) if (has(q.s)) for (let bi = 0; bi < 2; bi++) this.hydrant(q, bi, K);

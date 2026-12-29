@@ -248,6 +248,7 @@ const HwyFx = {
       out.push({ key: 'br' + Math.round(st.s0), c: [g.x, g.y, g.z + 10], r: L / 2 + (st.side || 0) + 60, lod: [[140, 60], [480, 300], [1e9, 1000]], build: (D) => HwyBridge.build(this.road, st, D) });
     }
     for (const G of this.jx || []) this.icItems(G, out);
+    HwyIts.road = this.road; HwyIts.items(out);
     return out;
   },
   /** 그 자리가 지금 그릴 만큼 가깝고 앞에 있나 */

@@ -648,6 +648,7 @@ const Scene = {
     else Render.preFlush = null;
     if (G) { HwStatic.pick(sc); this.traffic(ctx, sc); } else this.corridor(ctx, sc);
     if (typeof HwyFx !== 'undefined' && sc.road.ics && !sc.inTunnel) HwyFx.draw(ctx, sc);     // 표지판 · 휴게소 · 영업소 · 분기점 연결로
+    if (typeof HwyIts !== 'undefined') HwyIts.draw(sc);      // 전광판 글씨 · 터널 차로신호
     if (Render.gl) { Render.carEnv = this.carEnv(sc); Render.glFlush(); }
     this.overlay(ctx, W, H, sc);
   },

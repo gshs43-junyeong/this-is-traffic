@@ -5,6 +5,7 @@
        boat  배 모양 곡면에 붉고 푸른 줄(독립기념관)     ridge 접힌 능선(진부 · 대관령)      curl 앞이 둥글게 말린 하늘빛(시흥)
        pipe  휜 강관 문틀과 골판 지붕(서부산)            castle 성문과 기와 누각(해미)
    · 마름모 · 클로버 · 반클로버 나들목은 연결로마다 요금소가 하나씩 있다(icGates). 곧은 차로가 하이패스, 오른쪽으로 비킨 차로가 일반이다.
+     곧은 하이패스가 두 차로(다차로)인 곳은 사이에 섬이 없고 흰 강관 문틀이 두 차로를 한 번에 덮는다 — 옆에 다른 길이 있어 자리가 안 나면 한 차로로 줄인다.
      트럼펫형은 접속로에 큰 광장이 하나 있다(hwysite.js tollPlaza) — 지붕과 표지는 여기 것을 같이 쓴다.
    ★ 넓어지는 꼴(gateFan)은 포장 · 선 · 땅 · 달리는 차가 모두 같은 식을 쓴다.
    ========================================================================== */
@@ -13,54 +14,74 @@
 Object.assign(HwyFx, {
   /* 연결로 요금소 — a: 왼쪽이 +(달리는 방향 기준), s: 달리는 방향으로 가운데에서의 거리 */
   GATE: { half: 11, taper: 38, off: 5.3, lane: 3.5, x0: -8.6, x1: 4.0 },
+  /** 다차로 요금소 — hp: 둘째 하이패스 차로가 비킨 거리. ★ off 를 더 키우면 일반 차로로 나가는 꺾임이 급해진다(taper 도 같이) */
+  GATE2: { half: 11, taper: 50, off: 8.9, lane: 3.6, x0: -12.2, x1: 4.0, hp: 3.6 },
+  /** 요금소를 지나는 빠르기 m/s — 다차로 50 km/h · 한 차로와 일반 30 km/h */
+  PASS: [8.4, 13.9],
   STYLES: ['boat', 'ridge', 'curl', 'pipe', 'castle'],
   /** 지붕 갈래를 하나씩 꺼내는 주머니 — 다섯이 다 나오기 전에는 겹치지 않는다 */
   styleBag(seed) { const r = new RNG(seed * 9176 + 5); let L = []; return () => { if (!L.length) { L = this.STYLES.slice(); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(r.next() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } } return L.pop(); }; },
-  gateFan(s) { const { half: h, taper: t } = this.GATE; return smoothstep((s + h + t) / t) * (1 - smoothstep((s - h) / t)); },
+  gateFan(s, T) { const { half: h, taper: t } = T || this.GATE; return smoothstep((s + h + t) / t) * (1 - smoothstep((s - h) / t)); },
 
   /* ---------- 자리 ---------- */
   /** 방향 · 진출입마다 한 곳 — 갈래들이 아직 한 길인 구간에서 곧고 평평하고 본선에서 떨어진 데를 찾는다 */
   icGates(G) {
-    const { half: H, taper: T } = this.GATE, W = H + T, rd = this.road, T0 = rd._terr0 || rd.terrain.bind(rd); G.gates = [];
+    const rd = this.road, T0 = rd._terr0 || rd.terrain.bind(rd); G.gates = [];
     for (const D of G.dirs) for (const on of [false, true]) {
-      const L = (on ? D.ons : D.offs) || []; if (!L.length) continue; const Q = L[0], P = Q.pts; let best = null;
+      const L = (on ? D.ons : D.offs) || []; if (!L.length) continue; const Q = L[0], P = Q.pts; let best = null, GT = null, H, T, W;
       const same = (p) => L.every((q) => q === Q || q.pts.some((r) => this.onLine(r, p) != null)), gap = (p) => Math.abs(p.lx) - rd.at(D.corr.roadS(D.S + p.ly)).med - D.corr.outerEdge();
-      for (let i = 1; i + 1 < P.length; i++) {
+      for (GT of [this.GATE2, this.GATE]) { H = GT.half; T = GT.taper; W = H + T; for (let i = 1; i + 1 < P.length; i++) {
         const c = Q.len[i]; if (c < W + 6 || c > Q.L - W - 6) continue; const S = []; for (let j = i; j >= 0 && Q.len[j] > c - W; j--) S.unshift(P[j]); for (let j = i + 1; j < P.length && Q.len[j] < c + W; j++) S.push(P[j]);
         if (S.some((p) => Math.abs(p.ly) < this.xE(G, 0) + (Q.id[1] === 'o' && G.form !== 'clover' ? 84 : 20))) continue;
         const k = S.indexOf(P[i]), core = S.filter((_, j) => Math.abs(j - k) * 4 < H + 4); if (core.some((p) => gap(p) < 6.6)) continue;
         if (!same(P[i]) || !core.every(same) || !(on ? S.slice(k) : S.slice(0, k)).every(same)) continue;
         let bend = 0; for (let j = 1; j < S.length; j++) { let d = Math.abs(Math.atan2(S[j].dy, S[j].dx) - Math.atan2(S[j - 1].dy, S[j - 1].dx)); if (d > Math.PI) d = TAU - d; bend += d * (core.includes(S[j]) ? 3 : 1); }
-        const w = bend * 14 + Math.abs(S[S.length - 1].z - S[0].z) * 0.6 + Math.abs(core[core.length - 1].z - core[0].z) * 2 + (on ? 0 : clamp((170 - c) / 100, 0, 1) * 3) + Math.max(0, P[i].z - T0(P[i].x, P[i].y) - 2) * 0.5; if (!best || w < best.w) best = { w, c, i };
-      }
+        const w = bend * 14 + Math.abs(S[S.length - 1].z - S[0].z) * 0.6 + Math.abs(core[core.length - 1].z - core[0].z) * 2 + (on ? 0 : clamp((170 - c) / 100, 0, 1) * 3) + Math.max(0, P[i].z - T0(P[i].x, P[i].y) - 2) * 0.5; if ((!best || w < best.w) && (!GT.hp || this.gateRoom(G, D, S, k, GT))) best = { w, c, i };
+      } if (best) break; }
       if (!best) continue;
-      const g = { G, D, on, id: 'g' + G.key + Q.id, Q, c: best.c, base: [] }; G.gates.push(g);
+      const g = { G, D, on, id: 'g' + G.key + Q.id, Q, c: best.c, T: GT, base: [] }; G.gates.push(g);
       /* 요금소 앞뒤 14 m 는 평평하게 — 섬과 부스는 기울지 않아 비탈에 두면 뜨거나 묻혔다 */
       const R = P.map((p, i) => ({ x: p.x, y: p.y, z: p.z, dx: p.dx, dy: p.dy, s: Q.len[i] - g.c })).filter((p) => Math.abs(p.s) < W + 4), z0 = P[best.i].z;
       for (const A of [...L.map((q) => q.pts), ...G.strips.map((s) => s.pts)]) for (const p of A) for (const r of R) { const u = this.onLine(r, p); if (u == null) continue; p.z = lerp(p.z, z0, 1 - smoothstep((Math.abs(r.s + u) - 14) / (W - 14))); break; }
-      for (let s = -W; s <= W + 0.01; s += W / 24) { const p = this.pathAt(Q, g.c + s), l = Math.cos(p.hdg), m = Math.sin(p.hdg); g.base.push({ s, x: p.x, y: p.y, z: p.z - 0.04, dx: l, dy: m, f: this.gateFan(s) }); }
-      for (const q of L) { let b = 1e9, k = 0; q.pts.forEach((p, i) => { const d = Math.hypot(p.x - P[best.i].x, p.y - P[best.i].y) + Math.abs(p.z - P[best.i].z); if (d < b) { b = d; k = i; } }); q.gate = q.len[k]; q.pts.forEach((p, i) => { if (Math.abs(q.len[i] - q.gate) < 13) p.toll = 1; }); this.icSpeed(q); }
+      for (let s = -W; s <= W + 0.01; s += W / 24) { const p = this.pathAt(Q, g.c + s), l = Math.cos(p.hdg), m = Math.sin(p.hdg); g.base.push({ s, x: p.x, y: p.y, z: p.z - 0.04, dx: l, dy: m, f: this.gateFan(s, GT) }); }
+      for (const q of L) { let b = 1e9, k = 0; q.pts.forEach((p, i) => { const d = Math.hypot(p.x - P[best.i].x, p.y - P[best.i].y) + Math.abs(p.z - P[best.i].z); if (d < b) { b = d; k = i; } }); q.gate = q.len[k]; q.gT = GT; q.pts.forEach((p, i) => { if (Math.abs(q.len[i] - q.gate) < 13) p.toll = GT.hp ? 3 : 1; }); this.icSpeed(q); }
       const p = g.base[24]; g.x = p.x; g.y = p.y; g.z = p.z; g.H = Math.atan2(p.dy, p.dx) + Math.PI / 2;
       g.fr = { H: () => g.H, P: (a, v, z) => { const f = clamp((v + W) / W * 24, 0, 47.999), i = f | 0, k = f - i, A = g.base[i], B = g.base[i + 1], dx = lerp(A.dx, B.dx, k), dy = lerp(A.dy, B.dy, k); return [lerp(A.x, B.x, k) - dy * a, lerp(A.y, B.y, k) + dx * a, lerp(A.z, B.z, k) + (z || 0)]; } };
     }
+  },
+  /** 다차로로 넓힐 자리가 있나 — 넓힌 쪽(오른쪽)이 다른 연결로 · 본선 · 건너는 길을 밟지 않아야 한다. S[k] 가 가운데 */
+  gateRoom(G, D, S, k, GT) {
+    const c = S[k], R = 100, own = (p) => S.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 2.6 && Math.abs(p.z - q.z) < 1), L = [];
+    for (const s of G.strips) for (const p of s.pts) if (Math.abs(p.x - c.x) < R && Math.abs(p.y - c.y) < R && Math.abs(p.z - c.z) < 6 && !own(p)) L.push(p);
+    let u = 0; const at = S.map((p, j) => { if (j) u += Math.hypot(p.x - S[j - 1].x, p.y - S[j - 1].y); return u; });
+    for (let j = 0; j < S.length; j++) {
+      const f = this.gateFan(at[j] - at[k], GT); if (f < 0.1) continue; const e = GT.off * f + RAMP_HALF + 1.6, x = S[j].x + S[j].dy * e, y = S[j].y - S[j].dx * e;
+      if (L.some((p) => Math.hypot(p.x - x, p.y - y) < p.h + 1.2)) return false;
+      const [t, w] = this.TW(G, x, y); if (Math.abs(w) < this.xE(G, 0) + 8 || Math.abs(t) - this.road.at(D.corr.roadS(clamp(D.S, 0, D.corr.L))).med - D.corr.outerEdge() < 5) return false;
+    }
+    return true;
   },
   /** icFlags 뒤에 — 요금소가 넓힌 쪽의 연결로 가장자리선과 난간을 걷고, 다른 길 위에서는 제 가장자리를 긋지 않는다 */
   gateFlags(G) {
     for (const g of G.gates || []) {
       const near = (p) => { let b = 1e9, k = null; for (const q of g.base) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < b) { b = d; k = q; } } return b < 2.4 && Math.abs((p.x - k.x) * k.dy - (p.y - k.y) * k.dx) < 0.7 && Math.abs(p.z - k.z) < 0.8 ? k : null; };
       for (const s of G.strips) for (const p of s.pts) { const q = near(p); if (!q) continue; if (q.f > 0.02) p.nm[1] = 1; if (q.f > 0.003 && !p.nb[1]) p.nb[1] = 2; if (Math.abs(q.s) < 14) p.nb[0] = 1; }
-      for (const q of g.base) { const o = this.GATE.off * q.f + 2, x = q.x + q.dy * o, y = q.y - q.dx * o; q.cut = G.strips.some((s) => { let b = 1e9, k = null; for (const p of s.pts) { const d = Math.hypot(p.x - x, p.y - y); if (d < b) { b = d; k = p; } } return k && b < 6 && Math.abs(k.z - q.z) < 1.2 && Math.abs((x - k.x) * k.dy - (y - k.y) * k.dx) < k.h - 0.1; }); }
+      for (const q of g.base) { const o = g.T.off * q.f + 2, x = q.x + q.dy * o, y = q.y - q.dx * o; q.cut = G.strips.some((s) => { let b = 1e9, k = null; for (const p of s.pts) { const d = Math.hypot(p.x - x, p.y - y); if (d < b) { b = d; k = p; } } return k && b < 6 && Math.abs(k.z - q.z) < 1.2 && Math.abs((x - k.x) * k.dy - (y - k.y) * k.dx) < k.h - 0.1; }); }
     }
   },
-  /** 차마다 — 큰 차와 하이패스가 없는 차는 오른쪽 일반 차로로 비켜 지난다 */
-  gateShift(Q, v) { if (!(v.p.heavy || v.id % 4 === 0)) return null; return (e) => this.GATE.off * this.gateFan(e - Q.gate); },
+  /** 하이패스가 없는 차 다섯에 하나 — 한 차로 하이패스는 폭이 좁아 큰 차도 못 들어간다 */
+  tollCash(v, wide) { return v.id % 5 === 0 || !wide && !!v.p.heavy; },
+  /** 차마다 — 일반 차로나 둘째 하이패스 차로로 비켜 지난다 */
+  gateShift(Q, v) { const T = Q.gT, o = this.tollCash(v, T.hp) ? T.off : T.hp && v.id % 5 & 1 ? T.hp : 0; return o ? (e) => o * this.gateFan(e - Q.gate, T) : null; },
+  /** 요금소에서 낼 수 있는 빠르기 — 일반 차로로 가는 차만 30 km/h 까지 줄인다. d: 그 길에서의 거리 */
+  tollCap(Q, d, v) { const g = Q.gate == null ? Q.tg : Q.gate; if (g == null || !v || !this.tollCash(v, Q.tg != null || Q.gT.hp)) return 99; const u = Math.abs(d - g) - 12; return u > 90 ? 99 : Math.sqrt(this.PASS[0] ** 2 + 2.4 * Math.max(0, u)); },
 
   /** 점 p 가 r 에서 그 길을 따라 얼마나 앞인가 — 같은 길 위가 아니면 null */
   onLine(r, p) { const x = p.x - r.x, y = p.y - r.y, u = x * r.dx + y * r.dy; return Math.abs(u) < 2.3 && Math.abs(x * r.dy - y * r.dx) < 0.6 && Math.abs(p.z - r.z) < 0.7 ? u : null; },
 
   /* ---------- 연결로 요금소 그리기 ---------- */
   icGate(G, g, d) {
-    const F = g.fr, { half: H, taper: T, off: O, x0, x1 } = this.GATE, near = d < 700, K = this.tollK(F, 0, 0), { box } = K, N = g.base, WH = '#eceee6', YE = '#e2b93b', BL = '#4aa8e8', asph = this.tone('#2f3034', '#4e4f53');
+    const F = g.fr, GT = g.T, { half: H, taper: T, off: O, x0, x1 } = GT, hp = GT.hp || 0, near = d < 700, K = this.tollK(F, 0, 0), { box } = K, N = g.base, WH = '#eceee6', YE = '#e2b93b';
     const st = G.tstyle, line = (a, u, b, v, w, c) => this.stroke(F, a, u, b, v, w, c, d), edge = (q) => -(O * q.f + RAMP_HALF), out = (q) => edge(q) - 1.3 * Math.min(1, q.f * 3) - RAMP_SH * (1 - Math.min(1, q.f * 3));
     // 넓어진 포장 — 연결로 오른쪽 끝에 잇는다
     Render.grain = !!Render.gpuFog; const S = [];
@@ -72,27 +93,92 @@ Object.assign(HwyFx, {
       Scene.quad(P(q, out(q), -1.8), P(p, out(p), -1.8), P(p, out(p), 0), P(q, out(q), 0), dk); Scene.quad(P(p, 1.5, -1.8), P(q, 1.5, -1.8), P(q, out(q), -1.8), P(p, out(p), -1.8), Scene.haze('#8f8c84', d)); Scene.quad(P(q, out(q), 0), P(p, out(p), 0), P(p, out(p), 1), P(q, out(q), 1), br); Scene.quad(P(p, out(p), 0), P(q, out(q), 0), P(q, out(q), 1), P(p, out(p), 1), br); }
     for (const [i, q] of N.entries()) if (!up[i] && q.f > 0.03 && !q.cut) S.push([out(q), q.s, -1, 0]); this.skirt(F, S, d);
     this.slab(F, -(O + 1.9), 1.9, -H - 5, H + 5, this.tone('#55554f', '#a3a198'), d, 1, 0.01);      // 콘크리트 포장
-    // 선 — 바깥 가장자리 · 나뉘는 선 · 하늘빛 하이패스 유도선
+    // 선 — 바깥 가장자리 · 나뉘는 선 · 하이패스 유도 띠
+    const im = -(hp + O) / 2, hR = -hp - 1.85;      // 부스 섬 가운데 · 하이패스 차로들의 오른쪽 끝
     if (near) {
       for (let i = 0; i + 1 < N.length; i++) { const p = N[i], q = N[i + 1]; if (p.f + q.f > 0.03 && !(p.cut || q.cut)) line(edge(p) + 0.22, p.s, edge(q) + 0.22, q.s, 0.18, WH); }
-      for (let i = 0; i + 1 < N.length; i++) { const p = N[i], q = N[i + 1]; if (Math.abs(p.s) > H + T - 6 || p.f > 0.98 && Math.abs(p.s) < H + 3) continue; const m = (r) => -Math.max(1.75, O * r.f / 2); if (p.f < 0.62 || q.f < 0.62) { if (i % 2) line(m(p), p.s, m(q), q.s, 0.15, WH); } else { line(-1.85, p.s, -1.85, q.s, 0.15, WH); line(-(O * p.f - 1.75), p.s, -(O * q.f - 1.75), q.s, 0.15, WH); } }
-      for (let s = -H - T; s < H + 14; s += 3) for (const e of [-1, 1]) line(e * 1.45, s, e * 1.45, Math.min(s + 2, H + 14), 0.24, BL);
-      // 갈라지는 자리의 빗금
-      for (const e of [-1, 1]) for (let s = H + 5; s < H + 16; s += 2.2) { const f = this.gateFan(e * s), a = -1.95, b = -(O * f - 1.85); if (a - b > 0.5) line(a, e * s, b, e * (s + 0.9), 0.4, WH); }
-      this.arrowMark(F, 0, -H - 16, Math.PI / 2, d); this.arrowMark(F, -O * this.gateFan(-H - 9), -H - 9, Math.PI / 2, d);
+      for (let i = 0; i + 1 < N.length; i++) {
+        const p = N[i], q = N[i + 1]; if (Math.abs(p.s) > H + T - 6) continue; const core = p.f > 0.98 && Math.abs(p.s) < H + 3, m = (r) => Math.min(-1.75, im * r.f);
+        if (hp && p.f > 0.45 && q.f > 0.45) { if (p.f > 0.9 || i % 2) line(-Math.max(1.75, hp / 2 * p.f), p.s, -Math.max(1.75, hp / 2 * q.f), q.s, 0.15, WH); }
+        if (core) continue;
+        if (p.f < 0.62 || q.f < 0.62) { if (i % 2) line(m(p), p.s, m(q), q.s, 0.15, WH); } else { line(-hp * p.f - 1.85, p.s, -hp * q.f - 1.85, q.s, 0.15, WH); line(-(O * p.f - 1.75), p.s, -(O * q.f - 1.75), q.s, 0.15, WH); }
+      }
+      const f = (s) => this.gateFan(s, GT); this.hpRibbon(F, () => 0, -H - T, H + 16, 1, d); if (hp) this.hpRibbon(F, (s) => -hp * f(s), -H - T * 0.62, H + T * 0.5, 1, d);
+      // 갈라지는 자리의 노란 빗금
+      for (const e of [-1, 1]) for (let s = H + 5; s < H + 16; s += 2.2) { const k = f(e * s), a = -hp * k - 1.95, b = -(O * k - 1.85); if (a - b > 0.5) line(a, e * s, b, e * (s + 0.9), 0.4, YE); }
+      this.arrowMark(F, -O * f(-H - 9), -H - 9, Math.PI / 2, d); for (const o of hp ? [0, hp] : [0]) this.hpWord(F, -o * f(-H - 13), -H - 13, 1);
     }
     // 섬 — 왼쪽 · 가운데 · 오른쪽
-    const isl = [[2.75, 1.2], [-O / 2, 1.7], [-O - 2.6, 1.3]];
+    const isl = [[2.75, 1.2], [im, 1.7], [-O - 2.6, 1.3]];
     isl.forEach(([c, w], i) => this.tollIsland(K, c, w, H * 2 - 2, d, i === 1 ? 1 : 0));
     if (d < 420) {      // 붉고 흰 방호벽 · 빨간 시선유도봉
       for (let k = 0; k < 7; k++) { box(2.95, -H - 2.4 - k * 2, 0, 0.45, 1.96, 0.8, k % 2 ? '#e9e9e4' : '#cf3a2c', d); box(-O - 2.75, -H - 2.4 - k * 2, 0, 0.45, 1.96, 0.8, k % 2 ? '#cf3a2c' : '#e9e9e4', d); }
-      for (let k = 0; k < 6; k++) { box(-1.95 - 0.02 * k, -H - 6 - k * 2.4, 0, 0.12, 0.12, 0.75, '#d8432f', d); }
+      for (let k = 0; k < 6; k++) { box(hR - 0.1 - 0.02 * k + hp * (1 - this.gateFan(-H - 6 - k * 2.4, GT)), -H - 6 - k * 2.4, 0, 0.12, 0.12, 0.75, '#d8432f', d); }
     }
     const cx = (x0 + x1) / 2; this.canopy(K, st, x0, x1, st === 'castle' ? 8 : 9.5, isl.map((q) => q[0]), d);
-    // 차로 표지 — 들어오는 쪽 지붕 앞
-    this.laneBoard(K, 0, -5.3, 3.1, 'hp', d); this.laneBoard(K, -O, -5.3, 3.1, 'nm', d);
+    // 차로 표지 — 하이패스는 흰 문틀, 일반은 지붕 앞 전광판
+    this.hpArch(K, isl[0][0], im, hp ? [0, -hp] : [0], -6.6, d, 0, 0, st === 'castle'); if (d < 420) this.hpArch(K, isl[0][0], im, hp ? [0, -hp] : [0], 6.4, d, 0, 1);
+    this.laneBoard(K, -O, -5.3, 3.1, 'nm', d);
     this.nameBoard(K, st, cx, g.D.site, 9.6, d);
-    if (d < 420) this.tollPosts(K, isl[0][0] + 0.1, -H - 1.6, d);
+    if (d < 420) for (const x of [isl[0][0] + 0.1, im]) this.tollPosts(K, x, -H - (x > 0 ? 1.6 : 1.9), d, hp ? 50 : 30);
+    // 들어서기 전 — 어느 차로가 하이패스인지 알리는 판
+    { const q = N[2], a = out(q) - 0.9; if (!q.cut) this.hpMapSign(this.tollK(F, a, q.s), 0, 0, hp ? 2 : 1, 1, d); }
+  },
+
+  /* ---------- 하이패스 안내 ---------- */
+  /** 차로 가운데를 따라 까는 하늘빛 띠 — 흰 테두리, 달리는 쪽으로 꺾인 흰 갈매기. c(v): 차로 가운데 · dir: +v 로 달리면 1 */
+  hpRibbon(F, c, v0, v1, dir, d) {
+    const BL = this.tone('#245f8a', '#3f9fe0'), WH = '#eef0ea', st = 3, w = 0.46; let k = 0;
+    for (let v = v0; v < v1 - 0.01; v += st, k++) {
+      const u = Math.min(v1, v + st), a = c(v), b = c(u); this.stroke(F, a, v, b, u, w * 2, BL, d);
+      if (d < 420) for (const e of [-1, 1]) this.stroke(F, a + e * (w + 0.06), v, b + e * (w + 0.06), u, 0.1, WH, d);
+      if (d < 420 && k % 4 === 1) { const m = (v + u) / 2, x = (a + b) / 2, t = dir * 0.62; for (const e of [-1, 1]) this.stroke(F, x + e * 1.05, m - t * 0.7, x, m + t, 0.2, WH, d); }
+    }
+  },
+  /** 노면 글씨 — 달리는 차에서 읽히게 길게 늘여 쓴다 */
+  hpWord(F, a, v, dir) {
+    const w = 1.15, l = 3.1, z = 0.045, P = (x, y) => F.P(a + dir * x, v + dir * y, z);
+    Render.texQuad('rd:hp', () => { const { cv, g } = this.tcv(256, 512, '#3f9fe0'); g.strokeStyle = '#eef0ea'; g.lineWidth = 12; g.strokeRect(6, 6, 244, 500); g.fillStyle = '#f4f6f1'; g.save(); g.scale(1, 3.6); this.fit(g, '하이패스', 128, 93, 62, 216, 800, 'center'); g.restore(); return cv; }, [P(w, -l), P(-w, -l), P(-w, l), P(w, l)], this.bright);
+  },
+  /** 하이패스 차로를 덮는 흰 강관 문틀 — 두 줄 보 · 밑에 안테나 · 앞에 전광판, 위에 차로마다 화살 신호. cs: 덮는 차로 · bare: 전광판 없이 단속 카메라만 · inl: 화살을 전광판 안에 넣는다(위로 솟으면 성문형 이름판을 가린다) */
+  hpArch(K, xa, xb, cs, y, d, back, bare, inl) {
+    const e = back ? -1 : 1, z = 6.0, R = 1.1, r = d < 420 ? 0.13 : 0.16, [x0, x1] = xa < xb ? [xa, xb] : [xb, xa], n = d < 420 ? 5 : 2, col = '#e6e9ea', T = (a, b, dy) => this.tube(K, a, b, y + dy, r, col, d), m = (x0 + x1) / 2;
+    for (const dy of d < 700 ? [-0.32, 0.32] : [0]) {
+      const L = [[x0, 0.2], [x0, z - R]]; for (let i = 1; i <= n; i++) { const a = Math.PI / 2 * i / n; L.push([x0 + R - R * Math.cos(a), z - R + R * Math.sin(a)]); }
+      for (let i = n; i >= 0; i--) { const a = Math.PI / 2 * i / n; L.push([x1 - R + R * Math.cos(a), z - R + R * Math.sin(a)]); } L.push([x1, 0.2]);
+      for (let i = 0; i + 1 < L.length; i++) T(L[i], L[i + 1], dy);
+    }
+    if (d < 420) {
+      for (const x of [x0, x1]) for (let k = 1; k < 5; k++) K.box(x, y, k * 0.95, 0.08, 0.6, 0.08, col, d);
+      for (let x = x0 + 1.4; x < x1 - 1; x += 1.3) K.box(x, y, z - 0.05, 0.07, 0.6, 0.07, col, d);
+      for (const c of cs) { K.box(c, y, z - 0.42, 0.5, 0.34, 0.2, '#f4f5f3', d); for (const s of [-0.9, 0.9]) K.box(c + s, y + e * 0.1, z - 0.36, 0.16, 0.4, 0.17, '#c9ced1', d); }
+    }
+    if (bare) return;
+    const wd = cs.length > 1, W = wd ? 5.6 : 2.9, h = W / (wd ? 7.2 : 4.6), zb = z - 0.55 - h * 0.5, f = y - e * 0.52, key = (wd ? 'tollb:hp2' : 'tollb:hp1') + (inl ? 'i' : '');
+    K.box(m, f + e * 0.14, zb - 0.06, W + 0.14, 0.24, h + 0.12, '#23262a', d); K[back ? 'back' : 'front'](m - W / 2, m + W / 2, f - e * 0.02, zb, h, key, () => this.texHpBoard(wd, inl), d); if (inl) return;
+    for (const c of cs) { K.box(c, y + e * 0.02, z + 0.16, 0.86, 0.26, 0.86, '#1d2023', d); K[back ? 'back' : 'front'](c - 0.37, c + 0.37, y - e * 0.15, z + 0.22, 0.74, 'tollb:go', () => HwyIts.texArrow('#2bf06a'), d); }
+  },
+  /** 세로 면(y 고정)에 누운 관 하나 — 네 면 */
+  tube(K, a, b, y, r, col, d) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * r, nz = (b[0] - a[0]) / l * r, q = (e0, y0, e1, y1, k) => Scene.quad(K.B(a[0] + nx * e0, y + y0, a[1] + nz * e0), K.B(b[0] + nx * e0, y + y0, b[1] + nz * e0), K.B(b[0] + nx * e1, y + y1, b[1] + nz * e1), K.B(a[0] + nx * e1, y + y1, a[1] + nz * e1), Scene.haze(shade(col, k * this.tone(0.55, 1)), d));
+    q(-1, -r, 1, -r, 0.98); q(1, r, -1, r, 0.8); q(1, -r, 1, r, 1.06); q(-1, r, -1, -r, 0.72);
+  },
+  texHpBoard(wide, inl) {
+    const { cv, g } = this.tcv(1024, wide ? 144 : 224, '#070909'), H = cv.height; g.fillStyle = '#2bf06a';
+    if (inl) { const m = wide ? 512 : 560; for (const x of wide ? [92, 932] : [96]) this.arrow(g, x, H / 2, H * 0.74, Math.PI, H * 0.13); this.fit(g, '하이패스 전용', wide ? 420 : m + 60, H * 0.76, wide ? 100 : 150, wide ? 500 : 780, 800, 'center'); if (wide) { g.fillStyle = '#ff4a36'; this.fit(g, '50', 760, H * 0.78, 112, 150, 800, 'center'); } } else if (wide) { this.fit(g, '하이패스 전용', 300, H * 0.76, 104, 540, 800, 'center'); this.fit(g, '제한속도', 706, H * 0.74, 86, 230, 800, 'center'); g.fillStyle = '#ff4a36'; this.fit(g, '50', 896, H * 0.78, 112, 130, 800, 'center'); } else this.fit(g, '하이패스 전용', 512, H * 0.72, 168, 960, 800, 'center');
+    HwyIts.dots(g, 1024, H, 5); return cv;
+  },
+  /** 차로 안내판 — 파란 바탕에 차로를 그리고 하이패스 차로에만 화살과 갈매기. 달리는 쪽에서 본다 */
+  hpMapSign(K, x, y, nh, ng, d, back) {
+    const w = 3.0, h = 2.5, z = 2.5, e = back ? -1 : 1; K.box(x, y + e * 0.16, 0, 0.18, 0.18, z + h - 0.2, '#8b9298', d); K.box(x, y + e * 0.05, z, w, 0.06, h, '#7c8287', d);
+    K[back ? 'back' : 'front'](x - w / 2, x + w / 2, y - e * 0.02, z, h, `tollm:${nh}:${ng}`, () => this.texHpMap(nh, ng), d);
+  },
+  texHpMap(nh, ng) {
+    const { cv, g } = this.canvas(512, 428, '#1246b0'), n = nh + ng, L = 70, W = 372, lw = W / n, y0 = 118, y1 = 318, X = (k) => L + lw * k; g.fillStyle = g.strokeStyle = SIGN.white;
+    this.text(g, '요금소', 256, 88, 66, 800, 'center'); g.lineWidth = 9; g.beginPath(); g.moveTo(L, y0); g.lineTo(L, y1); g.moveTo(L + W, y0); g.lineTo(L + W, y0 + 96); g.lineTo(X(nh) + 8, y1 - 34); g.lineTo(X(nh) + 8, y1); g.stroke();
+    g.setLineDash([16, 12]); g.lineWidth = 7; for (let k = 1; k < n; k++) { g.beginPath(); g.moveTo(X(k), y0); g.lineTo(X(k), k < nh ? y1 : y0 + 104); g.stroke(); } g.setLineDash([]);
+    for (let k = 0; k < nh; k++) { const x = X(k + 0.5); this.arrow(g, x, 272, 88, 0, 13); g.lineWidth = 12; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(x - 24, y0 + 30 + i * 30); g.lineTo(x, y0 + 8 + i * 30); g.lineTo(x + 24, y0 + 30 + i * 30); g.stroke(); } }
+    g.fillStyle = SIGN.white; this.text(g, '하이패스', 36, 398, 70, 800); this.fit(g, 'Hi-pass', 330, 396, 46, 150, 700); return cv;
   },
   /** 섬 하나 — 경계석 · 노랑 검정 충격흡수대 · 난간 · 부스(kind 1) */
   tollIsland(K, c, w, L, d, kind) {
@@ -106,8 +192,9 @@ Object.assign(HwyFx, {
     if (near) for (const e of [-1, 1]) for (const y of [-1.46, 0, 1.46]) box(c + e * Math.min(0.69, w * 0.42), y, 1.19, 0.08, 0.1, 1.05, '#f4f4f0', d);
   },
   /** 하이패스 안내 — 제한 속도 원판과 전광판 */
-  tollPosts(K, x, y, d) {
-    const { box } = K; box(x, y, 0, 0.14, 0.14, 3.5, '#8b9298', d); K.front(x - 0.55, x + 0.55, y - 0.09, 2.4, 1.1, 'toll30', () => this.texLimit(30), d); box(x, y, 2.4, 1.1, 0.06, 1.1, '#8b9298', d);
+  tollPosts(K, x, y, d, v, back) {
+    const { box } = K, e = back ? -1 : 1, f = K[back ? 'back' : 'front'].bind(K), k = v || 30; box(x, y, 0, 0.14, 0.14, 3.5, '#8b9298', d); box(x, y, 1.75, 1.1, 0.06, 1.62, '#8b9298', d);
+    f(x - 0.55, x + 0.55, y - e * 0.09, 1.75, 1.1, 'toll' + k, () => this.texLimit(k), d); f(x - 0.55, x + 0.55, y - e * 0.09, 2.86, 0.5, 'tollhp', () => { const { cv, g } = this.tcv(256, 116, '#1a5fc4'); g.fillStyle = '#fff'; this.fit(g, '하이패스', 128, 76, 60, 220, 800, 'center'); return cv; }, d);
   },
   texLimit(v) { const { cv, g } = this.tcv(256, 256, '#f4f5f2'); g.fillStyle = '#d22a22'; g.beginPath(); g.arc(128, 128, 118, 0, TAU); g.fill(); g.fillStyle = '#fbfbf8'; g.beginPath(); g.arc(128, 128, 88, 0, TAU); g.fill(); g.fillStyle = '#141618'; this.text(g, String(v), 128, 168, 118, 800, 'center'); return cv; },
   tcv(w, h, bg) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h); return { cv, g }; },

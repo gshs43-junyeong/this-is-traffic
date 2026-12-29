@@ -183,7 +183,7 @@ const HwStatic = {
       for (let i = 0, j; i < m.tex.length; i = j) {
         const t = m.tex[i]; for (j = i + 1; j < m.tex.length && m.tex[j].key === t.key;) j++;
         if (!want(t.key)) continue;
-        const X = R.texGet(t.key, t.make); gl.bindTexture(gl.TEXTURE_2D, X.tex); const tn = t.key.startsWith('tun'); gl.uniform1f(U('k'), tn ? 1 : HwyFx.bright || 1); gl.uniform1f(U('pl'), !tn ? 0 : t.key[3] === 'W' ? 0.0012 : 0.0075);      // 굴 안 표지는 제 빛을 낸다 — 밤에도 어두워지지 않는다
+        const X = R.texGet(t.key, t.make); gl.bindTexture(gl.TEXTURE_2D, X.tex); const tn = t.key.startsWith('tun'); gl.uniform1f(U('k'), tn ? 1 : HwyFx.bright || 1); gl.uniform1f(U('pl'), !tn ? 0 : t.key[3] === 'W' ? 0.0012 : 0.0075); if (t.key.startsWith('rd:')) gl.uniform1f(U('pl'), 0.004);      // 굴 안 표지는 제 빛을 낸다 — 밤에도 어두워지지 않는다
         gl.drawArrays(gl.TRIANGLES, i * 6, (j - i) * 6);
       }
     }

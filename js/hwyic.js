@@ -164,7 +164,8 @@ Object.assign(HwyFx, {
   /** 그 길에서 낼 수 있는 속도 — 굽은 데는 옆 가속 2.3 m/s², 그 앞에서 미리 줄인다 */
   icSpeed(Q) {
     const P = Q.pts, n = P.length, V = Q.lim = new Float32Array(n).fill(25);
-    for (let i = 3; i < n - 3; i++) { const a = P[i - 3], b = P[i + 3]; let d = Math.abs(Math.atan2(b.dy, b.dx) - Math.atan2(a.dy, a.dx)); if (d > Math.PI) d = TAU - d; V[i] = Math.min(25, Math.sqrt(2.3 * (Q.len[i + 3] - Q.len[i - 3]) / Math.max(1e-4, d))); if (P[i].toll) V[i] = Math.min(V[i], 9); }
+    for (let i = 3; i < n - 3; i++) { const a = P[i - 3], b = P[i + 3]; let d = Math.abs(Math.atan2(b.dy, b.dx) - Math.atan2(a.dy, a.dx)); if (d > Math.PI) d = TAU - d; V[i] = Math.min(25, Math.sqrt(2.3 * (Q.len[i + 3] - Q.len[i - 3]) / Math.max(1e-4, d))); if (P[i].toll) V[i] = Math.min(V[i], P[i].toll > 1 || Q.D.G.toll ? this.PASS[1] : this.PASS[0]); }
+    if (Q.D.G.toll) { const G = Q.D.G; let b = 6; P.forEach((p, i) => { if (p.tag !== 't') return; const [t, w] = this.TW(G, p.x, p.y), e = Math.abs(G.sd * t - G.xO - this.TOLL.v0); if (Math.abs(w) < 9 && e < b) { b = e; Q.tg = Q.len[i]; } }); }
     for (let i = 0; i < 3; i++) { V[i] = V[3]; V[n - 1 - i] = V[n - 4]; }
     for (let i = n - 2; i >= 0; i--) V[i] = Math.min(V[i], Math.sqrt(V[i + 1] ** 2 + 2.6 * (Q.len[i + 1] - Q.len[i])));
   },
@@ -186,7 +187,7 @@ Object.assign(HwyFx, {
       if (!done && x >= t0 + (aux ? wj : w)) { done = true; q[3] = 1; } L.push(q);
     }
     if (G.toll) {      // 요금소를 지나 일반국도로 — 두 차로가 나란히 우회전
-      const T = this.TOLL, near = lane > this.xL(G, 0) + 1, c = near ? 5.45 : 2.15, r = near ? 12 : 15.3, xo = G.xO, vT = T.vRoad - 17.55, put = (v, a2, f) => { const q = [dir * (xo + v), side * a2, 't']; if (f) q[4] = near ? 1 : 2; L.push(q); };
+      const T = this.TOLL, near = lane > this.xL(G, 0) + 1, c = this.LANE2[near ? 1 : 0], r = near ? 12 : 15.3, xo = G.xO, vT = T.vRoad - 17.55, put = (v, a2, f) => { const q = [dir * (xo + v), side * a2, 't']; if (f) q[4] = near ? 1 : 2; L.push(q); };
       for (let v = this.TV; v < vT; v += 5) put(v, lerp(lane, c, smoothstep((v - this.TV) / 15)), true);
       for (let k = 0; k <= 8; k++) { const h = Math.PI / 2 * k / 8; put(vT + r * Math.sin(h), c + r * (1 - Math.cos(h))); }
       const e = Math.min(170, G.natE); for (let y = c + r + 4; y < e; y += y < c + r + 28 ? 4 : 12) put(vT + r, y);
@@ -344,9 +345,9 @@ Object.assign(HwyFx, {
     const G = site.G, D = G.dirs.find((d) => d.site === site), corr = site.corr, on = corr.onRamps.find((r) => Math.abs(r.s - site.s - ON_GORE) < 1), off = corr.offRamps.find((r) => Math.abs(r.s - site.s) < 1);
     const F = site.fx = { T0: G.T0, links: 1, G, D, offs: D.offs || [], ons: D.ons || [] }, max = (L) => Math.max(...L.map((q) => q.L));
     const V = (Q, d) => { let lo = 0, hi = Q.len.length - 1; if (d <= 0) return Math.sqrt(Q.lim[0] ** 2 - 2.6 * d); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (Q.len[m] <= d) lo = m; else hi = m; } return Q.lim[lo]; };
-    const cap = (Q, d) => { let v = V(Q, d); const w = Q.wait; if (w && d < w.d && d > w.d - 90 && this.foe(w)) v = Math.min(v, Math.max(0.2, Math.sqrt(3 * Math.max(0, w.d - d - 3)))); for (const t of Q.trail || []) if (d > t.a && d < t.b) v = Math.min(v, this.trail(Q, d, t)); return v; };
-    if (off && F.offs.length) { const sp = F.T0 + this.split(F.offs); off.end = (v) => F.T0 + this.linkOf(F.offs, v).L; off.apart = (v, q) => q.rampT > sp && this.linkOf(F.offs, v) !== this.linkOf(F.offs, q); off.fx = F; off.paveT = F.T0; off.len = F.T0 + max(F.offs); off.vmax = (t, v) => (v ? cap(this.linkOf(F.offs, v), t - F.T0) : 99); }
-    if (on && F.ons.length) { on.fx = F; on.paveT = F.T0; on.len = Math.max(RAMP_LEN, Math.min(F.T0 + max(F.ons), site.s + ON_GORE - 20)); on.vmax = (t, v) => { const Q = this.linkOf(F.ons, v || { id: 0 }), d = Q.L - (t - F.T0); return d < 0 ? 22 : t < F.T0 ? 99 : cap(Q, d); }; }
+    const cap = (Q, d, c) => { let v = Math.min(V(Q, d), this.tollCap(Q, d, c)); const w = Q.wait; if (w && d < w.d && d > w.d - 90 && this.foe(w)) v = Math.min(v, Math.max(0.2, Math.sqrt(3 * Math.max(0, w.d - d - 3)))); for (const t of Q.trail || []) if (d > t.a && d < t.b) v = Math.min(v, this.trail(Q, d, t)); return v; };
+    if (off && F.offs.length) { const sp = F.T0 + this.split(F.offs); off.end = (v) => F.T0 + this.linkOf(F.offs, v).L; off.apart = (v, q) => q.rampT > sp && this.linkOf(F.offs, v) !== this.linkOf(F.offs, q); off.fx = F; off.paveT = F.T0; off.len = F.T0 + max(F.offs); off.vmax = (t, v) => (v ? cap(this.linkOf(F.offs, v), t - F.T0, v) : 99); }
+    if (on && F.ons.length) { on.fx = F; on.paveT = F.T0; on.len = Math.max(RAMP_LEN, Math.min(F.T0 + max(F.ons), site.s + ON_GORE - 20)); on.vmax = (t, v) => { const Q = this.linkOf(F.ons, v || { id: 0 }), d = Q.L - (t - F.T0); return d < 0 ? 22 : t < F.T0 ? 99 : cap(Q, d, v); }; }
   },
   /** 두 갈래가 벌어지는 자리 (T0 에서의 거리) */
   split(L) { if (L.length < 2) return 1e9; const [a, b] = L; for (let i = 0; i < a.pts.length && i < b.pts.length; i++) if (Math.hypot(a.pts[i].x - b.pts[i].x, a.pts[i].y - b.pts[i].y) > 4.5) return a.len[i]; return 1e9; },
@@ -379,7 +380,7 @@ Object.assign(HwyFx, {
   },
   /** 요금소 — 차마다 고른 차로로 벌어졌다 모인다 (칠한 차로와 같은 식). 두 방향의 차가 차로를 나눠 써서 엇갈리지 않는다 */
   tollShift(Q, v) {
-    const G = Q.D.G, T = this.TOLL, g = this.tollGeom(), sd = v.onRamp ? 1 : -1, near = Q.D.sg === G.sd, set = sd < 0 ? (near ? [2, 3] : [0, 1]) : near ? [1, 2] : [0], k = set[v.p.heavy ? set.length - 1 : v.id % set.length], c = near ? 5.45 : 2.15;
+    const G = Q.D.G, T = this.TOLL, g = this.tollGeom(), sd = v.onRamp ? 1 : -1, near = Q.D.sg === G.sd, k = !near ? 0 : !this.tollCash(v, true) ? 1 : sd < 0 ? 2 + (v.id & 1) : 2, c = this.LANE2[near ? 1 : 0];
     return (e) => { const q = this.pathAt(Q, clamp(e, 0, Q.L)), [t, w] = this.TW(G, q.x, q.y), a = G.sd * t - G.xO; if (Math.abs(w) > 9 || a < T.v0 - 92 || a > T.v0 + 92) return 0; return (g.mid(sd, k)(a) - c) * g.fan(a); };
   },
   pathAt(P, d) {
