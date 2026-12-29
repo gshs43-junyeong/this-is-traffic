@@ -557,7 +557,7 @@ const HwyTunnel = {
   },
   /** 벽 타일 — hill: 모자이크 타일에 초록 산줄기, brick: 흰 벽돌 타일 */
   texTiles(kind) {
-    if (TunWall.per(kind) === 12) return TunWall.pic(kind);
+    if (TunWall.per(kind) > 6) return TunWall.pic(kind);
     const hill = kind === 'hill', N = hill ? 60 : 24, M = hill ? 20 : 18, { cv, g } = this.cv(1024, 512, N, M, hill ? '#bfc2ba' : '#aaa9a2');
     const on = new Map();
     if (hill) for (const [f, c] of [[(x) => 5 + 4.4 * Math.abs(((x / 15) % 1) * 2 - 1) + 1.6 * Math.sin(x / 60 * TAU), '#4f9b52'], [(x) => 10 + 3.6 * Math.abs(((x / 12 + 0.4) % 1) * 2 - 1) - Math.sin(x / 60 * TAU), '#86bd63']])
