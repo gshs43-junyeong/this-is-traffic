@@ -7,10 +7,10 @@
    빛(LIGHTS)은 벽 전체를 물들이는 조명이다.
    ========================================================================== */
 const TunArt = {
-  PICS: ['sky', 'stars', 'dusk', 'blossom', 'autumn', 'sea', 'aurora', 'snow', 'balloon', 'crane', 'fireworks', 'space', 'lantern', 'bamboo'],
+  PICS: ['sky', 'stars', 'dusk', 'blossom', 'autumn', 'sea', 'aurora', 'snow', 'balloon', 'crane', 'fireworks', 'space', 'bamboo'],
   LIGHTS: ['rainbow', 'ocean', 'sunset', 'emerald'],
   /** 둘레의 벽 · 바닥에 번지는 빛깔 (가장 센 성분이 1) */
-  GLOW: { sky: '#d8ecff', stars: '#c4d6ff', dusk: '#ffd3bd', blossom: '#ffdde8', autumn: '#ffd9b0', sea: '#b4ecff', aurora: '#b8ffe0', snow: '#e2f0ff', balloon: '#dcefff', crane: '#ffe6cc', fireworks: '#ddd0ff', space: '#d2c8ff', lantern: '#ffcfae', bamboo: '#e2ffc4', rainbow: '#ffffff', ocean: '#a8e8ff', sunset: '#ffc4b0', emerald: '#d2ffb8' },
+  GLOW: { sky: '#d8ecff', stars: '#c4d6ff', dusk: '#ffd3bd', blossom: '#ffdde8', autumn: '#ffd9b0', sea: '#b4ecff', aurora: '#b8ffe0', snow: '#e2f0ff', balloon: '#dcefff', crane: '#ffe6cc', fireworks: '#ddd0ff', space: '#d2c8ff', bamboo: '#e2ffc4', rainbow: '#ffffff', ocean: '#a8e8ff', sunset: '#ffc4b0', emerald: '#d2ffb8' },
   glow(k) { const c = this.GLOW[k]; return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); },
   isLight(k) { return this.LIGHTS.includes(k); },
   /** 섞은 차례를 하나씩 꺼내는 주머니 — 다 나오기 전에는 겹치지 않고, 새로 섞은 첫 장이 바로 앞과 같지도 않다.
@@ -142,16 +142,6 @@ const TunArt = {
         g.save(); g.translate(330, 640); g.scale(1, 1.8); g.rotate(-0.35); const ring = (a, b) => { for (const [r, c, w] of [[104, '#e8d3a0', 9], [90, '#bfa06a', 7], [79, '#f2e4bf', 5]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.ellipse(0, 0, r, r * 0.26, 0, a, b); g.stroke(); } }; ring(Math.PI, TAU); g.restore(); ball(330, 640, 56, '#d9b36c', ['#c1954c', '#ecd09a', '#b98a48'], bands); g.save(); g.translate(330, 640); g.scale(1, 1.8); g.rotate(-0.35); ring(0, Math.PI); g.restore();
         ball(175, 870, 44, '#d29a72', ['#a8684a', '#f0cfae', '#b97a58'], bands);
         put(375, 830, 30, () => { path([[0, -1.3], [0.42, -0.8, 0.42, 0.2, 0.3, 0.7], [-0.3, 0.7], [-0.42, 0.2, -0.42, -0.8, 0, -1.3]], '#f1f3f6'); path([[0, -1.3], [0.2, -1.05, 0.3, -0.85, 0.33, -0.7], [-0.33, -0.7], [-0.3, -0.85, -0.2, -1.05, 0, -1.3]], '#e2402f'); disc(0, -0.25, 0.17, '#2f7fd0'); path([[0.3, 0.2], [0.68, 0.85], [0.28, 0.7]], '#e2402f'); path([[-0.3, 0.2], [-0.68, 0.85], [-0.28, 0.7]], '#e2402f'); path([[-0.2, 0.72], [0, 1.6], [0.2, 0.72]], '#ffb52e'); }, 0.25);
-      },
-      // 연등
-      lantern() {
-        base('#f0a070', '#c06a94', '#7a56ac'); stars(110);
-        const C = [['#ff4f3a', '#ffb25c'], ['#ffb32e', '#fff0a8'], ['#ff6fa3', '#ffd7e4'], ['#3fbf7a', '#d6ffd0'], ['#3f8fe8', '#cfeaff'], ['#a766e8', '#efd8ff']];
-        for (let r = 0; r < 9; r++) {
-          const y0 = 34 + r * 113; path([[0, y0 - 40], [140, y0 - 8, 372, y0 - 8, W, y0 - 40]], '#0b0814', 2.2);
-          for (let k = 0; k < 6; k++) { const x = 56 + k * 80, u = x / W, y = y0 - 40 + 24 * 4 * u * (1 - u) + 16, [a, b] = C[(k + r * 2) % 6]; halo(x, y + 26, 52, a, '66');
-            put(x, y + 26, 21, () => { const q = g.createRadialGradient(0, 0.15, 0.1, 0, 0, 1); q.addColorStop(0, b); q.addColorStop(1, a); oval(0, 0, 1, 0.8, 0, q); g.globalAlpha = 0.35; for (const w of [0.35, 0.72]) { g.strokeStyle = '#5a1420'; g.lineWidth = 0.05; g.beginPath(); g.ellipse(0, 0, w, 0.8, 0, 0, TAU); g.stroke(); } g.globalAlpha = 1; g.fillStyle = '#2f6b3c'; g.fillRect(-0.34, -0.9, 0.68, 0.16); g.fillStyle = '#ffdf8a'; g.fillRect(-0.24, 0.76, 0.48, 0.12); for (const v of [-0.12, 0, 0.12]) path([[v, 0.88], [v, 1.35]], b, 0.05); }); }
-        }
       },
       // 대숲 — 올려다본 하늘
       bamboo() {
