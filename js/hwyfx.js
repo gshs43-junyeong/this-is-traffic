@@ -11,7 +11,7 @@
      휴게소       청색 바탕, 시설 그림(주유 · 식당 · 화장실 · 주차), 출구 번호 없음, 2 km 표지 밑에 '다음 휴게소 ○○ km'.
    시설 (나들목 고리 — 감속차로에서 나간 램프와 다시 들어오는 램프가 바깥 접속점에서 만난다)
      나들목  바깥 접속점에 영업소(지붕 · 부스) 와 바깥으로 나가는 지방도.
-     분기점  바깥 접속점에서 고가 연결로가 다른 고속도로로 휘어 올라간다.
+     나들목 · 분기점의 연결로는 형식마다 다르다 (hwyic.js).
      휴게소  고리 바깥에 주차장 · 휴게소 건물 · 주유소 · 기둥 간판.
 
    글씨는 캔버스에 그려 render.js 의 그림 붙인 사각형(texQuad)으로 올린다 — 깊이 판정을 받아
@@ -88,12 +88,15 @@ const HwyFx = {
     if (!rd._terr0) rd._terr0 = rd.terrain.bind(rd);
     const pads = []; rd.benches = [];
     for (const site of this.sites) {
-      const t = site.inf.type; if (t === 'jct') continue;
+      const t = site.inf.type, G = site.G;
+      if (t !== 'rest') {      // 요금소 광장 · 사무실, 그리고 일반국도 띠
+        if (G.tsite !== site) continue; const T = this.TOLL, H = G.hdg;
+        for (const [v0, v1] of [[this.TV - 25, T.vRoad - 4], [T.vRoad - 14, T.vRoad + 14]]) { const c = site.fr.P(0, (v0 + v1) / 2, -0.7); pads.push({ x: c[0], y: c[1], z: c[2], fx: Math.cos(H), fy: Math.sin(H), ha: 70, hc: (v1 - v0) / 2 }); }
+        continue;
+      }
       const corr = site.corr, o = this.outer(corr, site.s);
-      // 휴게소: 주차장 · 건물 / 영업소: 접속로 · 요금소 광장 · 사무실, 그리고 일반국도 띠
-      const z = this.P(corr, o.s, o.u, o.dz)[2] - 0.7;
-      const boxes = t === 'rest' ? [[o.u - 6, o.u + 84, 250]] : [[o.u - 6, o.u + this.TOLL.vRoad - 4, 70], [o.u + this.TOLL.vRoad - 14, o.u + this.TOLL.vRoad + 14, 70]];
-      if (t === 'rest') rd.benches.push({ k: corr.dir > 0 ? 0 : 1, s: corr.roadS(o.s), ha: 232, u1: o.u + 80, dz: (a) => corr.rampDz(RAMP_LEN - Math.min(RAMP_LEN, Math.abs(a))) - 0.7 });
+      const z = this.P(corr, o.s, o.u, o.dz)[2] - 0.7, boxes = [[o.u - 6, o.u + 84, 250]];
+      rd.benches.push({ k: corr.dir > 0 ? 0 : 1, s: corr.roadS(o.s), ha: 232, u1: o.u + 80, dz: (a) => corr.rampDz(RAMP_LEN - Math.min(RAMP_LEN, Math.abs(a))) - 0.7 });
       for (const [u0, u1, ha] of boxes) {
         const c = this.P(corr, o.s, (u0 + u1) / 2, 0), f = this.P(corr, o.s + 1, (u0 + u1) / 2, 0);
         const fx = f[0] - c[0], fy = f[1] - c[1], L = Math.hypot(fx, fy) || 1;
@@ -104,20 +107,22 @@ const HwyFx = {
     HwyCity.plan(rd, this.sites, (x, y) => rd._terr0(x, y));
     /* 덧길 표본 — 64 m 칸으로 찾는다. 길마다 가장 가까운 표본 하나 */
     rd.auxPts = [];
-    const H = new Map(), put = (id, x, y, z, h, dx, dy) => {
+    const H = new Map(), put = (id, x, y, z, h, dx, dy, cut) => {
       rd.auxPts.push(x, y);
-      const q = { id, x, y, z, h, dx, dy, T: rd._terr0(x, y) };
+      const q = { id, x, y, z, h, dx, dy, cut, T: rd._terr0(x, y) };
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = (Math.floor(x / 64) + a) + ',' + (Math.floor(y / 64) + b); if (!H.has(k)) H.set(k, []); H.get(k).push(q); }
     };
-    (this.jx || []).forEach((G, g) => {
-      for (let t = G.t0; t <= G.t1; t += 8) if (Math.abs(t) > this.JX.BR + 2) { const p = this.W(G, t, 0); put('x' + g, p[0], p[1], this.zX(G, t), 16, G.nx, G.ny); }
-      G.dirs.forEach((D, d) => [[D.loop.pts.slice(3, D.loopEnd), 'l'], [D.onP.pts.slice(D.onStart, -2), 'o']].forEach(([P, w]) => { for (let i = 0; i < P.length; i++) {
+    (this.jx || []).forEach((G) => {
+      const lim = G.form === 'diamond' ? G.c0 - 12 : G.BR + 2; for (let t = G.t0; t <= G.t1; t += 8) if (Math.abs(t) > G.c0 - 24) { const p = this.W(G, t, 0); put('x' + G.key, p[0], p[1], this.zX(G, t), this.xE(G, t) + 0.5, G.nx, G.ny, Math.abs(t) <= lim); }      // 다리 끝 곁은 깎기만(cut) — 쌓으면 밑의 연결로가 묻힌다
+      // ★ 고리는 제 위를 넘는다 — 앞뒤 반을 다른 길로 적는다. 한 길로 적으면 가장 가까운 표본 하나가 위층이 되어 아래층이 땅에 묻혔다
+      const line = (id, P, h) => { for (let i = 0; i < P.length; i++) {
         const p = P[i], n = P[i + 1] || p, m = Math.max(1, Math.ceil(Math.hypot(n.x - p.x, n.y - p.y) / 2.5));      // 2.5 m 마다 — 성기면 표본 사이에서 땅이 노면을 덮는다
-        if (Math.abs(p.tl) < this.JX.BR && Math.abs(p.wl) < 24) continue;
-        for (let k = 0; k < (n === p ? 1 : m); k++) { const f = k / m; put(w + g + d, lerp(p.x, n.x, f), lerp(p.y, n.y, f), lerp(p.z, n.z, f), 5, p.dx, p.dy); }
-      } }));
+        const cut = p.t !== undefined && this.overMain(G, p);      // 본선 위 — 쌓지 않고, 산허리가 노면보다 높으면 깎기만
+        for (let k = 0; k < (n === p ? 1 : m); k++) { const f = k / m; put(i * 2 > P.length ? id + '~' : id, lerp(p.x, n.x, f), lerp(p.y, n.y, f), lerp(p.z, n.z, f), h, p.dx, p.dy, cut); }
+      } };
+      for (const s of G.strips) line(s.id, s.pts, 5);
+      if (G.nat) line('n' + G.key, G.nat.path.pts, 8);
     });
-    this.sites.forEach((site, k) => { if (site.inf.type !== 'ic') return; site.natId = 'n' + k; [site.fx.nat.path.pts, site.fx.arcOff, site.fx.arcOn].forEach((P, w) => { const id = w ? 'i' + k + w : site.natId, h = w ? 5 : 8; for (let i = 0; i < P.length; i++) { const p = P[i], n = P[i + 1] || p; for (let f = 0; f < (n === p ? 1 : 4); f++) put(id, lerp(p.x, n.x, f / 4), lerp(p.y, n.y, f / 4), lerp(p.z, n.z, f / 4), h, p.dx, p.dy); } }); });
     const none = [], aux = (x, y) => {
       const L = H.get(Math.floor(x / 64) + ',' + Math.floor(y / 64)); if (!L) return none;
       const best = new Map();
@@ -129,7 +134,7 @@ const HwyFx = {
     /** 건너는 길 둘레에서는 원경 산줄기를 재운다 (0 = 없음 · 1 = 그대로) */
     rd.quiet = (x, y) => { let k = 1; for (const G of this.jx || []) { const [t, w] = this.TW(G, x, y), e = Math.max(0, t - G.t1, G.t0 - t); k = Math.min(k, smoothstep((Math.hypot(w, e) - 90) / 800)); }
       for (const c of rd.cities) k = Math.min(k, smoothstep((Math.hypot(x - c.x, y - c.y) / c.R - 1.05) / 1.1)); return k; };
-    rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && q.z - q.T < 7) return true; return false; };
+    rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && !q.cut && q.z - q.T < 7) return true; return false; };
     rd.auxAt = aux;
     /** 시설 · 덧길이 앉은 자리인가 (나무 · 숲을 두지 않는다) */
     rd.occupied = (x, y, m) => HwyCity.w(rd, x, y) > 0.3 || rd.occupied0(x, y, m);
@@ -138,6 +143,8 @@ const HwyFx = {
       for (const [q, lat] of aux(x, y)) if (lat < q.h + 5 + (m || 0)) return true;
       return false;
     };
+    /** 연결로에 둘러싸인 터 — 건물을 두지 않는다 (고리 안에 아파트가 섰다) */
+    rd.icZone = (x, y) => (this.jx || []).some((G) => { const [t, w] = this.TW(G, x, y), a = G.three ? (t * G.sd > 0 ? 250 : 210) : 290; return Math.abs(t) < a && Math.abs(w) < 330; });
     rd.terrain = (x, y, berm) => {
       let z = HwyCity.grade(rd, x, y, rd._terr0(x, y));
       for (const p of rd.pads) {
@@ -151,7 +158,7 @@ const HwyFx = {
       let hi = 1e9, lo = -1e9;
       for (const [q, lat] of aux(x, y)) {
         const w = Math.max(0, lat - q.h - Math.max(2, (berm || 0) - 1)), zb = q.z - 0.5;
-        hi = Math.min(hi, zb + w / 1.3); lo = Math.max(lo, zb - w / 1.6 - 60 * smoothstep((q.z - q.T - 6) / 2));
+        hi = Math.min(hi, zb + w / 1.3); if (!q.cut) lo = Math.max(lo, zb - w / 1.6 - 60 * smoothstep((q.z - q.T - 6) / 2));
       }
       z = Math.min(Math.max(z, lo), hi); rd.auxHi = hi;
       return z;
@@ -188,7 +195,7 @@ const HwyFx = {
     if (Render.gpuFog) {        // 시설은 구워 둔 조각이 그린다 — 여기서는 움직이는 것 · 밤 불빛만
       for (const G of this.jx || []) if (Math.hypot(G.cx - Render.cx, G.cy - Render.cy) < 3200) this.drawCross(G);
       this.drawParked();
-      if (!day) for (const site of this.sites) if (site.inf.type !== 'jct' && Math.abs(site.corr.roadS(site.s) - sc.sCam) < 2200) this.yardLights(site, site.inf.type, 2);
+      if (!day) for (const site of this.sites) if ((site.inf.type === 'rest' || site.toll) && Math.abs(site.corr.roadS(site.s) - sc.sCam) < 2200) this.yardLights(site, site.inf.type, 2);
       return;
     }
     for (const site of this.sites) {
@@ -198,10 +205,9 @@ const HwyFx = {
       const t = site.inf.type;
       this.signs(site, t);
       if (d0 < 2200) {
-        if (t !== 'jct') this.yardLights(site, t);
+        if (t === 'rest' || site.toll) this.yardLights(site, t);
         if (t === 'rest') this.restArea(site);
-        else if (t === 'jct') this.jct(site);
-        else this.tollPlaza(site);
+        else { this.jct(site); if (site.toll) this.tollPlaza(site); }
       }
     }
   },
@@ -213,8 +219,8 @@ const HwyFx = {
     for (const site of this.sites) {
       const corr = site.corr, t = site.inf.type, id = `${corr.dir}:${Math.round(site.s)}`;
       this.signList(site, t).forEach(([s, fn], i) => { const p = this.P(corr, s, 6, 5); out.push({ key: `sg${id}:${i}`, c: p, r: 16, far: t === 'rest' ? 1500 : 1500, lod: [[1e9, 150]], build: fn }); });
-      if (t === 'jct') continue;
-      const o = this.outer(corr, site.s), c = this.P(corr, o.s, o.u + (t === 'rest' ? 40 : 150), 0);
+      if (t !== 'rest' && !site.toll) continue;
+      const o = this.outer(corr, site.s), c = site.toll ? site.fr.P(0, 230, 0) : this.P(corr, o.s, o.u + 40, 0);
       out.push({ key: 'st' + id, c, r: t === 'rest' ? 300 : 560, lod: [[520, 200], [1e9, 1000]], build: (D) => { if (D < 700) this.yardLights(site, t, 1); if (t === 'rest') this.restArea(site); else this.tollPlaza(site); } });
     }
     for (const st of this.road.structs) {
@@ -222,15 +228,7 @@ const HwyFx = {
       const g = this.road.at((st.main[0] + st.main[1]) / 2), L = st.main[1] - st.main[0];
       out.push({ key: 'br' + Math.round(st.s0), c: [g.x, g.y, g.z + 10], r: L / 2 + (st.side || 0) + 60, lod: [[140, 60], [480, 300], [1e9, 1000]], build: (D) => HwyBridge.build(this.road, st, D) });
     }
-    for (const G of this.jx || []) {
-      for (let t = Math.floor(G.t0 / 400) * 400; t < G.t1; t += 400) {
-        const a = Math.max(t, G.t0), b = Math.min(t + 400, G.t1); if (b - a < 1) continue;
-        const m = this.W(G, (a + b) / 2, 0); out.push({ key: `jx${G.key}:${t}`, c: [m[0], m[1], this.zX(G, (a + b) / 2)], r: 225, lod: [[330, 200], [1e9, 1000]], build: () => this.crossRoad(G, a, b) });
-      }
-      G.dirs.forEach((D, i) => {
-        const c = this.W(G, D.sg * 180, D.sg * 180); out.push({ key: `jr${G.key}:${i}`, c: [c[0], c[1], G.z0 + 5], r: 520, lod: [[420, 200], [1e9, 1000]], build: () => this.jctRamps(D) });
-      });
-    }
+    for (const G of this.jx || []) this.icItems(G, out);
     return out;
   },
   /** 그 자리가 지금 그릴 만큼 가깝고 앞에 있나 */
@@ -423,6 +421,11 @@ const HwyFx = {
       if (d < 900) for (const sd of [-1, 1]) {
         if (o.markSkip && o.markSkip(i, sd)) continue;
         const oa = sd * (a.h - 0.22), ob = sd * (b.h - 0.22);
+        if (sd > 0 && o.dash && o.dash(i)) {      // 옆 차로와 나뉘는 점선 — 3 m 긋고 3 m 띄운다
+          const pt = (f, w) => { const p = this.side(a, oa + w, up(a)), q = this.side(b, ob + w, up(b)); return [lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2], q[2], f)]; };
+          for (let k = Math.floor((run - seg) / 6); k * 6 < run; k++) { const f0 = clamp((k * 6 - run + seg) / seg, 0, 1), f1 = clamp((k * 6 + 3 - run + seg) / seg, 0, 1); if (f1 > f0) Scene.quad(pt(f0, -0.075), pt(f1, -0.075), pt(f1, 0.075), pt(f0, 0.075), white); }
+          continue;
+        }
         if (cb[i] && d < 400) { Render.layer = 1; Scene.quad(this.side(a, oa - 0.17, up(a)), this.side(b, ob - 0.17, up(b)), this.side(b, ob + 0.17, up(b)), this.side(a, oa + 0.17, up(a)), HwyTunnel.edge(Scene.pal, d)); Render.layer = 2; }
         Scene.quad(this.side(a, oa - 0.09, up(a)), this.side(b, ob - 0.09, up(b)), this.side(b, ob + 0.09, up(b)), this.side(a, oa + 0.09, up(a)), white);
       }
@@ -448,7 +451,7 @@ const HwyFx = {
       }
       // 교각 — 땅에서 높이 뜬 곳에만. 밑에 다른 길이 있으면 그 밖으로 벌려 문형으로 (pierSet)
       const pe = o.pierEvery || 3;
-      if (i % pe === 1 && !(o.noPier && o.noPier(i))) this.pierSet((w) => this.side(a, w), [0.3], a.z - 1.8, Math.atan2(a.dy, a.dx), 1.5, o.id, d, pierC);
+      if (i % pe === (o.pierBase || 1) && !(o.noPier && o.noPier(i))) this.pierSet((w) => this.side(a, w), [0.3], a.z - 1.8, Math.atan2(a.dy, a.dx), 1.5, o.id, d, pierC);
     }
   },
 
@@ -464,345 +467,6 @@ const HwyFx = {
     return cv;
   },
 
-  /* ----- 분기점 -----
-     다른 고속도로(왕복 4 차로 — 한쪽 2 차로)가 노즈 자리에서 본선을 거더 교량으로 직각으로 건넌다. 방향마다(이 차도 국소 좌표):
-       고리     진출로가 노즈에서 JCT_LOOP_T 만큼 간 뒤 오른쪽으로 270° 돌아, 건너는 길(본선 쪽으로 오는 차도)에 붙어
-                '차로 늘어남'으로 합류한다 — 늘어난 3 차로는 끝까지 이어진다.
-       바깥     건너는 길 같은 차도의 '진출 전용' 3 차로가 끝나는 곳에서 갈라져 큰 반지름으로 오른쪽으로 돌아
-                바깥 접속점 O 에서 본선 진입로로 이어진다(고리를 둘러 간다).
-     모의의 분기점 진출 · 진입 차(traffic.js JCT_*)는 rampT 를 이 길 위의 거리로 읽어 그대로 달린다(rampPose).
-     건너는 길의 1 · 2 차로에는 배경 차가 차로마다 같은 속도로 다닌다 — 앞지르지 않으니 겹칠 일이 없다.
-     좌표: 교차점(노즈의 본선 중심) 기준 t = 본선 오른쪽(n) 거리, w = 본선 진행(f) 거리. 국소(tl, wl) = 방향 부호 × (t, w). */
-  JX: { LEN: 4000, RUN: 1350, LW: 3.6, L1: 1.6, SHO: 2.8, C: 14.0, R2: 400, BR: 64 },
-  /** w (한쪽 차도의 바깥쪽 거리) → 선 · 끝 */
-  jxEdge(a) { return this.JX.L1 + this.JX.LW * (2 + a) + this.JX.SHO; },
-  jctBuildAll() {
-    this.jx = []; this.jdirs = [];
-    const done = new Map();
-    for (const site of this.sites) {
-      if (site.inf.type !== 'jct') continue;
-      const key = Math.round(site.corr.roadS(site.s));
-      let G = done.get(key);
-      if (!G) { G = this.jctGroup(key); done.set(key, G); this.jx.push(G); }
-      const D = this.jctDir(G, site); G.dirs.push(D); this.jdirs.push(D);
-    }
-    for (const G of this.jx) G.cars = this.crossCars(G);
-  },
-  jctGroup(key) {
-    const rd = this.road, g = rd.at(key), X = this.JX, T0 = rd._terr0 || rd.terrain.bind(rd);
-    const G = { key, cx: g.x, cy: g.y, fx: Math.cos(g.hdg), fy: Math.sin(g.hdg), nx: Math.sin(g.hdg), ny: -Math.cos(g.hdg), z0: g.z, dirs: [] };
-    /* 종단 — 본선 위 8.5 m 교량에서 시작해 지형을 따르되 경사 4 % 를 넘지 않는다.
-       ★ 지형을 그대로 따르게 두면 먼 언덕을 수십 도로 오르내렸다(롤러코스터) — 깎기는 지형을 파서 맞춘다(levelPads) */
-    const ds = 10, n = Math.round(2 * (X.LEN + 60) / ds) + 1, ts = [], gr = [];
-    for (let i = 0; i < n; i++) {
-      const t = -(X.LEN + 60) + i * ds; ts.push(t);
-      let m = -1e9;
-      for (const w of [-15, 0, 15]) { const p = this.W(G, t, w); m = Math.max(m, T0(p[0], p[1]), rd.waterZ); }
-      gr.push(m);
-    }
-    const tgt = gr.map((_, i) => { let s = 0, k = 0; for (let j = -8; j <= 8; j++) { s += gr[clamp(i + j, 0, n - 1)]; k++; } return s / k + 1.2; });
-    /* ★ 교량 높이는 본선 위 8.5 m 와, 본선 깎기 비탈 위 땅(|t| 40~110 m) + 0.8 m 중 높은 쪽 —
-       깎기 구간에서 본선 기준으로만 잡으면 건너는 길이 본선 비탈 속에 묻혀 끊겨 보였다 */
-    let zTop = -1e9;
-    for (let i = 0; i < n; i++) if (Math.abs(ts[i]) > 40 && Math.abs(ts[i]) < 110) zTop = Math.max(zTop, gr[i]);
-    const zc = Math.max(g.z + 8.5, zTop + 0.8), z = new Float32Array(n), ic = Math.round((0 - ts[0]) / ds), lim = 0.04 * ds;
-    const bridge = (t) => Math.abs(t) <= X.BR - 4;
-    for (let i = 0; i < n; i++) if (bridge(ts[i])) z[i] = zc;
-    for (let i = ic + 1; i < n; i++) if (!bridge(ts[i])) z[i] = clamp(tgt[i], z[i - 1] - lim, z[i - 1] + lim);
-    for (let i = ic - 1; i >= 0; i--) if (!bridge(ts[i])) z[i] = clamp(tgt[i], z[i + 1] - lim, z[i + 1] + lim);
-    // 종단 곡선 — 꺾임을 둥글게 (교량 구간은 그대로)
-    for (let pass = 0; pass < 3; pass++) {
-      const z2 = z.slice();
-      for (let i = 2; i < n - 2; i++) if (!bridge(ts[i])) z2[i] = (z[i - 2] + z[i - 1] + z[i] + z[i + 1] + z[i + 2]) / 5;
-      z.set(z2);
-    }
-    for (let i = 0; i < n; i++) z[i] = Math.max(z[i], rd.waterZ + 1.6);
-    G.ts = ts; G.zs = z; G.ds = ds; G.gr = gr;
-    // 양쪽 팔 끝 — 휘어 돌아온 본선과 다시 만나기 전에 멈춘다
-    G.t0 = -X.LEN; G.t1 = X.LEN;
-    for (const sg of [1, -1]) for (let t = 600; t < X.LEN; t += 50) {
-      const p = this.W(G, sg * t, 0); let hit = false;
-      for (let i = 0; i < rd.n && !hit; i += 20) if (Math.abs(rd.X[i] - p[0]) < 220 && Math.abs(rd.Y[i] - p[1]) < 220) hit = true;
-      if (hit) { if (sg > 0) G.t1 = Math.max(600, t - 60); else G.t0 = -Math.max(600, t - 60); break; }
-    }
-    return G;
-  },
-  /** (t, w) → 세계 [x, y] */
-  W(G, t, w) { return [G.cx + G.nx * t + G.fx * w, G.cy + G.ny * t + G.fy * w]; },
-  TW(G, x, y) { const dx = x - G.cx, dy = y - G.cy; return [dx * G.nx + dy * G.ny, dx * G.fx + dy * G.fy]; },
-  zX(G, t) {
-    const f = clamp((t - G.ts[0]) / G.ds, 0, G.ts.length - 1.001), i = Math.floor(f);
-    return G.zs[i] + (G.zs[i + 1] - G.zs[i]) * (f - i);
-  },
-  /** 한 방향의 고리 · 바깥 연결로 */
-  jctDir(G, site) {
-    const corr = site.corr, sg = corr.dir, X = this.JX, S = site.s, TB = JCT_LOOP_T;
-    /* ★ 국소 좌표(tl 옆 · wl 앞)는 건너는 길 곁(wl < C + 6)에서는 곧은 교차 좌표, 멀어지면(C + 46 넘어) 본선을 따라
-       휘는 좌표(본선 s = S + wl, 중심선에서 tl). 곧은 좌표만 쓰면 휘어 가는 본선이 고리 · 연결로 밑으로 파고들어
-       난간만 본선 차로 위에 떠 보였다 */
-    const rd = this.road, medAt = (s) => rd.at(corr.roadS(clamp(s, 0, corr.L))).med;
-    const Wl = (tl, wl) => {
-      const g0 = this.W(G, sg * tl, sg * wl), k = smoothstep((wl - X.C - 6) / 40);
-      if (k <= 0) return g0;
-      const p = this.P(corr, S + wl, tl - medAt(S + wl), 0);
-      return [g0[0] + (p[0] - g0[0]) * k, g0[1] + (p[1] - g0[1]) * k];
-    };
-    const zAtL = (tl) => this.zX(G, sg * tl);
-    const D = { corr, S, name: site.name, sg, G };
-    const mk = (pts) => {           // [tl, wl, z, 반폭, 오른쪽 길어깨] → { x, y, z, h, sr, dx, dy } + 누적 길이
-      const out = pts.map(([tl, wl, z, h, sr]) => { const p = Wl(tl, wl); return { x: p[0], y: p[1], z, tl, wl, h: h || RAMP_HALF, sr: sr || RAMP_SH, dx: 0, dy: 0 }; });
-      const len = [0];
-      for (let i = 0; i < out.length; i++) {
-        const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
-        const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1; out[i].dx = dx / l; out[i].dy = dy / l;
-        if (i) len.push(len[i - 1] + Math.hypot(out[i].x - out[i - 1].x, out[i].y - out[i - 1].y));
-      }
-      return { pts: out, len, L: len[len.length - 1] };
-    };
-    const lane3 = X.L1 + X.LW * 2.5;                 // 3 차로 가운데 (10.6)
-    // 고리 — 진출로 TB 지점에서
-    const b0 = this.P(corr, S + TB, corr.rampLat(TB), corr.rampDz(TB));
-    const t0 = corr.rampLat(TB) + medAt(S + TB), w0 = TB;
-    const ph0 = Math.atan2(corr.rampLat(TB + 2) - corr.rampLat(TB), 2), RL = (w0 - X.C) / (1 + Math.sin(ph0));
-    const loop = [], nArc = 64;
-    let zM = zAtL(t0 + RL);
-    for (let k = 0; k <= nArc; k++) {
-      const ph = ph0 + (1.5 * Math.PI - ph0) * k / nArc;
-      loop.push([t0 + RL * (-Math.cos(ph) + Math.cos(ph0)), w0 + RL * (Math.sin(ph) - Math.sin(ph0)), b0[2] + (zM - b0[2]) * smoothstep(k / nArc), corr.rampHalf(TB + RL * (1.5 * Math.PI - ph0) * k / nArc)]);
-    }
-    const tA = loop[loop.length - 1][0];
-    D.mS = tA - 15; D.mE = tA - 115;                  // 합류 — 붙어 달리다(15 m) 100 m 에 걸쳐 3 차로로
-    for (let tl = tA - 5; tl > -X.RUN; tl -= (tl > D.mE - 40 ? 5 : 20)) {
-      const k = smoothstep((D.mS - tl) / (D.mS - D.mE));
-      loop.push([tl, X.C + (lane3 - X.C) * k, zAtL(tl) - (tl > D.mE ? 0.03 : 0), RAMP_HALF, lerp(RAMP_SH, 2.58, k)]);
-    }
-    // ★ 땅 위로 — 사이를 직선으로 이으면 언덕에 묻힌다. 땅 + 0.5 m 아래로 내려가지 않게 하고 경사 6 % 로 다듬는다
-    /* ★ 땅 위로 — 양 끝을 직선(종단)으로 이으면 사이의 언덕에 묻힌다. 땅 + 0.5 m 까지 올리되, 양 끝에서 6 % 로
-       닿을 수 있는 높이까지만 — 그 이상 올리면 본선 깎기 구간의 시작점에서 계단이 졌다 */
-    const lift = (arr, from, to) => {
-      const d = [0];
-      for (let i = from + 1; i <= to; i++) { const q0 = Wl(arr[i - 1][0], arr[i - 1][1]), q1 = Wl(arr[i][0], arr[i][1]); d.push(d[d.length - 1] + Math.hypot(q1[0] - q0[0], q1[1] - q0[1])); }
-      const z0 = arr[from][2], z1 = arr[to][2], Lt = d[d.length - 1];
-      for (let i = from + 1; i < to; i++) {
-        const q = Wl(arr[i][0], arr[i][1]), k = i - from;
-        const cap = Math.min(this.ground(q[0], q[1]) + 0.5, z0 + 0.06 * d[k], z1 + 0.06 * (Lt - d[k]));
-        arr[i][2] = Math.max(arr[i][2], cap);
-      }
-      for (let q = 0; q < 6; q++) { let pz = arr[from][2]; for (let i = from + 1; i < to; i++) { const z = arr[i][2]; arr[i][2] = (pz + z * 2 + arr[i + 1][2]) / 4; pz = z; } }      // 잔 땅 기복은 다듬는다
-    };
-    /* ★ 고리는 본선 노면 높이 아래로 내려가지 않는다 — 본선이 오르막인 쪽(반대 방향)에서는 고리가 갈라진 자리의
-       노면 · 풀밭 밑으로 묻혀 난간만 본선 곁에 떠 보였다 */
-    for (let i = 0; i <= nArc; i++) {
-      const [tl, wl] = loop[i], fl = this.P(corr, S + wl, tl - medAt(S + wl), 0)[2] + 0.04;
-      loop[i][2] = Math.max(loop[i][2], fl);
-    }
-    lift(loop, 0, nArc);
-    D.loop = mk(loop); D.nArc = nArc;
-    D.loopEnd = D.loop.pts.findIndex((p) => p.tl <= D.mE);
-    // 바깥 연결로 — 먼 곳의 진출 전용 3 차로 → 갈라짐 → 큰 원호 → O
-    const o0 = this.P(corr, S + RAMP_LEN, corr.rampLat(RAMP_LEN), corr.rampDz(RAMP_LEN));
-    const tO = corr.rampLat(RAMP_LEN) + medAt(S + RAMP_LEN), wO = RAMP_LEN;
-    const R2 = Math.min(X.R2, wO - X.C - 25), tD = tO + R2;
-    D.xS = tD + 120; D.xE = tD + 20;                  // 갈라짐 — 3 차로에서 100 m 에 걸쳐 빠져나와 50 m 붙어 달린다(tD+20 → tD)
-    const out = [];
-    for (let tl = X.RUN; tl > tD; tl -= (tl > D.xS + 40 ? 20 : 5)) {
-      const k = smoothstep((D.xS - tl) / (D.xS - D.xE));
-      out.push([tl, lane3 + (X.C - lane3) * k, zAtL(tl) - (tl < D.xS ? 0.03 : 0), RAMP_HALF, lerp(2.58, RAMP_SH, k)]);
-    }
-    const zD = zAtL(tD), nA = 70, arcL = R2 * Math.PI / 2, strL = Math.max(0, wO - (X.C + R2));
-    for (let k = 0; k <= nA; k++) {
-      const ph = 1.5 * Math.PI + 0.5 * Math.PI * k / nA, f = (arcL * k / nA) / (arcL + strL);
-      out.push([tD + R2 * (-Math.cos(ph)), X.C + R2 * (Math.sin(ph) + 1), zD + (o0[2] - zD) * smoothstep(f)]);
-    }
-    for (let w = X.C + R2 + 6; w < wO; w += 6) out.push([tO, w, zD + (o0[2] - zD) * smoothstep((arcL + w - X.C - R2) / (arcL + strL))]);
-    out.push([tO, wO, o0[2]]);
-    lift(out, out.findIndex((q) => q[0] <= tD), out.length - 1);
-    D.onP = mk(out);
-    D.onStart = D.onP.pts.findIndex((p) => p.tl < D.xS);
-    return D;
-  },
-  /** 3 차로가 있나 (0 · 1) — 이 차도 국소 tl */
-  jxLane3(D, tl) { return tl <= D.mE || tl >= D.xS ? 1 : 0; },
-  /** 경로 위 거리 d 의 자리 */
-  pathAt(P, d) {
-    let lo = 0, hi = P.len.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P.len[m] <= d) lo = m; else hi = m; }
-    const a = P.pts[lo], b = P.pts[hi], f = clamp((d - P.len[lo]) / Math.max(1e-6, P.len[hi] - P.len[lo]), 0, 1);
-    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f + 0.03, hdg: Math.atan2(b.y - a.y, b.x - a.x) };
-  },
-  /** 모의 램프 차의 자리 — 분기점이 아니면 null (기본 램프 그대로) */
-  rampPose(v, corr) {
-    const q = this.sitePose(v, corr); if (q || !this.jdirs || !this.jdirs.length) return q;
-    if (v.onRamp) {
-      if (!v.onRamp.jct || v.rampT <= RAMP_LEN) return null;
-      const D = this.jdirs.find((x) => x.corr === corr && x.name === v.onRamp.name); if (!D) return null;
-      const d = D.onP.L - (v.rampT - RAMP_LEN);
-      return d < 0 ? { hide: true } : this.pathAt(D.onP, d);
-    }
-    if (v.rampT <= JCT_LOOP_T) return null;
-    const S = v.s - v.rampT, D = this.jdirs.find((x) => x.corr === corr && Math.abs(x.S - S) < 1); if (!D) return null;
-    const d = v.rampT - JCT_LOOP_T;
-    return d > D.loop.L ? { hide: true } : this.pathAt(D.loop, d);
-  },
-  /** 건너는 길의 배경 차 — 차로마다 같은 속도 · 고정 간격 */
-  crossCars(G) {
-    const rng = new RNG(G.key * 31 + 7), cars = [], X = this.JX;
-    const cfg = { limit: 100 };
-    for (const side of [1, -1]) for (let lane = 0; lane < 2; lane++) {
-      const v0 = lane === 0 ? 27.5 : 24.0, span = G.t1 - G.t0;
-      let ph = rng.range(0, 60);
-      while (ph < span) {
-        const r = rng.next(), cls = r < 0.78 ? 'car' : r < 0.93 ? 'truck' : 'bus';
-        const v = new Vehicle().init(cls, rng, cfg);
-        v.jx = { side, w: side * (X.L1 + X.LW * (lane + 0.5)), v0, ph };
-        cars.push(v);
-        ph += v.len + rng.range(lane === 0 ? 70 : 45, lane === 0 ? 260 : 190);
-      }
-    }
-    return cars;
-  },
-  jct(site) {
-    const G = this.jx && this.jx.find((g) => g.key === Math.round(site.corr.roadS(site.s))); if (!G) return;
-    if (this._crossDone.has(G.key)) return;
-    this._crossDone.add(G.key);
-    const d0 = Math.hypot(G.cx - Render.cx, G.cy - Render.cy); if (d0 > 3200) return;
-    this.crossRoad(G);
-    for (const D of G.dirs) this.jctRamps(D);
-    this.drawCross(G);
-  },
-  /** 건너는 길의 배경 차 */
-  drawCross(G) {
-    const T = this.sc.time || performance.now() / 1000, span = G.t1 - G.t0;
-    for (const v of G.cars) {
-      const q = v.jx, s = ((q.ph + q.v0 * T) % span + span) % span, t = q.side > 0 ? G.t1 - s : G.t0 + s;
-      const p = this.W(G, t, q.w), z = this.zX(G, t) + 0.03;
-      const dep = Render.depth(p[0], p[1], z); if (dep < 1 || dep > Render.drawDist) continue;
-      const h = Math.atan2(G.ny, G.nx) + (q.side > 0 ? Math.PI : 0);
-      v.pose = { x: p[0], y: p[1], z, hdg: h }; v.v = q.v0; v.a = 0;
-      Scene.vehicle(this.ctx, v, this.sc.corrA, this.sc);
-    }
-  },
-  /** 건너는 고속도로 — 노면 · 노면 표시 · 중앙분리대 · 방호 · 교량(거더 · 교각) · 성토 */
-  crossRoad(G, ta0, tb0) {
-    const X = this.JX, night = this.sc.timeOfDay === 'night', ctx = this.ctx;
-    const A = G.dirs.find((D) => D.sg > 0), B = G.dirs.find((D) => D.sg < 0);
-    const a3 = (side, t) => { const D = side > 0 ? A : B; return D ? this.jxLane3(D, side * t) : 0; };
-    // 붙어 달리는 연결로가 있는 곳 — 그쪽 방호를 비운다
-    const attached = (side, t) => { const D = side > 0 ? A : B; if (!D) return false; const tl = side * t; return (tl < D.loop.pts[D.nArc].tl + 4 && tl > D.mE - 2) || (tl > D.xE - 60 && tl < D.xS + 2); };
-    const P3 = (t, w, dz) => { const p = this.W(G, t, w); return [p[0], p[1], this.zX(G, t) + (dz || 0)]; };
-    const stations = [];
-    const T0 = ta0 == null ? G.t0 : ta0, T1 = tb0 == null ? G.t1 : tb0, cs = Render.rec && Render.rec.D > 500 ? 20 : 5;
-    for (let t = T0; t < T1; t += Math.abs(t) < 260 ? cs : 20) stations.push(t);
-    stations.push(T1);
-    for (let i = 0; i + 1 < stations.length; i++) {
-      const ta = stations[i], tb = stations[i + 1], tm = (ta + tb) / 2;
-      const pm = P3(tm, 0), d = Math.max(1, Render.distTo([pm[0], pm[1], pm[2]]));
-      const dep = Render.depth(pm[0], pm[1], pm[2]); if (dep < -40 || dep > Render.drawDist + 200) continue;
-      
-      const white = Scene.haze(night ? '#eceade' : '#f2f2ec', d), conc = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
-      const Q = (t0, t1, w0, w1, dz, col) => Scene.quad(P3(t0, w0, dz), P3(t1, w0, dz), P3(t1, w1, dz), P3(t0, w1, dz), col);
-      const ga = Math.max(this.ground(...this.W(G, tm, -14)), this.ground(...this.W(G, tm, 14)));
-      const zr = this.zX(G, tm), isBr = Math.abs(tm) < X.BR || zr - ga > 7;
-      const asph = isBr ? Scene.haze(shade(Scene.pal.conc, 0.97 + ihash(Math.floor(ta / 6)) * 0.06), d) : Scene.roadTone(ta, d), shoulder = Scene.haze(isBr ? shade(Scene.pal.conc, 0.95) : shade(Scene.pal.road, 0.86), d);
-      const mk = (t0, t1, w0, w1, dz) => {      // 흰 선 — 콘크리트 위에서는 어두운 테두리를 먼저 깐다
-        if (isBr && d < 400) { const e = Math.sign(w1 - w0) * 0.08; Render.layer = 1; Q(t0, t1, w0 - e, w1 + e, dz, HwyTunnel.edge(Scene.pal, d)); Render.layer = 2; }
-        Q(t0, t1, w0, w1, dz, white);
-      };
-      for (const side of [1, -1]) {
-        const a = a3(side, tm), E = this.jxEdge(a), eL = X.L1 + X.LW * (2 + a);
-        Render.grain = !!Render.gpuFog;
-        Q(ta, tb, side * 0.6, side * eL, 0, asph);
-        Q(ta, tb, side * eL, side * E, 0, attached(side, tm) ? asph : shoulder);       // 연결로가 붙는 곳은 같은 아스팔트로 — 색 띠가 끊겨 보였다
-        Render.grain = false;
-        Render.layer = 2;
-        if (d < 900) {
-          mk(ta, tb, side * (X.L1 - 0.22), side * (X.L1 - 0.08), 0.03);                         // 안쪽 가장자리
-          const dash = (w, wid, on, per) => { for (let k = Math.floor(ta / per); k * per < tb; k++) { const p = Math.max(ta, k * per), q = Math.min(tb, k * per + on); if (q > p) mk(p, q, side * (w - wid / 2), side * (w + wid / 2), 0.03); } };      // 자리로 끊는다 — 단면 간격으로 끊으면 먼 데서 실선이 됐다
-          dash(X.L1 + X.LW, 0.15, 8, 20);
-          if (a) { const D = side > 0 ? A : B, tl = side * tm, nearX = D && (Math.abs(tl - D.mE) < 220 || Math.abs(tl - D.xS) < 300); dash(X.L1 + 2 * X.LW, nearX ? 0.3 : 0.15, nearX ? 3 : 8, nearX ? 6 : 20); }
-          mk(ta, tb, side * (eL - 0.09), side * (eL + 0.09), 0.03);
-        }
-        Render.layer = 0;
-        // 바깥 — 교량이면 콘크리트 난간 · 거더, 아니면 성토 비탈과 높은 곳만 가드레일
-        const e0 = P3(ta, side * E), e1 = P3(tb, side * E);
-        if (isBr) {
-          Scene.quad([e0[0], e0[1], e0[2] - 1.8], [e1[0], e1[1], e1[2] - 1.8], e1, e0, deck);
-          if (!attached(side, tm)) { Scene.quad(e0, e1, [e1[0], e1[1], e1[2] + 1.0], [e0[0], e0[1], e0[2] + 1.0], conc); Scene.quad([e0[0], e0[1], e0[2] + 1.0], [e1[0], e1[1], e1[2] + 1.0], P3(tb, side * (E - 0.4), 1.0), P3(ta, side * (E - 0.4), 1.0), conc); }
-        } else {
-          const g0 = this.ground(e0[0], e0[1]), g1 = this.ground(e1[0], e1[1]);
-          if (!this.road.hg && (e0[2] > g0 + 0.05 || e1[2] > g1 + 0.05)) {
-            const w0 = Math.max(0, e0[2] - g0) * 1.5 + 0.6, w1 = Math.max(0, e1[2] - g1) * 1.5 + 0.6;
-            const f0 = P3(ta, side * (E + w0)), f1 = P3(tb, side * (E + w1));
-            f0[2] = this.ground(f0[0], f0[1]) - 0.2; f1[2] = this.ground(f1[0], f1[1]) - 0.2;
-            Scene.quad(e0, e1, f1, f0, fillC);
-          }
-          if (!attached(side, tm) && zr - Math.min(g0, g1) > 2.0) {
-            const r0 = P3(ta, side * (E - 0.5)), r1 = P3(tb, side * (E - 0.5)), beam = Scene.haze('#b9b9b4', d);
-            Scene.quad([r0[0], r0[1], r0[2] + 0.55], [r1[0], r1[1], r1[2] + 0.55], [r1[0], r1[1], r1[2] + 0.8], [r0[0], r0[1], r0[2] + 0.8], beam);
-          }
-        }
-      }
-      // 중앙분리대 — 콘크리트 방호벽
-      Q(ta, tb, -0.3, -0.3, 0, conc);
-      Scene.quad(P3(ta, -0.3), P3(tb, -0.3), P3(tb, -0.3, 0.9), P3(ta, -0.3, 0.9), conc);
-      Scene.quad(P3(ta, 0.3), P3(tb, 0.3), P3(tb, 0.3, 0.9), P3(ta, 0.3, 0.9), conc);
-      Q(ta, tb, -0.3, 0.3, 0.9, conc);
-      if (isBr) {
-        // 바닥판 아랫면 · 교각 (본선 차로 위에는 세우지 않는다)
-        const Ea = this.jxEdge(a3(1, tm)), Eb = this.jxEdge(a3(-1, tm));
-        Q(ta, tb, -Eb, Ea, -1.8, deck);
-        if (Math.abs(ta) > 24 && Math.floor(ta / 32) !== Math.floor(tb / 32)) this.pierSet((w) => P3(ta, w), [-(Eb - 4), 0, Ea - 4], this.zX(G, ta) - 1.8, Math.atan2(G.fy, G.fx), 1.8, 'x' + this.jx.indexOf(G), d, '#b9b6ad');
-      }
-    }
-  },
-  /** 한 방향의 고리 · 바깥 연결로와 합류 · 분류부 노면 표시 */
-  jctRamps(D) {
-    const X = this.JX, G = D.G, sg = D.sg, lane3 = X.L1 + X.LW * 2.5;
-    const loopPts = D.loop.pts.slice(0, D.loopEnd + 1), onPts = D.onP.pts.slice(Math.max(0, D.onStart - 1));
-    // 본선 램프와 만나는 두 끝은 4 m 겹친다 — 단면 방향이 조금 달라 쐐기 틈이 났다
-    const ext = (p, k) => Object.assign({}, p, { x: p.x + p.dx * k, y: p.y + p.dy * k, z: p.z - 0.015 });
-    loopPts.unshift(ext(loopPts[0], -4)); onPts.push(ext(onPts[onPts.length - 1], 4));
-    // 건너는 길에 붙어 달리는 구간 — 고리는 원호 다음, 바깥 연결로는 원호 앞
-    const tD = D.xE - 20;
-    for (let i = 0; i < D.loop.pts.length; i++) D.loop.pts[i].z3 = i >= D.nArc && D.loop.pts[i].tl > D.mE - 2;
-    for (const p of D.onP.pts) p.z3 = p.tl >= tD - 0.5 && p.tl < D.xS + 2 && Math.abs(p.wl - X.C) < 6;
-    const zone = (p) => p.z3;
-    const under = (p) => Math.abs(p.tl) < X.BR && Math.abs(p.wl) < 22;      // 건너는 길 곁에서 본선 · 진출로 위를 지나는 곳
-    const opt = (pts) => ({
-      par: [1, 1], parSkip: (i, k) => k === 0 && zone(pts[i]), noFill: (i) => zone(pts[i]), bridge: (i) => under(pts[i]),
-      pierEvery: 3,
-    });
-    const gi = this.jx.indexOf(G) + '' + G.dirs.indexOf(D);
-    this.strip(loopPts, 0, 0, Object.assign(opt(loopPts), { id: 'l' + gi }), 0);
-    this.strip(onPts, 0, 0, Object.assign(opt(onPts), { id: 'o' + gi }), 0);
-    // 합류 · 분류부 — 연결로 왼쪽 가장자리(흰 실선)와 그 사이 빗금
-    const gore = (pts) => {
-      let prev = null;
-      for (const p of pts) {
-        if (!zone(p)) { prev = null; continue; }
-        const tl = p.tl, wr = p.wl - p.h + 0.22, w0 = X.L1 + 2 * X.LW;
-        if (prev && Math.abs(prev.tl - tl) > 0.5) {
-          const dist = Math.max(1, Render.distTo([p.x, p.y, p.z]));
-          if (dist < 700) {
-            const white = Scene.haze('#f2f2ec', dist);
-            const L = (tt, ww) => { const q = this.W(G, sg * tt, sg * ww); return [q[0], q[1], this.zX(G, sg * tt) + 0.05]; };
-            if (wr - w0 > 0.15) {
-              Render.layer = 2;
-              // 빗금 — 4 m 마다 비스듬히
-              if (Math.floor(prev.tl / 4) !== Math.floor(tl / 4) && wr - w0 > 0.6) {
-                const tm = Math.round(tl / 4) * 4;
-                Scene.quad(L(tm, w0 + 0.1), L(tm + 0.35, w0 + 0.1), L(tm + 0.35 + (wr - w0) * 0.8, wr - 0.2), L(tm + (wr - w0) * 0.8, wr - 0.2), white);
-              }
-              Render.layer = 0;
-            }
-          }
-        }
-        prev = p;
-      }
-    };
-    gore(D.loop.pts.slice(0, D.loopEnd + 2)); gore(onPts);
-    void lane3;
-  },
   /** 두 점(아래 가장자리 왼쪽 · 오른쪽)과 높이로 세운 판 */
   panelFree(a, b, H, key, make, dist) {
     Render.texQuad(key, make, [a, b, [b[0], b[1], b[2] + H], [a[0], a[1], a[2] + H]], this.bright);

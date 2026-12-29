@@ -1,8 +1,7 @@
 /* =============================================================================
-   hwysite.js — 나들목 · 휴게소 (hwyfx.js 의 HwyFx 에 붙는다)
+   hwysite.js — 요금소 · 휴게소 (hwyfx.js 의 HwyFx 에 붙는다. 나들목 · 분기점의 길은 hwyic.js)
 
-   길부터 놓는다. 진출 · 진입 램프는 끝까지 나란히 가지 않고 중간(IC_T0 · REST_T0)에서 갈라져
-     나들목   큰 곡선 둘로 요금소 접속로에 붙고, 요금소를 지나 일반국도로 우회전한다
+   길부터 놓는다. 진출 · 진입 램프는 끝까지 나란히 가지 않고 중간(REST_T0)에서 갈라져
      휴게소   녹지를 비스듬히 건너 주차장 앞 통로로 들어가고, 차마다 빈칸 하나에 선다
    모의 램프 차(traffic.js)는 rampT 를 이 길 위의 거리로 읽어 그대로 달린다(rampPose).
 
@@ -21,18 +20,19 @@ Object.assign(HwyFx, {
   /** 진출 · 진입 길을 만들고 모의 램프에 길이 · 속도 · 자리를 알려 준다 */
   siteBuild() {
     for (const site of this.sites) {
-      if (site.inf.type === 'jct') continue;
+      if (site.inf.type !== 'rest') { this.icRamps(site); continue; }
       const corr = site.corr, on = corr.onRamps.find((r) => Math.abs(r.s - site.s - ON_GORE) < 1), off = corr.offRamps.find((r) => Math.abs(r.s - site.s) < 1);
-      const F = site.fx = site.inf.type === 'rest' ? this.restPaths(site) : this.icPaths(site);
-      if (off) { off.fx = F; off.len = F.T0 + F.off.L; off.vmax = (t, v) => this.vZone(F.zOff, t, 1, v); if (F.pick) { off.assign = F.pick; off.done = F.park; } }
+      const F = site.fx = this.restPaths(site);
+      if (off) { off.fx = F; off.len = F.T0 + F.off.L; off.vmax = (t, v) => this.vZone(F.zOff, t, 1, v); off.assign = F.pick; off.done = F.park; }
       if (on) { on.fx = F; on.len = Math.max(RAMP_LEN, Math.min(F.T0 + F.on.L, site.s + ON_GORE - 20)); on.vmax = (t) => this.vZone(F.zOn, t, -1); }
     }
   },
   /** 심은 나무 — 자리만 적어 두면 땅(terrain.js trees)이 숲 나무와 같은 솜씨로 그린다. z 가 null 이면 땅 위 */
   siteTrees() {
     const L = this.trees = [], X = this.REST, T = this.TOLL;
+    for (const G of this.jx) for (const [t, w, H] of this.icTrees(G)) { const p = this.M(G, t, w); L.push({ x: p[0], y: p[1], z: null, H, a: 0, v: 0 }); }
     for (const site of this.sites) {
-      if (site.inf.type === 'jct') continue;
+      if (site.inf.type !== 'rest' && !site.toll) continue;
       const F = site.fr = this.frame(site), add = (a, v, H, up) => { const p = F.P(a, v, up || 0); L.push({ x: p[0], y: p[1], z: up ? p[2] : null, H, a, v }); };
       if (site.inf.type === 'rest') {
         const [c0, c1] = X.car, [g0, g1] = X.gap;
@@ -42,8 +42,7 @@ Object.assign(HwyFx, {
         for (let a = -92; a <= 92; a += 11.5) add(a, 4 + 3 * Math.sin(a * 0.7), 5 + 1.4 * ihash(Math.round(a) + 400));
         for (let a = -118; a <= 118; a += 8.5) add(a, X.V1 + 6 + 2 * Math.sin(a), 6.5 + 2.5 * ihash(Math.round(a) + 77));
       } else {
-        const vS = site.fx.vS, x = -this.tollLanes().wOut - 42.5;
-        for (const [a, v, H] of [[0, 13, 7], [-7, 8.5, 5.2], [7, 8.5, 5.2], [-15, 5, 4.4], [15, 5, 4.4], [0, 23, 5]]) add(a, v, H);
+        const vS = this.TV, x = -this.tollLanes().wOut - 42.5;
         for (const sd of [-1, 1]) { for (let v = vS + 6; v < T.v0 - 72; v += 11) add(sd * 15, v, 5.6 + ihash(Math.round(v * 3 + sd)) * 1.5); for (let v = T.v0 + 80; v < T.vRoad - 32; v += 11) add(sd * 15, v, 5.6 + ihash(Math.round(v * 5 + sd)) * 1.5); }
         for (let k = 0; k < 6; k++) add(x, T.v0 - 24 + k * 6.4, 5);
       }
@@ -63,40 +62,14 @@ Object.assign(HwyFx, {
     }
     return { pts: out, len, L: len[len.length - 1] };
   },
-  /** 국소 틀 — P(a, v, z) 세계 점 · H(a) 진행 방향. 휴게소는 본선을 따라 휘고, 나들목은 곧다
-      ★ 나들목까지 본선을 따라 휘게 하면 335 m 밖의 국도가 크게 굽어 산에 묻혔다(최대 22 m) */
+  /** 국소 틀 — P(a, v, z) 세계 점 · H(a) 진행 방향. 휴게소는 본선을 따라 휘고, 요금소의 틀(hwyic.js icToll)은 곧다
+      ★ 요금소까지 본선을 따라 휘게 하면 335 m 밖의 국도가 크게 굽어 산에 묻혔다(최대 22 m) */
   frame(site) {
-    const corr = site.corr, o = this.outer(corr, site.s), rest = site.inf.type === 'rest', z0 = this.P(corr, o.s, o.u, o.dz)[2] + 0.03;
+    if (site.toll) return site.fr;
+    const corr = site.corr, o = this.outer(corr, site.s), z0 = this.P(corr, o.s, o.u, o.dz)[2] + 0.03;
     const H = (a) => this.road.at(corr.roadS(o.s + a)).hdg + (corr.dir < 0 ? Math.PI : 0);
-    const P = rest ? (a, v, z) => this.P(corr, o.s + a, o.u + v, corr.rampDz(RAMP_LEN - Math.abs(a)) + 0.05 + (z || 0))
-      : (() => { const q = this.P(corr, o.s, o.u, 0), h = H(0), c = Math.cos(h), n = Math.sin(h); return (a, v, z) => [q[0] + c * a + n * v, q[1] + n * a - c * v, z0 + (z || 0)]; })();
-    return { P, H: rest ? H : () => H(0), o, z0, corr, c0: P(0, 40, 0) };
-  },
-  /** 나들목 — 곡선(반지름 IC_R)으로 접속로에 붙고, 요금소를 지나 국도로 우회전. sg: −1 나가는 길 · 1 들어오는 길(거꾸로) */
-  icPaths(site) {
-    const { P, o, z0, corr } = this.frame(site), T = this.TOLL, T0 = IC_T0, u0 = corr.rampLat(T0), lat = (corr.rampLat(T0 + 1) - corr.rampLat(T0 - 1)) / 2, p0 = Math.atan(lat), n = 26;
-    const nat = this.natRoad(site);
-    const side = (sg) => {
-      const pts = [], zs = this.P(corr, o.s + sg * (RAMP_LEN - T0), u0, corr.rampDz(T0))[2];
-      const put = (a, v, z, h, sr) => {
-        const p = P(sg * a, v), k = pts.length / n; if (k < 1) { const q = this.P(corr, o.s + sg * a, o.u + v, 0), f = smoothstep(k); p[0] = lerp(q[0], p[0], f); p[1] = lerp(q[1], p[1], f); }      // 램프 끝은 본선을 따라 휘어 있다
-        pts.push([p[0], p[1], z, h, sr, sg * a, v]);
-      };
-      for (let k = 0; k <= n; k++) {
-        const ph = p0 + (Math.PI / 2 - p0) * k / n, a = RAMP_LEN - T0 - IC_R * (Math.sin(ph) - Math.sin(p0)), v = u0 - o.u + IC_R * (Math.cos(p0) - Math.cos(ph));
-        put(a, v, zs + (z0 - zs) * smoothstep(k / n), lerp(RAMP_HALF, 3.5, smoothstep(k / n * 2 - 1)), lerp(RAMP_SH, 1.6, smoothstep(k / n * 2 - 1)));      // 접속로는 방향마다 두 차로 — 곡선 뒤쪽 절반에서 한 차로를 넓혀 가장자리선이 맞닿는다
-      }
-      const vS = pts[n][6], vT = T.vRoad - 5.4 - T.turn;
-      for (let v = vS + 5; v < vT; v += 5) put(T.c, v, z0);
-      const turn = pts.length;
-      for (let k = 0; k <= 8; k++) { const h = Math.PI / 2 * k / 8; put(T.c + T.turn * (1 - Math.cos(h)), vT + T.turn * Math.sin(h), z0); }
-      for (let a = T.c + T.turn + 12; a < Math.min(180, sg < 0 ? -nat.a0 : nat.a1); a += 12) put(a, T.vRoad - 5.4, z0 + nat.z(sg * a));
-      return { pts, arc: n, turn, vS };
-    };
-    const A = side(-1), B = side(1), off = this.mkPath(A.pts), on = this.mkPath(B.pts.slice().reverse());
-    const at = (Q, i) => Q.len[i], tv = (v) => T0 + at(off, n) + v - A.vS;      // 접속로의 v → 노즈에서의 거리
-    const z = [[T0 - 10, T0 + at(off, n), 11.5], [tv(T.v0 - 35), tv(T.v0 + 12), 9], [T0 + at(off, A.turn) - 4, T0 + at(off, A.turn + 8), 5.5]];
-    return { T0, off, on, vS: A.vS, arcOff: off.pts.slice(0, n + 1), arcOn: on.pts.slice(-n - 1), zOff: z, zOn: z, lane: 1, nat };
+    const P = (a, v, z) => this.P(corr, o.s + a, o.u + v, corr.rampDz(RAMP_LEN - Math.abs(a)) + 0.05 + (z || 0));
+    return { P, H, o, z0, corr, c0: P(0, 40, 0) };
   },
   /** 일반국도 — 교차로 둘레는 평평하고, 멀어지면 지형을 따라 경사 6 % 안에서 오르내린다. z(a): 요금소 높이와의 차 */
   natRoad(site) {
@@ -145,12 +118,6 @@ Object.assign(HwyFx, {
     if (d < 0 || d > Q.L + 1) return { hide: true };
     if (v.stall && !v.onRamp && d > v.stall.d0) { const site = this.sites.find((s) => s.fx === F); return this.stallPose(site, v.stall, d - v.stall.d0); }
     const p = this.pathAt(Q, d);
-    if (F.lane) {       // 요금소 — 차마다 고른 차로로 벌어졌다 모인다 (칠한 차로와 같은 식)
-      const at = (e) => { let lo = 0, hi = Q.len.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (Q.len[m] <= e) lo = m; else hi = m; } const f = clamp((e - Q.len[lo]) / Math.max(1e-6, Q.len[hi] - Q.len[lo]), 0, 1); return lerp(Q.pts[lo].v, Q.pts[hi].v, f); };
-      const G = this.tollGeom(), sd = v.onRamp ? 1 : -1, n = sd < 0 ? this.TOLL.nOut : this.TOLL.nIn, nh = this.TOLL.hp[sd < 0 ? 0 : 1], k = v.p.heavy ? n - 1 : (v.id * 7) % 10 < 8 ? v.id % nh : nh + v.id % (n - nh);
-      const off = (e) => { const w = at(e), f = G.fan(w); return f > 0 ? (G.mid(sd, k)(w) - this.TOLL.c) * f : 0; }, o0 = off(d);
-      if (o0 || off(d - 2)) { const o1 = off(d + 1.5) - off(d - 1.5), rx = Math.sin(p.hdg), ry = -Math.cos(p.hdg); p.x += rx * o0; p.y += ry * o0; p.hdg -= Math.atan(o1 / 3); }
-    }
     return p;
   },
   /** 칸에 서 있는 차 */
@@ -448,12 +415,10 @@ Object.assign(HwyFx, {
     return this._tg = { L, fan, half, wOf, isl, bnd, mid };
   },
   tollPlaza(site) {
-    const corr = site.corr, F = site.fr || (site.fr = this.frame(site)), o = F.o, d = Render.rec ? Render.rec.D : this.dist(corr, o.s, o.u + 170, 2400); if (d < 0) return;
-    const ctx = this.ctx, T = this.TOLL, G = this.tollGeom(), L = G.L, night = this.sc.timeOfDay === 'night', near = d < 700, X = site.fx, vS = X.vS, vr = T.vRoad, hw = T.hw;
+    const corr = site.corr, F = site.fr || (site.fr = this.frame(site)), c0 = F.P(0, 170, 0), d = Render.rec ? Render.rec.D : Math.hypot(c0[0] - Render.cx, c0[1] - Render.cy) < 2400 ? Render.distTo(c0) : -1; if (d < 0) return;
+    const ctx = this.ctx, T = this.TOLL, G = this.tollGeom(), L = G.L, night = this.sc.timeOfDay === 'night', near = d < 700, vS = this.TV, vr = T.vRoad, hw = T.hw;
     const asph = this.tone('#2f3034', '#4e4f53'), conc = this.tone('#55554f', '#a3a198'), WH = '#eceee6', YE = '#e2b93b', BL = '#1f6fe0';
     const line = (a0, v0, a1, v1, w, col) => this.stroke(F, a0, v0, a1, v1, w, col, d), Q = (pts, col, ly) => { Render.layer = ly || 0; Scene.quad(...pts.map((p) => F.P(p[0], p[1], p[2])), Scene.haze(col, d)); Render.layer = 0; };
-    // 램프에서 갈라져 접속로에 붙는 곡선 둘
-    this.strip(X.arcOff, 0, 0, { noPier: () => true }, d); this.strip(X.arcOn, 0, 0, { noPier: () => true }, d);
     // 접속로 — 요금소 앞뒤로 넓어진다
     const vE = vr - hw, vs = [vS]; for (let v = Math.ceil(vS / 5) * 5; v < vE; v += 5) if (v > vS + 0.5) vs.push(v); vs.push(vE); if (!vs.includes(vE - 13)) vs.push(vE - 13); vs.sort((p, q) => p - q);
     Render.grain = !!Render.gpuFog;
@@ -551,9 +516,9 @@ Object.assign(HwyFx, {
   },
   /** 일반국도 — T 자 신호 교차로. 모서리는 둥글고, 건널목 · 정지선 · 신호등 · 방향 표지 */
   tollRoad(site, F0, d, { asph, WH, YE, vE }) {
-    const T = this.TOLL, vr = T.vRoad, hw = T.hw, near = d < 700, R = 13, h = T.half, ctx = this.ctx, nat = site.fx.nat, E0 = -nat.a0, E1 = nat.a1;
+    const T = this.TOLL, vr = T.vRoad, hw = T.hw, near = d < 700, R = 13, h = T.half, ctx = this.ctx, nat = site.G.nat, E0 = -nat.a0, E1 = nat.a1;
     const F = { P: (a, v, z) => F0.P(a, v, (z || 0) + nat.z(a)), H: F0.H }, line = (a0, v0, a1, v1, w, col) => this.stroke(F, a0, v0, a1, v1, w, col, d), Q = (pts, col) => Scene.quad(...pts.map((p) => F.P(p[0], p[1], p[2])), Scene.haze(col, d));
-    this.strip(nat.path.pts, 0, 0, { markSkip: () => true, par: [1, 1], pierEvery: 3, id: site.natId }, d);
+    this.strip(nat.path.pts, 0, 0, { markSkip: () => true, par: [1, 1], pierEvery: 3, id: 'n' + site.G.key }, d);
     Render.grain = !!Render.gpuFog;
     for (const sd of [-1, 1]) for (let k = 0; k < 7; k++) {      // 모서리 — 곡선과 국도 사이만
       const p = (j) => { const t = Math.PI / 2 * j / 7; return [sd * (h + R - R * Math.cos(t)), vE - R + R * Math.sin(t)]; }, A = p(k), B = p(k + 1);

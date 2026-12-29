@@ -13,11 +13,11 @@ const { chromium } = require('playwright');
       const rd = App.road, hg = rd.hg, S = HwStatic, sc = S.sc, Q = [];
       // 길의 표본 — [x, y, z, 반폭]
       for (let i = 0; i < rd.n; i += 3) if (hg.dT[i] < 0) { const H = rd.H[i]; for (const [k, sg] of [[0, 1], [1, -1]]) { const a = hg.med[i], e = hg.edge[k][i], m = sg * (a + e) / 2; Q.push([rd.X[i] + Math.sin(H) * m, rd.Y[i] - Math.cos(H) * m, rd.z[i], (e - a) / 2, 0]); if (hg.rOut[k][i] > 0) { const c = sg * (hg.rIn[k][i] + hg.rOut[k][i]) / 2; Q.push([rd.X[i] + Math.sin(H) * c, rd.Y[i] - Math.cos(H) * c, rd.z[i] + hg.rDz[k][i], (hg.rOut[k][i] - hg.rIn[k][i]) / 2, 0]); } } }
-      (HwyFx.jx || []).forEach((G, g) => {
-        for (let t = G.t0; t <= G.t1; t += 5) for (const w of [-6.5, 6.5]) { const q = HwyFx.W(G, t, w); Q.push([q[0], q[1], HwyFx.zX(G, t), 5.5, 'x' + g]); }
-        G.dirs.forEach((D, d) => { for (const [k, P] of [['l', D.loop.pts.slice(0, D.loopEnd)], ['o', D.onP.pts.slice(D.onStart)]]) for (let i = 0; i + 1 < P.length; i++) for (let f = 0; f < 1; f += 0.25) Q.push([lerp(P[i].x, P[i + 1].x, f), lerp(P[i].y, P[i + 1].y, f), lerp(P[i].z, P[i + 1].z, f), P[i].h + 1.2, k + g + d]); });
+      (HwyFx.jx || []).forEach((G) => {
+        for (let t = G.t0; t <= G.t1; t += 5) for (const f of [-0.5, 0.5]) { const e = HwyFx.xE(G, t), q = HwyFx.W(G, t, f * e); Q.push([q[0], q[1], HwyFx.zX(G, t), e / 2, 'x' + G.key]); }
+        for (const { id, pts: P } of G.strips) for (let i = 0; i + 1 < P.length; i++) for (let f = 0; f < 1; f += 0.25) Q.push([lerp(P[i].x, P[i + 1].x, f), lerp(P[i].y, P[i + 1].y, f), lerp(P[i].z, P[i + 1].z, f), P[i].h + 1.2, id]);
+        if (G.nat) for (const p of G.nat.path.pts) Q.push([p.x, p.y, p.z, 7.5, 'n' + G.key]);
       });
-      for (const site of HwyFx.sites) if (site.inf.type !== 'jct' && site.inf.type !== 'rest') { const o = HwyFx.outer(site.corr, site.s), z = HwyFx.P(site.corr, o.s, o.u, o.dz)[2]; for (let a = -520; a <= 520; a += 5) { const q = HwyFx.P(site.corr, o.s + a, o.u + HwyFx.TOLL.vRoad, 0); Q.push([q[0], q[1], z, 7.5, 'n']); } }
       const M = new Map(); for (const q of Q) { const k = Math.floor(q[0] / 20) + ',' + Math.floor(q[1] / 20); if (!M.has(k)) M.set(k, []); M.get(k).push(q); }
       const L = HwyFx.pierLog = []; S.sc = sc;
       for (let s = 0; s < rd.len - 1; s += 256) S.free(S.road1(s, Math.min(rd.len - 0.01, s + 256), 160, 8));

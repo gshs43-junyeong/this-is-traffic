@@ -12,7 +12,7 @@ const HwyCity = {
   /** 도시 자리 고르기 — 나들목마다 하나, 그리고 비는 구간이 길면 더. hwyfx.js levelPads 가 부른다 */
   plan(rd, sites, T) {
     const C = [], spots = [], base = (x, y) => T(x, y);
-    for (const s of sites) if (s.inf.type !== 'jct' && s.inf.type !== 'rest') spots.push([s.corr.roadS(s.s + 450 * 1), s.corr.dir, 1]);
+    for (const s of sites) if (s.inf.type === 'ic' && (!s.G.three || s.corr.dir === s.G.sd)) spots.push([s.corr.roadS(s.s + 450 * 1), s.corr.dir, 1]);
     for (let s = 1500; s < rd.len - 1200; s += 700) for (const d of [1, -1]) spots.push([s, d, 0]);
     const score = (s, d, off, R) => {
       const g = rd.at(s), nx = Math.sin(g.hdg) * d, ny = -Math.cos(g.hdg) * d, x = g.x + nx * off, y = g.y + ny * off; let sum = 0, sq = 0, n = 0, wet = 0;
@@ -88,7 +88,7 @@ const HwyCity = {
       for (const [u, v, w, d, f, col, ty] of L) {
         if ((f < 6) !== !!lowPass) continue;
         const x = c.x + c.c * u - c.sn * v, y = c.y + c.sn * u + c.c * v, q = hg.proj(x, y); if (q.far < 620 && q.au < q.Eo + 45 + w / 2) continue;
-        if (rd.occupied0 && rd.occupied0(x, y, 14 + w / 2)) continue;
+        if (rd.occupied0 && (rd.occupied0(x, y, 14 + w / 2) || rd.icZone(x, y))) continue;
         const g = hg.zr(x, y); if (g < rd.waterZ + 1.5) continue;
         const h = f * FH + (ty === 3 ? 2 : 0), r = parseInt(col.slice(1), 16), C = [(r >> 16) & 255, (r >> 8) & 255, r & 255], sd = Math.floor(ihash(Math.round(x * 3) + Math.round(y * 5)) * 250), z0 = g - 5 - t.oz, z1 = g + h - t.oz;
         lo = Math.min(lo, g); hi = Math.max(hi, g + h);

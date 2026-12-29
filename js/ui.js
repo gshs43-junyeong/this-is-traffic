@@ -148,7 +148,7 @@ const UI = {
     const ic = c.nextIC(fs);
     if (this._ic !== ic) {
       this._ic = ic; const n = ic ? ic.name : '구간 끝', jct = /JC|분기점/.test(n);
-      this.el.nextIC.textContent = n; this.el.nextCap.textContent = !ic ? '남은 거리' : ic.rest ? '다음 휴게소' : jct ? '다음 분기점' : '다음 나들목';
+      this.el.nextIC.textContent = n; this.el.nextCap.textContent = !ic ? '남은 거리' : ic.rest ? '다음 휴게소' : (jct ? '다음 분기점' : '다음 나들목') + (typeof HwyFx !== 'undefined' && HwyFx.formName(n) ? ' · ' + HwyFx.formName(n) : '');
       this.el.nextSign.classList.toggle('blue', !!(ic && ic.rest));
     }
     this.el.nextKm.textContent = distStr((ic ? ic.s : c.L) - fs);

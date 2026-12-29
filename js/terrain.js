@@ -110,7 +110,7 @@ class HwyGround {
   /** 물 밑까지 이어지는 맨땅 — 수면은 따로 한 판으로 깔아 물가가 땅과 만나는 선 그대로 나온다 (격자에서 자르면 톱니가 졌다) */
   zr(x, y, berm) {
     const rd = this.rd, T = rd.terrain(x, y, berm), ah = rd.auxHi === undefined ? 1e9 : rd.auxHi, q = this.proj(x, y), au = q.au;
-    if (au > 250) return T + this.far(x, y, q.far);
+    if (au > 250) return Math.min(T + this.far(x, y, q.far), Math.max(T, ah));      // 먼 산줄기의 굴곡이 국도를 덮지 않게
     const i = q.i, zd = this.deckZ(q), zb = zd - 0.5, lat = Math.max(0, au - q.Eo - (berm || 3));
     let hi = zb + lat / 1.1, lo = zb - lat / 1.7;
     const dT = this.dT[i], dB = this.dB[i];

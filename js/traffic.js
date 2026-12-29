@@ -98,15 +98,9 @@ const PASS = { squeeze: 8, yield: 40, brake: 3 };
 /* 램프 한 곳의 유입 상한 (한 차로, 대/시) */
 const RAMP_QMAX = 1500;
 const ON_GORE = RAMP_LEN * 2;
-/* 분기점 램프는 다른 고속도로의 연결로까지 이어진다 — 진출 차는 고리로 돌아 건너는 고속도로의 늘어난 차로를 따라
-   멀리까지 달리고, 진입 차는 건너는 고속도로 먼 곳의 진출 전용 차로에서 나타나 연결로를 돌아 들어온다.
-   길이는 그 길(hwyfx.js 분기점)을 따라 잰 거리 — 그림은 rampT 를 그 길 위 거리로 읽는다 */
-const JCT_OFF_LEN = 1500, JCT_ON_LEN = 1500;
-/* 나들목 · 휴게소 — 램프가 본선과 나란히 가다 제 길로 갈라지는 자리(노즈에서). 그 뒤 길은 hwysite.js 가 놓는다.
-   나들목은 반지름 IC_R 의 곡선이 접속로 한쪽 가운데(3.8 m)에 닿도록 푼 값 */
-const IC_R = 55, REST_T0 = 235;
-const IC_T0 = (() => { const lat = (t) => { const x = t / RAMP_LEN; return RAMP_OFF * x * x * (3 - 2 * x); }; let t = 390; for (let i = 0; i < 12; i++) t = RAMP_LEN - 3.8 - IC_R * (1 - Math.sin(Math.atan((lat(t + 1) - lat(t - 1)) / 2))); return t; })();
-const JCT_LOOP_T = 75;           // 분기점 진출로가 고리로 갈라지는 자리 (노즈에서) — 그 뒤 기본 진출로는 그리지 않는다    // 램프 두 곡선이 바깥 접속점에서 만나도록 배치
+/* 램프 앞뒤만 본선과 나란한 기본 곡선이고, 노즈에서 이만큼 간 뒤는 제 길로 간다 — 휴게소는 hwysite.js, 나들목 · 분기점은 형식마다
+   다른 연결로를 hwyic.js 가 놓는다. 기본 램프 노면은 여기까지만 그린다 */
+const REST_T0 = 235, IC_T0 = 90;
 
 let _vid = 1;
 
@@ -218,8 +212,8 @@ class Corridor {
     for (const ic of this.road.ics) {
       /* ★ 반대 방향 나들목 · 휴게소는 같은 도로 구간 [ic.s, ic.s + ON_GORE] 에서 마주 본다 — 노선이 그 구간의 터널 · 교량을 비워 둔다.
          노즈를 같은 자리에 두면 반대쪽 램프가 비우지 않은 구간으로 뻗어, 네 곳 가운데 한 곳꼴로 굴 안에서 갈라지고 합쳐졌다.
-         분기점은 건너는 길 하나를 두 방향이 같이 쓰므로 노즈가 같은 자리여야 한다 */
-      const sl = dir > 0 ? ic.s : L - ic.s - (/분기점$/.test(ic.name) ? 0 : ON_GORE);
+         분기점도 같다 — 건너는 길은 두 노즈의 한가운데에서 본선을 넘는다(hwyic.js) */
+      const sl = dir > 0 ? ic.s : L - ic.s - ON_GORE;
       if (sl < 900 || sl > L - 1400) continue;
       this.icLocal.push({ s: sl, name: ic.name, rest: ic.rest });
       raw.push({ s0: sl - 320, s1: sl, type: 'decel', ic: sl });        // 감속차로
@@ -320,10 +314,10 @@ class Corridor {
       const acc = this.auxAt(ic.s + ON_GORE + 40);
       const jct = /분기점$/.test(ic.name), cut = ic.rest ? REST_T0 : IC_T0;      // 기본 램프 노면은 여기까지
       this.onRamps.push({
-        s: ic.s + ON_GORE, name: ic.name, queue: [], len: jct ? Math.max(RAMP_LEN, Math.min(JCT_ON_LEN, ic.s + ON_GORE - 20)) : RAMP_LEN, wait: 0, jct, paveT: jct ? null : cut, served: 0, rejected: 0,
+        s: ic.s + ON_GORE, name: ic.name, queue: [], len: RAMP_LEN, wait: 0, jct, paveT: cut, served: 0, rejected: 0,
         auxEnd: acc ? acc.s1 : ic.s + ON_GORE + ACCEL_LEN, qDelay: 0, size: 1, hold: 0,
       });
-      this.offRamps.push({ s: ic.s, name: ic.name, taken: 0, size: 1, out: [], len: jct ? JCT_OFF_LEN : RAMP_LEN, jct, paveT: jct ? JCT_LOOP_T : cut });
+      this.offRamps.push({ s: ic.s, name: ic.name, taken: 0, size: 1, out: [], len: RAMP_LEN, jct, paveT: cut });
     }
     this.sizeRamps();
   }
@@ -1374,7 +1368,7 @@ class Corridor {
       if ((r.hold > 0 || r.guest) && (!tail || tail.s - tail.len - (r.s - r.len) > 12)) {
         const v = r.guest || this.newVehicle(this.pickClass());      // guest: 나들목 · 휴게소에서 돌아오는 내 차
         if (r.guest) { r.guest = null; v.lcDur = v.eps = 0; v.pendingLane = -1; v.exitS = Infinity; } else r.hold--;
-        v.rs = 0; v.v = Math.min(52 * KMH, r.vmax ? r.vmax(r.len) : 99, tail ? tail.v + 4 : 99); v.t0 = this.time; v.onRamp = r;
+        v.rs = 0; v.v = Math.min(52 * KMH, r.vmax ? r.vmax(r.len, v) : 99, tail ? tail.v + 4 : 99); v.t0 = this.time; v.onRamp = r;
         v.s = r.s - r.len; v.lane = this.nLane; v.laneT = this.nLane;
         v.rampT = r.len;
         v.u = v.uT = this.rampLat(r.len); v.dz = this.rampDz(r.len);
@@ -1390,7 +1384,7 @@ class Corridor {
         /* ★ 램프 맨 앞차의 앞차는 가속차로에 이미 선 줄의 꼬리다. 안 보면 노즈까지 달려와 줄을 들이받았다. */
         const auxL = this.lanes[this.nLane], ahead = i ? r.queue[i - 1] : auxL[this.seek(auxL, r.s - 1)] || null;
         const lead = ahead && ahead.s - v.s < 400 ? ahead : null;
-        const v0 = Math.min(v.v0own, 80 * KMH, r.vmax ? r.vmax(v.rampT) : 99);
+        const v0 = Math.min(v.v0own, 80 * KMH, r.vmax ? r.vmax(v.rampT, v) : 99);
         let acc;
         if (lead) acc = idmAccel(v.v, v0, lead.s - v.s - lead.len, v.v - lead.v, v.p.a * v.aggr, v.Tbase, v.p.s0, v.sqrtAB);
         else { const x = clamp(v.v / v0, 0, 3); acc = v.p.a * v.aggr * (1 - x * x * x * x); }
@@ -1435,7 +1429,7 @@ class Corridor {
         let lead = o.out[i + 1] || null;
         if (o.assign) {      // 휴게소 — 칸으로 돌아 들어간 차는 통로를 비웠다 (안 그러면 한 대가 설 때마다 뒤가 본선까지 밀린다)
           lead = null; for (const q of o.out) if (q !== v && q.s > v.s && !(q.stall && q.rampT > o.fx.T0 + q.stall.d0 + 5) && (!lead || q.s < lead.s)) lead = q;
-        }
+        } else if (o.apart) { lead = null; for (const q of o.out) if (q !== v && q.s > v.s && (!lead || q.s < lead.s) && !o.apart(v, q)) lead = q; }      // 갈림길을 지난 다른 갈래 차는 앞차가 아니다
         const v0 = Math.min(v.v0own, 72 * KMH, o.vmax ? o.vmax(v.rampT, v) : 99);
         let acc;
         if (lead) acc = idmAccel(v.v, v0, lead.s - v.s - lead.len, v.v - lead.v, v.p.a * v.aggr, v.Tbase, v.p.s0, v.sqrtAB);
@@ -1473,7 +1467,7 @@ class Corridor {
           arr.splice(j, 1);
           // 인터체인지로 빠지는 차는 램프 위에서 계속 달리게 넘긴다 (내 차도 같은 길로)
           if (exitedHere) {
-            v.lane = -1; v.dz = 0; v.rampT = 0; v.offRamp = exitedHere; v.rampEnd = 0; v.stall = null; if (exitedHere.assign) exitedHere.assign(v);
+            v.lane = -1; v.dz = 0; v.rampT = 0; v.offRamp = exitedHere; v.rampEnd = exitedHere.end ? exitedHere.end(v) : 0; v.stall = null; if (exitedHere.assign) exitedHere.assign(v);
             exitedHere.out.push(v);
             exitedHere.out.sort((a, b) => a.s - b.s);
             continue;
