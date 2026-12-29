@@ -6,14 +6,14 @@
      - 비상구(피난연결통로): 300 m 간격, 두 굴을 잇는 통로라 안쪽 벽(운전자 왼쪽)에 있다. 벽을 뚫은 굴 모양 입구 안쪽에 철문이 있고
        옆에 번호판, 천장에 번호를 적은 유도등. 앞뒤로 초록 화살 그림이 줄지어 문 쪽을 가리키고, 방호벽이 문 앞에서 끊긴다.
      - LED 등: 들어가서 100 m 는 틈 없는 한 줄, 다음 100 m 는 성긴 줄, 그 뒤는 하나씩. 등마다 번짐 · 떨어진 빛.
-     - 2 km 마다 졸음을 깨우는 천장 그림 — 무지개 · 하늘 · 밤하늘 · 노을.
+     - 2 km 마다 졸음을 깨우는 천장 그림 · 색 조명 — 종류와 차례는 tunart.js.
      - 유도등: 비상구 쪽 벽 1.5 m 높이에 50 m 마다, 흰 바탕 녹색 — 양쪽으로 남은 거리.
      - 소화전함 50 m · 긴급전화 250 m 간격, 바깥 벽.
    ★ 굴의 타원(render.js boreGeom)은 여기서 바꾸지 않는다 — 지형이 같은 타원으로 굴 자리를 도려내므로 어긋나면 산이 굴 안으로 들어온다.
    ========================================================================== */
 
 const HwyTunnel = {
-  KERB: 0.40, PANEL: 3.05, EXIT: 300, WALL: 0.86, SHOW: 2000, ART: ['rainbow', 'sky', 'stars', 'dusk'],
+  KERB: 0.40, PANEL: 3.05, EXIT: 300, WALL: 0.86, SHOW: 2000,
   /** 굴의 겉모습 네 가지 — 차례로 돌아가며 쓴다.
       panel: 판 색(아래 → 위) · band: [z0, z1, 색] · arch: 라이닝 색 · lo/hi: 등에서 먼 곳 · 등 옆의 밝기 · lamp: 기본 구간의 등 [간격, [[시작, 길이] …], 폭(각)] · tex: 판에 붙이는 타일 그림 */
   STYLE: [
@@ -25,11 +25,11 @@ const HwyTunnel = {
   /** 굴의 차례에서 모습을 정하고, 2 km 마다 천장 그림 자리를 놓는다. 2 km 가 안 되는 굴에는 없다(노선에 긴 굴이 없으면 가장 긴 굴 가운데에 하나) */
   look(rd, st) {
     if (st.look) return st.look;
-    const T = rd.structs.filter((q) => q.type === 'tunnel'), big = T.reduce((a, q) => (q.s1 - q.s0 > a.s1 - a.s0 ? q : a), T[0]); let n = 0;
+    const T = rd.structs.filter((q) => q.type === 'tunnel'), big = T.reduce((a, q) => (q.s1 - q.s0 > a.s1 - a.s0 ? q : a), T[0]), next = TunArt.bag();
     T.forEach((q, i) => {
       const L = q.s1 - q.s0, m = (q.s0 + q.s1) / 2; let k = Math.floor(L / this.SHOW); if (!k && q === big && L >= 500) k = 1;
       const E = this.plan(q).exits, art = [];
-      for (let v = 0; v < k; v++) { let s = m + (v - (k - 1) / 2) * this.SHOW; const e = E.find((x) => Math.abs(x - s) < 62); if (e != null) s = e + 90; art.push({ s, kind: this.ART[n++ % 4] }); }      // 비상구 화살과 겹치지 않게
+      for (let v = 0; v < k; v++) { let s = m + (v - (k - 1) / 2) * this.SHOW; const e = E.find((x) => Math.abs(x - s) < 62); if (e != null) s = e + 90; art.push({ s, kinds: [next(), next()] }); }      // 비상구 화살과 겹치지 않게. 상행 · 하행 굴의 그림이 서로 다르다
       q.look = Object.assign({ art }, this.STYLE[i % 4]);
     });
     return st.look;
@@ -119,8 +119,8 @@ const HwyTunnel = {
     for (let k = 0; k < N; k++) {
       const s = clamp(a0 + k * H, 0, rd.len), st = L.find((q) => s > q.s0 - H && s < q.s1 + H), c = S.section(s), o = { x: c.g.x, y: c.g.y, z: c.g.z, sn: Math.sin(c.g.hdg), cs: Math.cos(c.g.hdg), B: null }; T.push(o); if (!st) continue;
       const K = this.look(rd, st), ex = this.plan(st).exits; let e = 1e9; for (const v of ex) e = Math.min(e, Math.abs(v - s));
-      let art = 0; for (const v of K.art) art = Math.max(art, 1 - smoothstep((Math.abs(v.s - s) - 24) / 14));
-      o.B = S.bores(c).map((B, bi) => { const g = S.boreGeom(...B), z = (u) => rd.crossZ(c.g, u); return { c: g.c, A: g.A, zc: g.zc, h: g.B, z0: z(g.c), sl: (z(g.c + 3) - z(g.c - 3)) / 6, k: Math.max(this.lux(st, bi, s, amb), 0.86 * art), w: 1 - smoothstep((e - 30) / 16) }; });
+      const art = [0, 0]; for (const v of K.art) v.kinds.forEach((k, i) => { const l = TunArt.isLight(k); art[i] = Math.max(art[i], (l ? 0.86 : 0.55) * (1 - smoothstep((Math.abs(v.s - s) - (l ? 24 : 32)) / 14))); });
+      o.B = S.bores(c).map((B, bi) => { const g = S.boreGeom(...B), z = (u) => rd.crossZ(c.g, u); return { c: g.c, A: g.A, zc: g.zc, h: g.B, z0: z(g.c), sl: (z(g.c + 3) - z(g.c - 3)) / 6, k: Math.max(this.lux(st, bi, s, amb), art[bi]), w: 1 - smoothstep((e - 30) / 16) }; });
     }
     const rng = (s) => L.some((q) => s > q.s0 - 0.05 && s < q.s1 + 0.05);
     return (x, y, z) => {
@@ -252,7 +252,7 @@ const HwyTunnel = {
       const bore = (s) => { const q = S.section(s); return S.bores(q).map((B) => { const g = S.boreGeom(...B); return { q, g, p: this.prof(g) }; }); };
       for (let bi = 0; bi < 2; bi++) this.leds(st, K, bi, a, b, D);
       if (D > 700) continue;
-      for (const v of K.art) if (v.s > s0 - 40 && v.s < s1 + 40) this.show(K, v.kind, v.s, s0, s1);
+      for (const v of K.art) if (v.s > s0 - 40 && v.s < s1 + 40) v.kinds.forEach((kind, bi) => this.show(K, kind, v.s, s0, s1, bi));
       // 공동구 앞마구리 — 갱구에서 속이 빈 것처럼 보이지 않게
       for (const e of [st.s0, st.s1]) if (has(e) || e === s1) this.kerbEnd(S.section(e));
       for (const s of F.fans) if (has(s) && !K.art.some((v) => Math.abs(v.s - s) < 38)) for (const o of bore(s)) this.fans(o, s, D);
@@ -262,7 +262,7 @@ const HwyTunnel = {
       for (const q of F.hyd) if (has(q.s)) for (let bi = 0; bi < 2; bi++) this.hydrant(q, bi, K);
       for (let k = Math.ceil(a / 10); k * 10 < b; k++) this.markers(k * 10, st);
       for (let k = Math.ceil((a + 0.5) / 12); k * 12 < b; k++) this.joint(k * 12, D < 60 ? 0.07 : 0.11, K, st);
-      if (K.tex) for (let k = Math.floor(a / 6 + 1e-6); k * 6 < b - 1e-6; k++) { if (!K.art.some((v) => v.kind === 'rainbow' && k * 6 < v.s + 24 && k * 6 + 6 > v.s - 24)) this.tiles(k * 6, Math.max(a, k * 6) - k * 6, Math.min(b, k * 6 + 6) - k * 6, K.tex, st); }
+      if (K.tex) for (let k = Math.floor(a / 6 + 1e-6); k * 6 < b - 1e-6; k++) for (let bi = 0; bi < 2; bi++) { if (!K.art.some((v) => TunArt.isLight(v.kinds[bi]) && k * 6 < v.s + 24 && k * 6 + 6 > v.s - 24)) this.tiles(k * 6, Math.max(a, k * 6) - k * 6, Math.min(b, k * 6 + 6) - k * 6, K.tex, st, bi); }
       else if (D < 60) for (let k = Math.ceil(a / 3); k * 3 < b; k++) this.seam(k * 3, st);
     }
   },
@@ -418,9 +418,9 @@ const HwyTunnel = {
   },
   /** 6 m 짜리 타일 그림 — 방호벽 위로 보이는 데만 */
   TZ: { hill: [0.7, 1.5, 2.5], brick: [0.7, 1.85, 2.98] },
-  tiles(s, p, q, kind, st) {
+  tiles(s, p, q, kind, st, bi) {
     const z = this.TZ[kind];
-    for (let bi = 0; bi < 2; bi++) for (const side of [-1, 1]) {
+    for (const side of [-1, 1]) {
       const W = this.onWall(s, bi, side), f = W.along > 0, part = [[p, q]];
       if (side < 0) for (const e of this.plan(st).exits) { const g = this.gap(e, bi).map((v) => v - s); for (let i = part.length - 1; i >= 0; i--) { const [m, n] = part[i]; if (g[0] < n && g[1] > m) part.splice(i, 1, ...[[m, g[0]], [g[1], n]].filter((v) => v[1] - v[0] > 1e-3)); } }
       for (const [m, n] of part) {
@@ -429,26 +429,33 @@ const HwyTunnel = {
       }
     }
   },
-  /** 졸음 깨우기 — 무지개 조명(벽을 물들이는 빛) 또는 천장 그림(낮 하늘 · 별밤 · 노을). m: 가운데 자리 */
-  show(K, kind, m, s0, s1) {
-    const S = Scene, RB = ['#ff3a2e', '#ff8a1f', '#ffd92e', '#33c95a', '#2f7bff', '#8a3dff'], sky = kind !== 'rainbow', st = sky ? 8 : 2, n = sky ? 8 : 24;
-    const cut = (s) => { const c = S.section(s); return S.bores(c).map((B) => { const g = S.boreGeom(...B), p = this.prof(g); return { c, g, L: [...p.wall.slice(1).map(([x, z]) => [-x, z]), ...p.arch.slice(1, -1).map((q) => [q[1][0] - g.c, q[1][1]]), ...p.wall.slice(1).reverse()], t: p.arch }; }); };
+  /** 졸음 깨우기 — 벽을 물들이는 빛 또는 천장 그림 (tunart.js). m: 가운데 자리 */
+  show(K, kind, m, s0, s1, bi) {
+    const S = Scene, RB = ['#ff3a2e', '#ff8a1f', '#ffd92e', '#33c95a', '#2f7bff', '#8a3dff'], sky = !TunArt.isLight(kind), st = sky ? 8 : 2, n = sky ? 8 : 24, NA = this.NA;
+    const cut = (s) => { const c = S.section(s), g = S.boreGeom(...S.bores(c)[bi]), p = this.prof(g); return { c, g, L: [...p.wall.slice(1).map(([x, z]) => [-x, z]), ...p.arch.slice(1, -1).map((q) => [q[1][0] - g.c, q[1][1]]), ...p.wall.slice(1).reverse()], t: p.arch }; };
     for (let k = 0; k < n; k++) {
       const s = m + (k - n / 2) * st; if (s < s0 || s >= s1) continue;
-      const A = cut(s), B = cut(s + st);
-      for (let bi = 0; bi < 2; bi++) {
-        const a = A[bi], b = B[bi];
-        if (sky) {
-          const o = (q, i) => { const v = q.t[i][1], e = 0.12, x = v[0] - q.g.c, z = v[1] - q.g.zc, h = Math.hypot(x, z); return S.pt(q.c, v[0] - x / h * e, v[1] - z / h * e); };
-          for (let i = 1; i < this.NA - 1; i++) { const u0 = (i - 1) / (this.NA - 2), u1 = i / (this.NA - 2), v0 = k / n, v1 = (k + 1) / n; Render.texQuad('tunW' + kind, () => this.texSky(kind), [o(a, i + 1), o(a, i), o(b, i), o(b, i + 1)], 1, [[u1, v0], [u0, v0], [u0, v1], [u1, v1]]); }
-          continue;
+      const a = cut(s), b = cut(s + st);
+      if (sky) {
+        const o = (q, i) => { const v = q.t[i][1], e = 0.12, x = v[0] - q.g.c, z = v[1] - q.g.zc, h = Math.hypot(x, z); return S.pt(q.c, v[0] - x / h * e, v[1] - z / h * e); };
+        // 그림의 위쪽이 달려오는 차 쪽이다 — 반대로 달리는 굴에서는 돌려 붙인다
+        const U = (i, v) => { const u = (i - 1) / (NA - 2); return bi ? [1 - u, 1 - v] : [u, v]; }, X = Render.rec.tex;
+        // 그림은 뒤에서 비추는 판이라 환하다. 가장자리만 둘레의 어둠에 녹인다
+        const l = (i, v) => i <= 1 || i >= NA - 1 || v <= 0 || v >= 1 ? 0 : 0.92;
+        for (let i = 1; i < NA - 1; i++) {
+          const v0 = k / n, v1 = (k + 1) / n; Render.texQuad('tunWart_' + kind, () => TunArt.pic(kind), [o(a, i + 1), o(a, i), o(b, i), o(b, i + 1)], 1, [U(i + 1, v0), U(i, v0), U(i, v1), U(i + 1, v1)]);
+          X[X.length - 1].lit = [l(i + 1, v0), l(i, v0), l(i, v1), l(i + 1, v1)];
         }
-        const col = RB[(k >> 1) % 6], last = a.L.length - 1, half = last / 2;
-        const C = (i, e) => { const h = Math.min(i, last - i) / half, up = i > 1 && i < last - 1, base = up ? shade(K.arch, K.lo + 0.12) : K.panel[2]; return Render.color(mixHex(base, col, e * (0.95 - 0.5 * h))); };
-        Render.layer = 1; const e0 = k % 2 ? 1 : 0.12, e1 = k % 2 ? 0.12 : 1;
-        for (let i = 0; i < last; i++) this.grad(S.pt(a.c, a.g.c + a.L[i][0], a.L[i][1]), S.pt(b.c, b.g.c + b.L[i][0], b.L[i][1]), S.pt(b.c, b.g.c + b.L[i + 1][0], b.L[i + 1][1]), S.pt(a.c, a.g.c + a.L[i + 1][0], a.L[i + 1][1]), C(i, e0), C(i, e1), C(i + 1, e1), C(i + 1, e0));
-        Render.layer = 0;
+        continue;
       }
+      const last = a.L.length - 1, half = last / 2, e0 = k % 2 ? 1 : 0.12, e1 = k % 2 ? 0.12 : 1;
+      const C = (i, x, e) => {
+        const h = Math.min(i, last - i) / half, up = i > 1 && i < last - 1, base = up ? shade(K.arch, K.lo + 0.12) : K.panel[2];
+        const [c, w] = kind === 'rainbow' ? [RB[(k >> 1) % 6], e * (0.95 - 0.5 * h)] : TunArt.tint(kind, x / n, i / last); return Render.color(mixHex(base, c, w));
+      };
+      Render.layer = 1;
+      for (let i = 0; i < last; i++) this.grad(S.pt(a.c, a.g.c + a.L[i][0], a.L[i][1]), S.pt(b.c, b.g.c + b.L[i][0], b.L[i][1]), S.pt(b.c, b.g.c + b.L[i + 1][0], b.L[i + 1][1]), S.pt(a.c, a.g.c + a.L[i + 1][0], a.L[i + 1][1]), C(i, k, e0), C(i, k + 1, e1), C(i + 1, k + 1, e1), C(i + 1, k, e0));
+      Render.layer = 0;
     }
   },
   guide(q, bi) {
@@ -548,22 +555,6 @@ const HwyTunnel = {
       const ox = hill ? x : x + (y % 2) * 0.5, h = ihash(((x + N) % N) * 57 + y * 131 + 3), c = on.get(x + ':' + y) || (hill ? '#e3e5dd' : '#e2e1da');
       g.fillStyle = shade(c, 0.94 + h * 0.08); g.fillRect(ox + 0.05, y + 0.07, 0.9, 0.86);
     }
-    return cv;
-  },
-  /** 천장 하늘 — 가로는 아치를 가로지르고 세로는 길을 따른다. 양 끝과 가장자리는 라이닝 색으로 스민다 */
-  texSky(kind) {
-    const W = 512, H = 1024, { cv, g } = this.cv(W, H, W, H, '#5fa8dc'), star = kind === 'stars';
-    const C = { sky: ['#b9dcef', '#6db3e3', '#4a9ad8'], stars: ['#27406f', '#16264f', '#0c1636'], dusk: ['#f2a65a', '#d9738a', '#6f5a9e'] }[kind], LF = star ? ['#0f1f2c', '#142a36', '#1a3640', '#21454c'] : kind === 'dusk' ? ['#3a2f3e', '#4a3a40', '#5e4640', '#7a5a48'] : ['#2f6b34', '#3f8440', '#5a9d4a', '#86bd5c'];
-    const sk = g.createLinearGradient(0, 0, W, 0); for (const [o, c] of [[0, C[0]], [0.3, C[1]], [0.5, C[2]], [0.7, C[1]], [1, C[0]]]) sk.addColorStop(o, c); g.fillStyle = sk; g.fillRect(0, 0, W, H);
-    let n = 1; const R = () => ihash(n++ * 97 + 13), blob = (x, y, r, c, a) => { const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, c + a); q.addColorStop(0.6, c + a); q.addColorStop(1, c + '00'); g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); };
-    if (star) for (let i = 0; i < 520; i++) { const y = R() * H, x = R() < 0.5 ? R() * W : 256 + (R() + R() - 1) * 90 + 40 * Math.sin(y / 160), r = 0.7 + R() ** 4 * 2.0; g.fillStyle = ['#ffffff', '#cfe2ff', '#ffeec2'][Math.floor(R() * 3)]; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); }
-    else for (let i = 0; i < 9; i++) { const x = 120 + R() * 270, y = 60 + i * 112 + R() * 50; for (let k = 0; k < 16; k++) blob(x + (R() - 0.5) * 60, y + (R() - 0.5) * 120, 14 + R() * 26, kind === 'dusk' ? '#ffd9b0' : '#ffffff', '55'); }
-    for (const e of [0, 1]) for (let i = 0; i < 420; i++) {
-      const y = R() * H, reach = 62 + 38 * Math.sin(y / 70 + e * 2) + 22 * Math.sin(y / 23), x = R() ** 0.7 * reach, v = R();
-      g.fillStyle = LF[Math.floor(v * 4 * (0.55 + 0.45 * x / 120)) % 4]; g.beginPath(); g.ellipse(e ? W - x : x, y, 6 + R() * 9, 4 + R() * 7, R() * 3, 0, TAU); g.fill();
-    }
-    const fade = (x0, y0, x1, y1) => { const q = g.createLinearGradient(x0, y0, x1, y1); q.addColorStop(0, '#99978f'); q.addColorStop(1, '#99978f00'); g.fillStyle = q; g.fillRect(0, 0, W, H); };
-    fade(0, 0, 0, 90); fade(0, H, 0, H - 90); fade(0, 0, 26, 0); fade(W, 0, W - 26, 0);
     return cv;
   },
   texGuide(L, R) {

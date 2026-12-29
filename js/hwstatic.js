@@ -51,7 +51,7 @@ const HwStatic = {
     }
     if (rec.tex.length) {
       const F = new Float32Array(rec.tex.length * 36), UV0 = [[0, 1], [1, 1], [1, 0], [0, 0]]; let j = 0;
-      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { const UV = t.uv || UV0; F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; F[j++] = dim ? Math.max(dim(...t.P[i]), HwyTunnel.selfLit(t.key)) : 1; }
+      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { const UV = t.uv || UV0; F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; F[j++] = dim ? Math.max(dim(...t.P[i]), t.lit ? t.lit[i] : HwyTunnel.selfLit(t.key)) : 1; }
       out.tb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.tb); gl.bufferData(gl.ARRAY_BUFFER, F, gl.STATIC_DRAW);
     }
     return out;
