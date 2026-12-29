@@ -105,6 +105,8 @@ const HwyTunnel = {
   },
   /** 굴 안 밝기 0 ~ 1 — 촘촘한 줄 · 성긴 줄 · 하나씩. 갱구 20 m 남짓은 바깥 빛이 든다 */
   LUX: [0.76, 0.58, 0.40],
+  /** 졸음 깨우는 구간 [밝기, 둘레로 번지는 길이 m]. ★ 어둡게 하지 말 것 — 굴 안이 어두운 채 그림만 있으면 졸음을 못 깨운다 */
+  WAKE: [1.14, 36],
   lux(st, bi, s, amb) {
     const d = this.into(st, bi, s), Z = this.ZONE, [a, b, c] = this.LUX, k = c + (b - c) * (1 - smoothstep((d - 2 * Z + 20) / 40)) + (a - b) * (1 - smoothstep((d - Z + 20) / 40));
     return lerp(k, 1, amb * Math.exp(-Math.max(0, Math.min(d, st.s1 - st.s0 - d)) / 16));
@@ -119,20 +121,21 @@ const HwyTunnel = {
     for (let k = 0; k < N; k++) {
       const s = clamp(a0 + k * H, 0, rd.len), st = L.find((q) => s > q.s0 - H && s < q.s1 + H), c = S.section(s), o = { x: c.g.x, y: c.g.y, z: c.g.z, sn: Math.sin(c.g.hdg), cs: Math.cos(c.g.hdg), B: null }; T.push(o); if (!st) continue;
       const K = this.look(rd, st), ex = this.plan(st).exits; let e = 1e9; for (const v of ex) e = Math.min(e, Math.abs(v - s));
-      const art = [0, 0]; for (const v of K.art) v.kinds.forEach((k, i) => { const l = TunArt.isLight(k); art[i] = Math.max(art[i], (l ? 0.86 : 0.55) * (1 - smoothstep((Math.abs(v.s - s) - (l ? 24 : 32)) / 14))); });
-      o.B = S.bores(c).map((B, bi) => { const g = S.boreGeom(...B), z = (u) => rd.crossZ(c.g, u); return { c: g.c, A: g.A, zc: g.zc, h: g.B, z0: z(g.c), sl: (z(g.c + 3) - z(g.c - 3)) / 6, k: Math.max(this.lux(st, bi, s, amb), art[bi]), w: 1 - smoothstep((e - 30) / 16) }; });
+      const art = [0, 0], gl = [[1, 1, 1], [1, 1, 1]]; for (const v of K.art) v.kinds.forEach((k, i) => { const w = 1 - smoothstep((Math.abs(v.s - s) - (TunArt.isLight(k) ? 24 : 32)) / this.WAKE[1]); if (w > art[i]) { art[i] = w; gl[i] = TunArt.glow(k).map((c) => 1 + (c - 1) * 0.55 * w); } });
+      o.B = S.bores(c).map((B, bi) => { const g = S.boreGeom(...B), z = (u) => rd.crossZ(c.g, u); return { c: g.c, A: g.A, zc: g.zc, h: g.B, z0: z(g.c), sl: (z(g.c + 3) - z(g.c - 3)) / 6, k: lerp(this.lux(st, bi, s, amb), this.WAKE[0], art[bi]), R: gl[bi][0], G: gl[bi][1], L: gl[bi][2], a: art[bi], w: 1 - smoothstep((e - 30) / 16) }; });
     }
     const rng = (s) => L.some((q) => s > q.s0 - 0.05 && s < q.s1 + 0.05);
-    return (x, y, z) => {
-      let s = (s0 + s1) / 2, o; for (let n = 0; n < 4; n++) { o = T[clamp(Math.round((s - a0) / H), 0, N - 1)]; s = a0 + Math.round((s - a0) / H) * H + (x - o.x) * o.cs + (y - o.y) * o.sn; }
+    const T3 = [1, 1, 1], F = (x, y, z) => {
+      T3[0] = T3[1] = T3[2] = 1; let s = (s0 + s1) / 2, o; for (let n = 0; n < 4; n++) { o = T[clamp(Math.round((s - a0) / H), 0, N - 1)]; s = a0 + Math.round((s - a0) / H) * H + (x - o.x) * o.cs + (y - o.y) * o.sn; }
       if (!rng(s)) return 1;
       const f = clamp((s - a0) / H, 0, N - 1.001), i = f | 0, t = f - i; let p = T[i], q = T[i + 1]; if (!p.B) p = q; if (!q.B) q = p; if (!p.B) return 1;
       const u = (x - o.x) * o.sn - (y - o.y) * o.cs, bi = u > 0 ? 0 : 1, a = p.B[bi], b = q.B[bi], M = (k) => a[k] + (b[k] - a[k]) * t, du = u - M('c');
       const dz = z - (T[i].z + (T[i + 1].z - T[i].z) * t) - M('z0') - du * M('sl'), A = M('A'); if (dz < -0.7 || Math.abs(du) > A + 2 || (du / (A + 0.25)) ** 2 + (Math.max(0, dz - a.zc) / (a.h + 0.25)) ** 2 > 1 && dz > a.zc) return 1;
-      const k = M('k'), w = M('w'); if (w < 0.01) return k;
+      T3[0] = M('R'); T3[1] = M('G'); T3[2] = M('L'); const k = M('k') * (1 + 0.34 * M('a') * smoothstep((dz - 2.8) / 1.2)), w = M('w'); if (w < 0.01) return k;      // 그림 곁의 천장은 판보다 더 밝힌다 — 콘크리트 색이 짙어 같은 빛으로는 회색으로 남는다
       const dw = Math.max(0, bi ? A - du : du + A) ;
       return k + Math.max(0, 1 - k) * w * Math.exp(-dw / 3.2) * Math.exp(-Math.max(0, dz - 3) / 1.6);
     };
+    F.tint = T3; return F;      // 마지막으로 잰 자리에 번진 빛깔
   },
   light(st, s, pal) { return 1 + (this.look(Scene.road, st).tex ? 0.08 : 0.22) * pal.amb * Math.exp(-Math.max(0, Math.min(s - st.s0, st.s1 - s)) / 14); },
 
@@ -441,7 +444,7 @@ const HwyTunnel = {
         // 그림의 위쪽이 달려오는 차 쪽이다 — 반대로 달리는 굴에서는 돌려 붙인다
         const U = (i, v) => { const u = (i - 1) / (NA - 2); return bi ? [1 - u, 1 - v] : [u, v]; }, X = Render.rec.tex;
         // 그림은 뒤에서 비추는 판이라 환하다. 가장자리만 둘레의 어둠에 녹인다
-        const l = (i, v) => i <= 1 || i >= NA - 1 || v <= 0 || v >= 1 ? 0 : 0.92;
+        const l = (i, v) => i <= 1 || i >= NA - 1 || v <= 0 || v >= 1 ? 0 : 1.06;
         for (let i = 1; i < NA - 1; i++) {
           const v0 = k / n, v1 = (k + 1) / n; Render.texQuad('tunWart_' + kind, () => TunArt.pic(kind), [o(a, i + 1), o(a, i), o(b, i), o(b, i + 1)], 1, [U(i + 1, v0), U(i, v0), U(i, v1), U(i + 1, v1)]);
           X[X.length - 1].lit = [l(i + 1, v0), l(i, v0), l(i, v1), l(i + 1, v1)];

@@ -9,6 +9,9 @@
 const TunArt = {
   PICS: ['sky', 'stars', 'dusk', 'blossom', 'autumn', 'sea', 'aurora', 'snow', 'balloon', 'crane', 'fireworks', 'space', 'lantern', 'bamboo'],
   LIGHTS: ['rainbow', 'ocean', 'sunset', 'emerald'],
+  /** 둘레의 벽 · 바닥에 번지는 빛깔 (가장 센 성분이 1) */
+  GLOW: { sky: '#d8ecff', stars: '#c4d6ff', dusk: '#ffd3bd', blossom: '#ffdde8', autumn: '#ffd9b0', sea: '#b4ecff', aurora: '#b8ffe0', snow: '#e2f0ff', balloon: '#dcefff', crane: '#ffe6cc', fireworks: '#ddd0ff', space: '#d2c8ff', lantern: '#ffcfae', bamboo: '#e2ffc4', rainbow: '#ffffff', ocean: '#a8e8ff', sunset: '#ffc4b0', emerald: '#d2ffb8' },
+  glow(k) { const c = this.GLOW[k]; return [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255); },
   isLight(k) { return this.LIGHTS.includes(k); },
   /** 섞은 차례를 하나씩 꺼내는 주머니 — 다 나오기 전에는 겹치지 않고, 새로 섞은 첫 장이 바로 앞과 같지도 않다.
       교통에 영향이 없는 꾸밈이라 씨앗을 쓰지 않는다. 같은 노선도 열 때마다 다르게 보인다 */
@@ -51,7 +54,7 @@ const TunArt = {
 
     const D = {
       sky() { base('#b9dcef', '#6db3e3', '#4a9ad8'); clouds(9, '#ffffff'); leaves(['#2f6b34', '#3f8440', '#5a9d4a', '#86bd5c'], 420, 100); },
-      stars() { base('#27406f', '#16264f', '#0c1636'); stars(520, true); leaves(['#0f1f2c', '#142a36', '#1a3640', '#21454c'], 420, 100); },
+      stars() { base('#a2c4f6', '#6f9cea', '#5684dc'); for (let i = 0; i < 26; i++) { const y = i * 42; halo(256 + 40 * Math.sin(y / 160) + A(-30, 30), y, A(70, 120), pick(['#cfe0ff', '#e6d2ff', '#a9d8ff']), '66'); } stars(620, true); leaves(['#1f5a5a', '#2a7068', '#3a8874', '#52a083'], 420, 100); },
       dusk() { base('#f2a65a', '#d9738a', '#6f5a9e'); clouds(9, '#ffd9b0'); leaves(['#3a2f3e', '#4a3a40', '#5e4640', '#7a5a48'], 420, 100); },
       // 벚꽃 가지와 흩날리는 꽃잎
       blossom() {
@@ -70,7 +73,7 @@ const TunArt = {
       },
       // 바닷속 — 물결 빛, 물고기 떼, 거북과 고래
       sea() {
-        base('#0a3a6b', '#0f6ea6', '#3fb6d6');
+        base('#1a78b8', '#22a3d8', '#8fe6f5');
         g.globalAlpha = 0.16; for (let i = 0; i < 13; i++) { const y = i * 84 + A(-20, 20); path([[256 + A(-60, 60), y], [A(-40, 90), y + A(60, 180)], [A(-40, 90), y + A(190, 260)]], '#dffaff'); path([[256 + A(-60, 60), y], [A(420, 550), y + A(60, 180)], [A(420, 550), y + A(190, 260)]], '#dffaff'); } g.globalAlpha = 1;
         const fish = (x, y, s, c, t) => put(x, y, s, () => { oval(0, 0, 0.42, 1, 0, c); path([[0, 0.8], [-0.45, 1.5], [0.45, 1.5]], c); oval(-0.12, -0.55, 0.07, 0.07, 0, '#0b2a3f'); }, t);
         for (const [cx, cy, c] of [[150, 200, '#ffd24a'], [350, 520, '#ff8f5a'], [160, 860, '#e8f7ff']]) for (let i = 0; i < 24; i++) fish(cx + (R() + R() - 1) * 80, cy + (R() + R() - 1) * 120, A(7, 11), c, A(-0.25, 0.25));
@@ -81,14 +84,14 @@ const TunArt = {
       },
       // 오로라
       aurora() {
-        base('#10253f', '#0a1730', '#060d20'); stars(260);
+        base('#6cbcd4', '#4c9ad0', '#4080c6'); stars(260);
         g.globalCompositeOperation = 'lighter';
         for (const [c, x0, a, w, p] of [['#2bff9a', 190, 60, 110, 0], ['#36e0d0', 320, 70, 90, 2], ['#a45bff', 262, 95, 130, 4]]) for (let y = 0; y < H; y += 4) {
           const x = x0 + a * Math.sin(y / 150 + p) + 24 * Math.sin(y / 47 + p * 2), k = 0.30 + 0.28 * Math.sin(y / 31 + p) * Math.sin(y / 83), q = g.createLinearGradient(x - w * 0.25, 0, x + w, 0), h = (v) => Math.round(clamp(v, 0, 1) * 255).toString(16).padStart(2, '0');
           q.addColorStop(0, c + '00'); q.addColorStop(0.22, c + h(k + 0.18)); q.addColorStop(1, c + '00'); g.fillStyle = q; g.fillRect(x - w * 0.25, y, w * 1.25, 4);
         }
         g.globalCompositeOperation = 'source-over';
-        for (const e of [0, 1]) for (let y = -20; y < H; y += 15) { const l = 40 + 24 * Math.sin(y / 60 + e) + R() * 22, X = (x) => e ? W - x : x; path([[X(-2), y], [X(l), y + 14], [X(-2), y + 28]], '#050a14'); }      // 전나무
+        for (const e of [0, 1]) for (let y = -20; y < H; y += 15) { const l = 40 + 24 * Math.sin(y / 60 + e) + R() * 22, X = (x) => e ? W - x : x; path([[X(-2), y], [X(l), y + 14], [X(-2), y + 28]], '#1c5a68'); }      // 전나무
       },
       // 눈꽃
       snow() {
@@ -121,16 +124,16 @@ const TunArt = {
       },
       // 불꽃놀이
       fireworks() {
-        base('#1c2348', '#10142f', '#080a1c'); stars(120);
+        base('#b0a0f0', '#827cda', '#6468c8'); stars(120);
         const C = ['#ff5a4a', '#ffd34a', '#5affc0', '#5ab4ff', '#ff7ae0', '#ffffff'];
         [[180, 110, 92], [350, 250, 108], [170, 400, 104], [330, 560, 118], [190, 720, 96], [345, 860, 104]].forEach(([x, y, r], i) => {
           halo(x, y, r * 1.1, C[i], '40'); put(x, y, r, () => { g.lineCap = 'round'; for (const [m, l, w, c] of [[34, 1, 0.018, C[i]], [22, 0.62, 0.02, C[(i + 1) % 6]]]) for (let k = 0; k < m; k++) { const a = (k + A(-0.2, 0.2)) / m * TAU, e = l * A(0.86, 1.05), X = Math.cos(a) * e, Y = Math.sin(a) * e; const q = g.createLinearGradient(0, 0, X, Y); q.addColorStop(0, c + '00'); q.addColorStop(0.35, c + '88'); q.addColorStop(1, c); g.strokeStyle = q; g.lineWidth = w; g.beginPath(); g.moveTo(X * 0.15, Y * 0.15); g.quadraticCurveTo(X * 0.7, Y * 0.7 - 0.04, X, Y + 0.05); g.stroke(); disc(X, Y + 0.05, 0.028, '#fffbe6'); } disc(0, 0, 0.05, '#ffffff'); });
         });
-        for (const e of [0, 1]) for (let y = 0; y < H;) { const h = A(18, 44), l = A(14, 52); g.fillStyle = '#05060f'; g.fillRect(e ? W - l : 0, y, l, h); g.fillStyle = '#ffcf6e'; for (let a = 5; a < l - 4; a += 6) for (let b = 4; b < h - 5; b += 8) if (R() < 0.4) g.fillRect(e ? W - a - 2 : a, y + b, 2, 4); y += h; }      // 도시의 불빛
+        for (const e of [0, 1]) for (let y = 0; y < H;) { const h = A(18, 44), l = A(14, 52); g.fillStyle = '#2c2a6a'; g.fillRect(e ? W - l : 0, y, l, h); g.fillStyle = '#ffcf6e'; for (let a = 5; a < l - 4; a += 6) for (let b = 4; b < h - 5; b += 8) if (R() < 0.4) g.fillRect(e ? W - a - 2 : a, y + b, 2, 4); y += h; }      // 도시의 불빛
       },
       // 우주
       space() {
-        base('#1a1640', '#0d0c28', '#050513');
+        base('#a592ee', '#7f7ae0', '#666cd4');
         for (let i = 0; i < 26; i++) halo(A(90, 420), R() * H, A(50, 130), pick(['#6a2fb5', '#2a4fd0', '#c23a8c', '#1f8fb0']), '30'); stars(420);
         const ball = (x, y, s, a, b, f) => put(x, y, s, () => { g.save(); g.beginPath(); g.arc(0, 0, 1, 0, TAU); g.clip(); g.fillStyle = a; g.fillRect(-1, -1, 2, 2); if (f) f(b); const q = g.createRadialGradient(-0.45, -0.45, 0.2, -0.2, -0.2, 1.35); q.addColorStop(0, '#ffffff30'); q.addColorStop(0.5, '#00000000'); q.addColorStop(1, '#000000cc'); g.fillStyle = q; g.fillRect(-1, -1, 2, 2); g.restore(); });
         const bands = (b) => { for (let k = 0; k < 7; k++) { g.fillStyle = b[k % b.length]; g.fillRect(-1, -0.9 + k * 0.27, 2, 0.13); } }, land = (b) => { for (let k = 0; k < 12; k++) oval(A(-0.9, 0.9), A(-0.9, 0.9), A(0.15, 0.4), A(0.1, 0.25), R() * 3, b[k % b.length]); };
@@ -142,7 +145,7 @@ const TunArt = {
       },
       // 연등
       lantern() {
-        base('#3b2347', '#241738', '#140e26'); stars(110);
+        base('#f0a070', '#c06a94', '#7a56ac'); stars(110);
         const C = [['#ff4f3a', '#ffb25c'], ['#ffb32e', '#fff0a8'], ['#ff6fa3', '#ffd7e4'], ['#3fbf7a', '#d6ffd0'], ['#3f8fe8', '#cfeaff'], ['#a766e8', '#efd8ff']];
         for (let r = 0; r < 9; r++) {
           const y0 = 34 + r * 113; path([[0, y0 - 40], [140, y0 - 8, 372, y0 - 8, W, y0 - 40]], '#0b0814', 2.2);
