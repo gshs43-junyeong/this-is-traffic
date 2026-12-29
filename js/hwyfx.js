@@ -133,7 +133,7 @@ const HwyFx = {
     };
     /** 건너는 길 둘레에서는 원경 산줄기를 재운다 (0 = 없음 · 1 = 그대로) */
     rd.quiet = (x, y) => { let k = 1; for (const G of this.jx || []) { const [t, w] = this.TW(G, x, y), e = Math.max(0, t - G.t1, G.t0 - t); k = Math.min(k, smoothstep((Math.hypot(w, e) - 90) / 800)); }
-      for (const c of rd.cities) k = Math.min(k, smoothstep((Math.hypot(x - c.x, y - c.y) / c.R - 1.05) / 1.1)); return k; };
+      for (const c of rd.cities) k = Math.min(k, smoothstep((HwyCity.dist(c, x, y) - c.R * 1.05) / Math.min(c.R * 1.1, 1000))); return k; };
     rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && !q.cut && q.z - q.T < 7) return true; return false; };
     rd.auxAt = aux;
     /** 시설 · 덧길이 앉은 자리인가 (나무 · 숲을 두지 않는다) */

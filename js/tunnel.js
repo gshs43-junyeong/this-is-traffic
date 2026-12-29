@@ -14,31 +14,31 @@
 
 const HwyTunnel = {
   KERB: 0.40, PANEL: 3.05, EXIT: 300, WALL: 0.86, SHOW: 2000,
-  /** 굴의 겉모습 네 가지. pic 이면 벽에 이어지는 그림(tunwall.js)이 붙는다.
-      panel: 판 색(아래 → 위) · band: [z0, z1, 색] · arch: 라이닝 색 · lo/hi: 등에서 먼 곳 · 등 옆의 밝기 · lamp: 기본 구간의 등 [간격, [[시작, 길이] …], 폭(각)] · tex: 판에 붙이는 타일 그림 */
+  /** 굴의 겉모습 네 가지. pic 이면 벽에 tunwall.js 의 무늬가 붙는다 — KINDS 는 흐르는 선, REAL 은 국내 터널 사진의 타일 · 골 판.
+      panel: 판 색(아래 → 위) · band: [z0, z1, 색] · arch: 라이닝 색 · lo/hi: 등에서 먼 곳 · 등 옆의 밝기 · lamp: 기본 구간의 등 [간격, [[시작, 길이] …], 폭(각)] */
   STYLE: [
     { panel: ['#b5b1a2', '#d5d1c1', '#dedacb', '#d8d4c4'], band: [[2.12, 2.21, '#8d7236'], [1.78, 1.87, '#8d7236'], [2.99, 3.05, '#77746a']], arch: '#a3a098', lo: 0.55, hi: 0.40, lamp: [12, [[0, 0.5]], 0.044], box: true },
-    { panel: ['#bdbdb4', '#dcddd6', '#e4e5de', '#dfe0d9'], band: [], arch: '#aaa89f', lo: 0.66, hi: 0.40, lamp: [14, [[0, 0.5]], 0.044], pic: true },
-    { panel: ['#b4b7b5', '#cfd2d0', '#d6d9d7', '#d2d5d3'], band: [], arch: '#c4c6c3', lo: 0.70, hi: 0.34, lamp: [12, [[0, 0.5]], 0.044], box: true, pic: true },
-    { panel: ['#b9b8b1', '#d9d9d3', '#e2e2dc', '#dadad3'], band: [[2.98, 3.05, '#6d6a62']], arch: '#918e85', lo: 0.46, hi: 0.46, lamp: [16, [[0, 0.5]], 0.044], tex: 'brick' },
+    { panel: ['#bdbdb4', '#dcddd6', '#e4e5de', '#dfe0d9'], band: [], arch: '#aaa89f', lo: 0.66, hi: 0.40, lamp: [14, [[0, 0.5]], 0.044], pic: 'KINDS' },
+    { panel: ['#b4b7b5', '#cfd2d0', '#d6d9d7', '#d2d5d3'], band: [], arch: '#c4c6c3', lo: 0.70, hi: 0.34, lamp: [12, [[0, 0.5]], 0.044], box: true, pic: 'KINDS' },
+    { panel: ['#b9b8b1', '#d9d9d3', '#e2e2dc', '#dadad3'], band: [], arch: '#a29c8e', lo: 0.52, hi: 0.42, lamp: [14, [[0, 0.5]], 0.044], pic: 'REAL' },
   ],
-  ORDER: [1, 2, 0, 1, 2, 3, 1, 2],
+  ORDER: [3, 1, 2, 3, 0, 1, 3, 2],
   /** 굴의 차례에서 모습을 정하고, 2 km 마다 천장 그림 자리를 놓는다. 2 km 가 안 되는 굴에는 없다(노선에 긴 굴이 없으면 가장 긴 굴 가운데에 하나) */
   look(rd, st) {
     if (st.look) return st.look;
-    const T = rd.structs.filter((q) => q.type === 'tunnel'), big = T.reduce((a, q) => (q.s1 - q.s0 > a.s1 - a.s0 ? q : a), T[0]), next = TunArt.bag(), wall = TunArt.bag(Object.keys(TunWall.KINDS)), n0 = 8 - T.indexOf(big) % 8;      // 가장 긴 굴에는 늘 그림이 있게 차례를 맞춘다
+    const T = rd.structs.filter((q) => q.type === 'tunnel'), big = T.reduce((a, q) => (q.s1 - q.s0 > a.s1 - a.s0 ? q : a), T[0]), next = TunArt.bag(), wall = { KINDS: TunArt.bag(Object.keys(TunWall.KINDS)), REAL: TunArt.bag(Object.keys(TunWall.REAL)) }, n0 = 8 - T.indexOf(big) % 8;      // 가장 긴 굴에는 늘 그림이 있게 차례를 맞춘다
     T.forEach((q, i) => {
       const L = q.s1 - q.s0, m = (q.s0 + q.s1) / 2; let k = Math.floor(L / this.SHOW); if (!k && q === big && L >= 500) k = 1;
       const E = this.plan(q).exits, art = [];
       for (let v = 0; v < k; v++) { let s = m + (v - (k - 1) / 2) * this.SHOW; const e = E.find((x) => Math.abs(x - s) < 62); if (e != null) s = e + 90; art.push({ s, kinds: [next(), next()] }); }      // 비상구 화살과 겹치지 않게. 상행 · 하행 굴의 그림이 서로 다르다
       const Y = this.STYLE[this.ORDER[(i + n0) % 8]];
-      q.look = Object.assign({ art, wall: Y.pic && [0, 1].map(() => art.concat(0).map(() => wall())) }, Y);
+      q.look = Object.assign({ art, wall: Y.pic && [0, 1].map(() => art.concat(0).map(() => wall[Y.pic]())) }, Y);
     });
     return st.look;
   },
 
   /** 자리 s 의 벽 그림. 2 km 마다 천장 그림을 지나면 다음 그림으로 바뀐다 */
-  wallKind(K, bi, s) { return K.wall ? K.wall[bi][K.art.filter((v) => v.s < s).length] : K.tex; },
+  wallKind(K, bi, s) { return K.wall ? K.wall[bi][K.art.filter((v) => v.s < s).length] : null; },
   bands(K, bi, s) { return K.wall ? TunWall.band(this.wallKind(K, bi, s)) : K.band; },
 
   /** 자리 s 의 구조물 (없으면 null). ★ 0.5 m 칸 표(road.struct)는 경계에서 반 칸 어긋나 노면 색이 다리 밖으로 새므로 실제 끝으로 잰다 */
@@ -94,7 +94,7 @@ const HwyTunnel = {
   /** 라이닝 밝기 — 등 옆이 밝다. s 를 주면 물 자국 같은 얼룩을 섞는다(자리로 정해지므로 도막이 만나는 곳에서 이어진다) */
   archTone(K, t, s, i) {
     const d = Math.min(Math.abs(t - 0.97), Math.abs(Math.PI - t - 0.97));
-    return (K.lo + K.hi * Math.exp(-d * d / 0.10)) * (s == null ? 1 : 0.90 + 0.17 * ihash(Math.round(s / 4) * 31 + i * 7 + 5));
+    return (K.lo + K.hi * Math.exp(-d * d / 0.10)) * (s == null ? 1 : HwyTerra.eco ? 0.78 + 0.34 * ihash(Math.round(s / 4) * 31 + i * 7 + 5) : 0.90 + 0.17 * ihash(Math.round(s / 4) * 31 + i * 7 + 5));
   },
   /** 갱구에서 들어온 거리 — 등 배치의 기준. 굴마다 한 방향이라 들어오는 쪽이 서로 반대다 */
   into(st, bi, s) { return bi ? st.s1 - s : s - st.s0; },
@@ -121,7 +121,7 @@ const HwyTunnel = {
       비상구 둘레는 방호벽 뒤에 숨긴 등이 벽을 비추므로(간접조명) 벽에서 멀어질수록 옅어지게 되살린다 */
   /** 제 빛을 내는 표지의 최소 밝기 */
   /** 벽 그림은 벽을 비추는 등을 받아 둘레보다 밝다 — 굴이 어두워 그대로 두면 빛깔이 죽는다 */
-  wash(k) { return k.startsWith('tunW') && k !== 'tunWbrick' ? 1.6 : 1; },
+  wash(k) { k = k.startsWith('tunW') ? k.slice(4) : ''; return TunWall.KINDS[k] ? 1.6 : TunWall.REAL[k] ? 1.5 : 1; },
   selfLit(k) { return k.startsWith('tunW') ? 0 : k === 'tunHyd' ? 0.6 : 0.88; },
   dimmer(rd, s0, s1) {
     const S = Scene, L = []; for (const st of rd.structs) if (st.type === 'tunnel' && st.s1 > s0 && st.s0 < s1) L.push(st); if (!L.length) return null;
@@ -145,8 +145,10 @@ const HwyTunnel = {
     };
     F.tint = T3; return F;      // 마지막으로 잰 자리에 번진 빛깔
   },
-  light(st, s, pal) { return 1 + (this.look(Scene.road, st).tex || this.look(Scene.road, st).wall ? 0.08 : 0.22) * pal.amb * Math.exp(-Math.max(0, Math.min(s - st.s0, st.s1 - s)) / 14); },
+  light(st, s, pal) { return 1 + (this.look(Scene.road, st).wall ? 0.08 : 0.22) * pal.amb * Math.exp(-Math.max(0, Math.min(s - st.s0, st.s1 - s)) / 14); },
 
+  /** 천장에 콘크리트 그림을 붙이는 자리인가. 저사양은 점 색의 얼룩과 시공이음으로 대신한다(천장이 화면의 절반이라 그림이 10 % 를 더 먹는다) */
+  bare(K, bi, s) { return !HwyTerra.eco && !K.art.some((v) => TunArt.isLight(v.kinds[bi]) && Math.abs(v.s - s) < 60); },
   /** 굴 안 한 도막 (a ~ b 단면) */
   lining(sc, a, b, dist, st) {
     const S = Scene, pal = S.pal, near = dist < 200, K = this.look(S.road, st);
@@ -169,15 +171,23 @@ const HwyTunnel = {
         Render.layer = 1;
         const ST = (z0, z1, c) => S.quad(A(sd * this.wallX(pa, z0), z0), B(sd * this.wallX(pb, z0), z0), B(sd * this.wallX(pb, z1), z1), A(sd * this.wallX(pa, z1), z1), c);
         for (const [z0, z1, c] of hole ? [] : this.bands(K, bi, (a.sRoad + b.sRoad) / 2)) if (dist < 400 || z1 - z0 > 0.2) ST(z0, z1, shade(c, lm));
-        if (near && !K.tex && !K.wall && !hole) ST(1.52, 1.55, '#a9a79e');
+        if (near && !K.wall && !hole) ST(1.52, 1.55, '#a9a79e');
         Render.layer = 0;
       }
       // 아치 — 콘크리트 라이닝
       const cc = K.arch, R = pa.arch, Q = pb.arch, hop = dist > 400 ? 2 : 1;
       const skip = near && this.holeAt(st, bi, (a.sRoad + b.sRoad) / 2) != null ? (bi ? this.NA - 1 : 0) : -1;
+      // 가까운 도막은 콘크리트 그림을 붙인다. 색 조명이 번지는 자리는 점 색으로만 물들일 수 있어 뺀다. 24 m 마다 뒤집어 되풀이가 안 보이게
+      const sm = (a.sRoad + b.sRoad) / 2, k0 = Math.floor(sm / 24), fu = ihash(k0 * 3 + bi) < 0.5, fv = ihash(k0 * 5 + bi + 9) < 0.5, stain = near && this.bare(K, bi, sm), X = Render.rec && Render.rec.tex;
       for (let i = 0; i < this.NA; i += hop) {
         if (i === skip) continue;
-        const j = i + hop, C = (q, l, n) => T(cc, this.archTone(K, R[n][0], q.sRoad, n + bi * 40) * l);
+        const j = i + hop;
+        if (stain) {
+          const v = (n) => fv ? 1 - n / this.NA : n / this.NA, u = (s) => { const x = (s - k0 * 24) / 24; return fu ? 1 - x : x; }, m = (n, l) => this.archTone(K, R[n][0]) * l * 1.12;
+          Render.texQuad('tunWarch' + cc, () => TunWall.vault(cc), [S.pt(a, ...R[j][1]), S.pt(a, ...R[i][1]), S.pt(b, ...Q[i][1]), S.pt(b, ...Q[j][1])], 1, [[u(a.sRoad), v(j)], [u(a.sRoad), v(i)], [u(b.sRoad), v(i)], [u(b.sRoad), v(j)]]);
+          X[X.length - 1].mul = [m(j, la), m(i, la), m(i, lb), m(j, lb)]; continue;
+        }
+        const C = (q, l, n) => T(cc, this.archTone(K, R[n][0], q.sRoad, n + bi * 40) * l);
         this.grad(S.pt(a, ...R[i][1]), S.pt(b, ...Q[i][1]), S.pt(b, ...Q[j][1]), S.pt(a, ...R[j][1]), C(a, la, i), C(b, lb, i), C(b, lb, j), C(a, la, j));
       }
       // 등 두 줄 · 케이블 트레이
@@ -273,7 +283,7 @@ const HwyTunnel = {
       for (const q of F.hyd) if (has(q.s)) for (let bi = 0; bi < 2; bi++) this.hydrant(q, bi, K);
       for (let k = Math.ceil(a / 10); k * 10 < b; k++) this.markers(k * 10, st);
       for (let k = Math.ceil((a + 0.5) / 12); k * 12 < b; k++) this.joint(k * 12, D < 60 ? 0.07 : 0.11, K, st);
-      if (K.tex || K.wall) for (let k = Math.floor(a / 6 + 1e-6); k * 6 < b - 1e-6; k++) for (let bi = 0; bi < 2; bi++) { if (!K.art.some((v) => TunArt.isLight(v.kinds[bi]) && k * 6 < v.s + 24 && k * 6 + 6 > v.s - 24) && !(K.wall && K.art.some((v) => Math.abs(k * 6 + 3 - v.s) < 6))) this.tiles(k * 6, Math.max(a, k * 6) - k * 6, Math.min(b, k * 6 + 6) - k * 6, this.wallKind(K, bi, k * 6 + 3), st, bi); }
+      if (K.wall) for (let k = Math.floor(a / 6 + 1e-6); k * 6 < b - 1e-6; k++) for (let bi = 0; bi < 2; bi++) { if (!K.art.some((v) => TunArt.isLight(v.kinds[bi]) && k * 6 < v.s + 24 && k * 6 + 6 > v.s - 24) && !K.art.some((v) => Math.abs(k * 6 + 3 - v.s) < 6)) this.tiles(k * 6, Math.max(a, k * 6) - k * 6, Math.min(b, k * 6 + 6) - k * 6, this.wallKind(K, bi, k * 6 + 3), st, bi); }
       else if (D < 60) for (let k = Math.ceil(a / 3); k * 3 < b; k++) this.seam(k * 3, st);
     }
   },
@@ -299,6 +309,7 @@ const HwyTunnel = {
     const S = Scene; Render.layer = 1;
     const A = S.section(s), B = S.section(s + w);
     for (let bi = 0; bi < 2; bi++) {
+      if (this.bare(K, bi, s)) continue;      // 이음까지 그려진 콘크리트 그림이 있다
       const ga = S.boreGeom(...S.bores(A)[bi]), gb = S.boreGeom(...S.bores(B)[bi]), R = this.prof(ga), Q = this.prof(gb);
       const skip = this.holeAt(st, bi, s) != null ? (bi ? this.NA - 1 : 0) : -1;
       for (let i = 0; i < this.NA; i++) if (i !== skip) S.quad(S.pt(A, ...R.arch[i][1]), S.pt(B, ...Q.arch[i][1]), S.pt(B, ...Q.arch[i + 1][1]), S.pt(A, ...R.arch[i + 1][1]), shade(K.arch, 0.74 * this.archTone(K, (R.arch[i][0] + R.arch[i + 1][0]) / 2)));
@@ -555,16 +566,16 @@ const HwyTunnel = {
     ['비', '상', '구'].forEach((c, i) => this.txt(g, c, 21, 68 + i * 27, 24, '#ffffff'));
     return cv;
   },
-  /** 벽 타일 — hill: 모자이크 타일에 초록 산줄기, brick: 흰 벽돌 타일 */
+  /** 벽 타일 — 모자이크 타일에 초록 산줄기. 나머지는 tunwall.js */
   texTiles(kind) {
-    if (TunWall.per(kind) > 6) return TunWall.pic(kind);
-    const hill = kind === 'hill', N = hill ? 60 : 24, M = hill ? 20 : 18, { cv, g } = this.cv(1024, 512, N, M, hill ? '#bfc2ba' : '#aaa9a2');
+    if (kind !== 'hill') return TunWall.pic(kind);
+    const N = 60, M = 20, { cv, g } = this.cv(1024, 512, N, M, '#bfc2ba');
     const on = new Map();
-    if (hill) for (const [f, c] of [[(x) => 5 + 4.4 * Math.abs(((x / 15) % 1) * 2 - 1) + 1.6 * Math.sin(x / 60 * TAU), '#4f9b52'], [(x) => 10 + 3.6 * Math.abs(((x / 12 + 0.4) % 1) * 2 - 1) - Math.sin(x / 60 * TAU), '#86bd63']])
+    for (const [f, c] of [[(x) => 5 + 4.4 * Math.abs(((x / 15) % 1) * 2 - 1) + 1.6 * Math.sin(x / 60 * TAU), '#4f9b52'], [(x) => 10 + 3.6 * Math.abs(((x / 12 + 0.4) % 1) * 2 - 1) - Math.sin(x / 60 * TAU), '#86bd63']])
       for (let x = 0; x < N; x++) { const a = Math.round(f(x)), b = Math.round(f(x + 1)); for (let y = Math.min(a, b); y <= Math.max(a, b); y++) on.set(x + ':' + y, c); }
     for (let y = 0; y < M; y++) for (let x = -1; x < N; x++) {
-      const ox = hill ? x : x + (y % 2) * 0.5, h = ihash(((x + N) % N) * 57 + y * 131 + 3), c = on.get(x + ':' + y) || (hill ? '#e3e5dd' : '#e2e1da');
-      g.fillStyle = shade(c, 0.94 + h * 0.08); g.fillRect(ox + 0.05, y + 0.07, 0.9, 0.86);
+      const h = ihash(((x + N) % N) * 57 + y * 131 + 3), c = on.get(x + ':' + y) || '#e3e5dd';
+      g.fillStyle = shade(c, 0.94 + h * 0.08); g.fillRect(x + 0.05, y + 0.07, 0.9, 0.86);
     }
     return cv;
   },

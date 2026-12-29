@@ -218,7 +218,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
         // 물가 — 젖은 모래 · 자갈 띠
         'float sh=smoothstep(2.6+b.x*1.6,0.5,w.z-wz);al=mix(al,mix(vec3(0.47,0.43,0.33),vec3(0.27,0.25,0.20),smoothstep(0.9,0.1,w.z-wz))*(0.85+0.3*a.y),sh*0.85*(1.0-k.w));' +
         // 시가지 — 구획 · 길 · 보도 (skyline.js 와 같은 격자). 가장 가까운 도시만 격자를 긋고 나머지는 회색으로
-        'float ub=k.y<0.34?clamp(k.y*3.36,0.0,1.0):0.0;if(ub>0.02){vec2 cq=mat2(ct.z,-ct.w,ct.w,ct.z)*(w.xy-ct.xy),bk=vec2(108.0,84.0),cf=fract(cq/bk)*bk,e2=min(cf,bk-cf);float ed=min(e2.x,e2.y),aa=0.4+D*0.002;vec3 lot=mix(vec3(0.46,0.45,0.42),vec3(0.36,0.42,0.26),step(0.55,fract(sin(dot(floor(cq/bk),vec2(12.99,78.23)))*4375.85))*0.8)*(0.88+0.24*a.y);vec3 rc=vec3(0.25,0.25,0.26);' +
+        'float ub=k.y<0.34?clamp(k.y*3.36,0.0,1.0):0.0;if(ub>0.02){vec2 cq=mat2(ct.z,-ct.w,ct.w,ct.z)*(w.xy-ct.xy),bk=vec2(108.0,84.0),cf=fract(cq/bk)*bk,e2=min(cf,bk-cf)-8.0*(1.0-step(0.5,mod(floor(cq/bk+0.5),vec2(4.0,5.0))));float ed=min(e2.x,e2.y),aa=0.4+D*0.002;vec3 lot=mix(vec3(0.46,0.45,0.42),vec3(0.36,0.42,0.26),step(0.55,fract(sin(dot(floor(cq/bk),vec2(12.99,78.23)))*4375.85))*0.8)*(0.88+0.24*a.y);vec3 rc=vec3(0.25,0.25,0.26);' +
         'vec3 uc=mix(rc,vec3(0.56,0.55,0.52),smoothstep(6.6-aa,6.6+aa,ed));uc=mix(uc,lot,smoothstep(9.0-aa,9.0+aa,ed));float ln=smoothstep(0.25+aa*0.3,0.1,abs(ed-0.0))*(1.0-smoothstep(150.0,500.0,D));uc=mix(uc,vec3(0.72,0.6,0.28),ln*0.8);uc=mix(uc,vec3(0.42,0.42,0.39),smoothstep(1200.0,2600.0,D));al=mix(al,uc,smoothstep(0.25,0.55,ub));}' +
         // 멀리서 길 — 가까이는 실제 노면이 덮는다
         'al=mix(al,vec3(0.27,0.27,0.28),k.w*smoothstep(500.0,900.0,D));' +

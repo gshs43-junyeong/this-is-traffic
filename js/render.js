@@ -324,6 +324,8 @@ const Render = {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
       gl.generateMipmap(gl.TEXTURE_2D);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, HwyTerra.eco && key.startsWith('tunW') ? gl.LINEAR_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR);      // 굴 벽은 화면을 넓게 덮어 저사양에서는 한 단계만 읽는다
+      // 굴 벽은 늘 비스듬히 보여 그냥 두면 먼 곳의 띠가 회색으로 뭉갠다
+      const an = !HwyTerra.eco && key.startsWith('tunW') && (this._an === undefined ? (this._an = gl.getExtension('EXT_texture_filter_anisotropic')) : this._an); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, HwyTerra.lite ? 4 : 8);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       T = { tex, cv };
