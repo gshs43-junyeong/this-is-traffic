@@ -67,7 +67,11 @@ const HwyFx = {
         this.sites.push({ corr, s: ic.s, name: ic.name, inf, nextRest: nextRest ? Math.round((nextRest.s - ic.s) / 1000) : null, prevEnd });
       });
     }
-    this.jctBuildAll();
+    // 도시 자리를 정하려면 나들목이, 건너는 길의 높이를 정하려면 고른 도시 땅이 있어야 한다 — 나들목을 두 번 놓는다
+    if (!road._terrN) road._terrN = road.terrain.bind(road); road._terr0 = road._terrN; this.sdOf = null;
+    this.jctBuildAll(); HwyCity.plan(road, this.sites, road._terrN); HwyCity.ground(road);
+    road._terr0 = (x, y) => HwyCity.grade(road, x, y, road._terrN(x, y)); this.sdOf = new Map(this.jx.map((G) => [G.key, G.sd])); this.jctBuildAll();
+    HwyCity.ground(road, this.cityLines());
     this.siteBuild();
     this.siteTrees();
     this.levelPads();
@@ -81,11 +85,17 @@ const HwyFx = {
   },
   /** 그리기 전에 — 도로 · 방향이 바뀌었으면 다시 잰다 (지형 고르기는 본선 띠를 그리기 전에 있어야 한다) */
   sync(sc) { if (this.road !== sc.road || this.cA !== sc.corrA || this.cB !== sc.corrB) this.prepare(sc.road, sc.corrA, sc.corrB); },
+  /** 도시를 지나는 건너는 길 · 국도의 가운데 [x, y, z] — 도시 땅이 이 높이에 맞춰 붙는다 */
+  cityLines() {
+    const L = []; for (const G of this.jx) {
+      if (!G.toll) for (let t = G.t0; t <= G.t1; t += 12) if (Math.abs(t) > G.BR + 120) { const p = this.W(G, t, 0); L.push([p[0], p[1], this.zX(G, t) - 0.6]); }
+      if (G.nat) for (const p of G.nat.path.pts) L.push([p.x, p.y, p.z - 0.6]);
+    } return L;
+  },
   /* ★ 휴게소 주차장 · 영업소 자리의 땅을 고른다 — 지형을 그대로 두면 깎기 구간에서 휴게소가 산에 묻혀 안 보였다.
      자리마다 돌린 직사각형(본선 방향)을 두고, 바닥판보다 0.7 m 낮게(더 붙이면 먼 거리에서 깊이가 겹쳐 잔디가 바닥을 뚫는다), 안에서는 그 높이, 밖으로 35 m 에 걸쳐 원래 지형으로 돌아간다 */
   levelPads() {
     const rd = this.road;
-    if (!rd._terr0) rd._terr0 = rd.terrain.bind(rd);
     const pads = []; rd.benches = [];
     for (const site of this.sites) {
       const t = site.inf.type, G = site.G;
@@ -104,7 +114,6 @@ const HwyFx = {
       }
     }
     rd.pads = pads;
-    HwyCity.plan(rd, this.sites, (x, y) => rd._terr0(x, y));
     /* 덧길 표본 — 64 m 칸으로 찾는다. 길마다 가장 가까운 표본 하나 */
     rd.auxPts = [];
     const H = new Map(), put = (id, x, y, z, h, dx, dy, cut) => {
@@ -121,6 +130,7 @@ const HwyFx = {
         for (let k = 0; k < (n === p ? 1 : m); k++) { const f = k / m; put(i * 2 > P.length ? id + '~' : id, lerp(p.x, n.x, f), lerp(p.y, n.y, f), lerp(p.z, n.z, f), h, p.dx, p.dy, cut); }
       } };
       for (const s of G.strips) line(s.id, s.pts, 5);
+      for (const g of G.gates || []) for (let i = 0; i + 1 < g.base.length; i++) for (const e of [0, 0.5]) { const p = g.base[i], q = g.base[i + 1], f = lerp(p.f, q.f, e) * this.GATE.off / 2 + 1, z = lerp(p.z, q.z, e); if (f > 1.1) put(g.id, lerp(p.x, q.x, e) + p.dy * f, lerp(p.y, q.y, e) - p.dx * f, z, 4.5 + f, p.dx, p.dy); }      // 요금소가 넓힌 쪽
       if (G.nat) line('n' + G.key, G.nat.path.pts, 8);
     });
     const none = [], aux = (x, y) => {
@@ -134,6 +144,13 @@ const HwyFx = {
     /** 건너는 길 둘레에서는 원경 산줄기를 재운다 (0 = 없음 · 1 = 그대로) */
     rd.quiet = (x, y) => { let k = 1; for (const G of this.jx || []) { const [t, w] = this.TW(G, x, y), e = Math.max(0, t - G.t1, G.t0 - t); k = Math.min(k, smoothstep((Math.hypot(w, e) - 90) / 800)); }
       for (const c of rd.cities) k = Math.min(k, smoothstep((HwyCity.dist(c, x, y) - c.R * 1.05) / Math.min(c.R * 1.1, 1000))); return k; };
+    /** 시가지 길을 비워야 하나 — 터 · 연결로 곁. 땅에 붙은 건너는 길 · 국도는 도시 길과 맞닿게 둔다 */
+    rd.noStreet = (x, y, z) => {
+      if (rd.icZone(x, y)) return true;
+      for (const p of rd.pads) { const dx = x - p.x, dy = y - p.y; if (Math.abs(dx * p.fx + dy * p.fy) - p.ha < 10 && Math.abs(-dx * p.fy + dy * p.fx) - p.hc < 10) return true; }
+      for (const [q, lat] of aux(x, y)) if ((q.id[0] === 'x' || q.id[0] === 'n') && !q.cut && Math.abs(q.z - z) < 1.6 ? false : lat < q.h + 14) return true;
+      return false;
+    };
     rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && !q.cut && q.z - q.T < 7) return true; return false; };
     rd.auxAt = aux;
     /** 시설 · 덧길이 앉은 자리인가 (나무 · 숲을 두지 않는다) */
@@ -144,9 +161,11 @@ const HwyFx = {
       return false;
     };
     /** 연결로에 둘러싸인 터 — 건물을 두지 않는다 (고리 안에 아파트가 섰다) */
-    rd.icZone = (x, y) => (this.jx || []).some((G) => { const [t, w] = this.TW(G, x, y), a = G.three ? (t * G.sd > 0 ? 250 : 210) : 290; return Math.abs(t) < a && Math.abs(w) < 330; });
+    rd.icZone = (x, y) => this.jx.some((G) => { const [t, w] = this.TW(G, x, y); if (Math.abs(w) > 400 || Math.abs(t) > 420) return false; const z = G.zone || (G.zone = zone(G)); return Math.abs(t) < z[t < 0 ? 0 : 1][Math.floor((w + 405) / 30)]; });
+    /* 가장 바깥 연결로까지만 비운다 — 네모로 크게 비우면 마름모 나들목 곁에 빈터가 넓게 남았다 */
+    const zone = (G) => { const z = [0, 1].map(() => new Float32Array(28)); for (const s of G.strips) for (const p of s.pts) { const [t, w] = this.TW(G, p.x, p.y), i = Math.floor((w + 405) / 30); for (let k = i - 1; k <= i + 1; k++) if (k >= 0 && k < 28) z[t < 0 ? 0 : 1][k] = Math.max(z[t < 0 ? 0 : 1][k], Math.min(300, Math.abs(t)) + 16); } return z; };
     rd.terrain = (x, y, berm) => {
-      let z = HwyCity.grade(rd, x, y, rd._terr0(x, y));
+      let z = rd._terr0(x, y);
       for (const p of rd.pads) {
         const dx = x - p.x, dy = y - p.y, a = Math.abs(dx * p.fx + dy * p.fy) - p.ha, b = Math.abs(-dx * p.fy + dy * p.fx) - p.hc;
         if (a > 35 || b > 35) continue;

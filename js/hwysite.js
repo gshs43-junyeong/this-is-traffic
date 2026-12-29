@@ -417,7 +417,7 @@ Object.assign(HwyFx, {
   tollPlaza(site) {
     const corr = site.corr, F = site.fr || (site.fr = this.frame(site)), c0 = F.P(0, 170, 0), d = Render.rec ? Render.rec.D : Math.hypot(c0[0] - Render.cx, c0[1] - Render.cy) < 2400 ? Render.distTo(c0) : -1; if (d < 0) return;
     const ctx = this.ctx, T = this.TOLL, G = this.tollGeom(), L = G.L, night = this.sc.timeOfDay === 'night', near = d < 700, vS = this.TV, vr = T.vRoad, hw = T.hw;
-    const asph = this.tone('#2f3034', '#4e4f53'), conc = this.tone('#55554f', '#a3a198'), WH = '#eceee6', YE = '#e2b93b', BL = '#1f6fe0';
+    const asph = this.tone('#2f3034', '#4e4f53'), conc = this.tone('#55554f', '#a3a198'), WH = '#eceee6', YE = '#e2b93b';
     const line = (a0, v0, a1, v1, w, col) => this.stroke(F, a0, v0, a1, v1, w, col, d), Q = (pts, col, ly) => { Render.layer = ly || 0; Scene.quad(...pts.map((p) => F.P(p[0], p[1], p[2])), Scene.haze(col, d)); Render.layer = 0; };
     // 접속로 — 요금소 앞뒤로 넓어진다
     const vE = vr - hw, vs = [vS]; for (let v = Math.ceil(vS / 5) * 5; v < vE; v += 5) if (v > vS + 0.5) vs.push(v); vs.push(vE); if (!vs.includes(vE - 13)) vs.push(vE - 13); vs.sort((p, q) => p - q);
@@ -439,11 +439,10 @@ Object.assign(HwyFx, {
         if (sd < 0) { path(f, vIn, a - 24, 0.15, WH, 3); path(f, a - 24, a, 0.15, WH); path(f, b, vOut, 0.15, WH, 3); } else { path(f, b, b + 24, 0.15, WH); path(f, b + 24, vOut, 0.15, WH, 3); path(f, vIn, a, 0.15, WH, 3); }
       }
       const mid2 = (v) => sd * (0.5 + G.wOf(v, sd) / 2); path(mid2, vS + 8, vIn, 0.15, WH, 4); path(mid2, vOut, vX - 20, 0.15, WH, 4); path(mid2, vX - 20, vX, 0.15, WH);
-      // 하이패스 — 바닥을 파랗게 칠한 차로와 이어지는 유도선
+      // 하이패스 — 차로 양쪽의 하늘빛 유도 점선
       for (let i = 0; i < T.hp[sd < 0 ? 0 : 1]; i++) {
-        const c = Math.abs((sd < 0 ? L.out : L.inn)[i]), m = G.mid(sd, i), w = T.lane / 2 - 0.12;
-        Q([[sd * (c - w), T.v0 - 27], [sd * (c - w), T.v0 + 27], [sd * (c + w), T.v0 + 27], [sd * (c + w), T.v0 - 27]], this.tone('#27406b', '#4a74b8'), 2);
-        if (sd < 0) path((v) => -m(v), T.v0 - 86, T.v0 - 27, 0.45, BL, 0, 3); else path(m, T.v0 + 27, T.v0 + 86, 0.45, BL, 0, 3);
+        const m = G.mid(sd, i), a = sd < 0 ? T.v0 - 86 : T.v0 - 27;
+        for (const e of [-1, 1]) path((v) => sd * (m(v) + e * 1.42), a, a + 113, 0.24, '#4aa8e8', 3, 3);
       }
     }
     if (near) { for (const v of [vS + 24, vX - 10]) { this.arrowMark(F, -2.1, v, Math.PI / 2, d); this.arrowMark(F, -5.4, v, Math.PI / 2, d); } for (const v of [vS + 24, vX - 24]) { this.arrowMark(F, 2.1, v, -Math.PI / 2, d); this.arrowMark(F, 5.4, v, -Math.PI / 2, d); } }
@@ -452,45 +451,14 @@ Object.assign(HwyFx, {
     this.tollRoad(site, F, d, { asph, WH, YE, vE });
     this.drawTrees(F, d);
   },
-  /** 요금소 — 섬 · 부스 · 지붕 · 차로 표지 · 이름판 */
+  /** 요금소 — 섬 · 부스 · 지붕 · 차로 표지 · 이름판 (모양은 hwytoll.js) */
   tollGate(site, F, d, G, night) {
-    const T = this.TOLL, L = G.L, K = this.rigid(F, 0, T.v0, 0), { box } = K, near = d < 700, white = '#f1f2ee';
-    const isl = [0].concat(G.isl(-1).map((c) => -c), G.isl(1));
-    for (const c of isl) {
-      const w = c === 0 ? T.med * 2 : T.isl;
-      box(c, 0, 0, w, 31, 0.26, '#cfcdc5', d);
-      for (const e of [-1, 1]) {      // 충격흡수대 — 노랑 · 검정 줄
-        box(c, e * 15.7, 0, w * 0.82, 1.5, 0.95, '#efbb12', d); if (near) for (const z of [0.18, 0.62]) box(c, e * 15.72, z, w * 0.84, 1.52, 0.2, '#1c1c1c', d);
-      }
-      if (c !== 0) { box(c, -1.5, 0.26, 1.5, 3.2, 1.0, '#e6e8e6', d); box(c, -1.5, 1.26, 1.46, 3.16, 1.05, this.tone('#ffe7a6', '#3f5563'), d); box(c, -1.5, 2.31, 1.8, 3.6, 0.22, white, d); }
-      for (const y of [-5.4, 5.4]) box(c, y, 0.26, 0.5, 0.5, 5.7, '#dfe1de', d);
-    }
-    const x0 = -L.wOut - 1.2, x1 = L.wIn + 1.2, xc = (x0 + x1) / 2, w = x1 - x0;
-    box(xc, 0, 5.95, w, 14, 0.34, white, d); box(xc, 0, 6.29, w + 1.4, 15.4, 0.3, '#5b636a', d); box(xc, 0, 6.6, w - 4, 11, 0.35, '#747c82', d);
-    // 차로 표지 띠 — 지붕 앞뒤
-    const zf = 5.5, hf = 1.3, yf = 7.8;
-    for (const e of [-1, 1]) box(xc, e * (yf - 0.14), zf, w + 1.4, 0.22, hf, '#f1f2ee', d);
-    K.front(x0 - 0.7, x1 + 0.7, -yf, zf, hf, `tollf2:0`, () => this.texTollFace(false), d); K.back(x0 - 0.7, x1 + 0.7, yf, zf, hf, `tollf2:1`, () => this.texTollFace(true), d);
-    // 이름판 — 지붕 위
-    for (const x of [-9, -3, 3, 9]) box(xc + x, 0, 6.6, 0.25, 0.25, 1.2, '#8b9298', d);
-    box(xc, 0, 7.5, 24, 0.5, 2.7, SIGN.green, d); const nm = () => this.texTollName(site), key = `tollname:${site.name}`;
-    K.front(xc - 12, xc + 12, -0.3, 7.5, 2.7, key, nm, d); K.back(xc - 12, xc + 12, 0.3, 7.5, 2.7, key, nm, d);
-  },
-  texTollName(site) {
-    const cv = document.createElement('canvas'); cv.width = 1280; cv.height = 144; const g = cv.getContext('2d'); g.fillStyle = SIGN.green; g.fillRect(0, 0, 1280, 144); g.strokeStyle = '#fff'; g.lineWidth = 5; g.strokeRect(9, 9, 1262, 126);
-    g.fillStyle = SIGN.white; const s = site.inf.base + ' 요금소', w = this.fit(g, s, 470, 104, 92, 640, 800, 'center'); void w; this.fit(g, this.roman(site.inf.base) + ' TG', 1010, 96, 58, 420, 700, 'center'); return cv;
-  },
-  /** 지붕 앞면 — 차로마다 하이패스 · 일반과 ↓ / ✕. 보는 사람의 왼쪽이 0 */
-  texTollFace(back) {
-    const T = this.TOLL, L = this.tollLanes(), W = 4096, H = 118, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
-    g.fillStyle = '#f1f2ee'; g.fillRect(0, 0, W, H);
-    const a0 = -L.wOut - 1.9, a1 = L.wIn + 1.9, px = W / (a1 - a0), X = (c) => (back ? c - a0 : a1 - c) * px, mine = back ? L.inn : L.out, theirs = back ? L.out : L.inn, nh = back ? T.hp[1] : T.hp[0], w = T.lane * px;
-    mine.forEach((c, i) => {
-      const x = X(c) - w * 0.56, hp = i < nh; g.fillStyle = hp ? '#1450c8' : SIGN.green; g.fillRect(x, 8, w * 0.8, H - 16); g.fillStyle = '#fff'; this.fit(g, hp ? '하이패스' : '일반', x + w * 0.4, 82, 66, w * 0.72, 800, 'center');
-      g.fillStyle = '#0c0c0c'; g.fillRect(x + w * 0.82, 8, w * 0.3, H - 16); this.arrowCol(g, x + w * 0.97, H / 2, 76, '#39e36a');
-    });
-    theirs.forEach((c) => { const x = X(c), r = 26; g.fillStyle = '#0c0c0c'; g.fillRect(x - w * 0.15, 8, w * 0.3, H - 16); g.strokeStyle = '#ff3b30'; g.lineWidth = 11; g.beginPath(); g.moveTo(x - r, H / 2 - r); g.lineTo(x + r, H / 2 + r); g.moveTo(x + r, H / 2 - r); g.lineTo(x - r, H / 2 + r); g.stroke(); });
-    return cv;
+    const T = this.TOLL, L = G.L, K = this.tollK(F, 0, T.v0), st = site.G.tstyle, isl = [0].concat(G.isl(-1).map((c) => -c), G.isl(1)); void night;
+    for (const c of isl) this.tollIsland(K, c, c === 0 ? T.med * 2 : T.isl, 31, d, c === 0 ? 0 : 1);
+    const x0 = -L.wOut - 0.8, x1 = L.wIn + 0.8, yf = 6.6; this.canopy(K, st, x0, x1, 12.4, isl, d);
+    for (const [cs, hp, e] of [[L.out, T.hp[0], false], [L.inn, T.hp[1], true]]) cs.forEach((c, i) => { this.laneBoard(K, c, e ? yf : -yf, 3.2, i < hp ? 'hp' : 'nm', d, e); if (d < 700) this.laneBoard(K, c, e ? -yf : yf, 1.6, 'no', d, !e, 5.05); });
+    this.nameBoard(K, st, (x0 + x1) / 2, site, 15, d, st === 'boat' ? 9.4 : 0);
+    if (d < 420) this.tollPosts(K, -0.1, -17.8, d);
   },
   arrowCol(g, x, y, L, col) {
     g.fillStyle = col; g.fillRect(x - L * 0.08, y - L / 2, L * 0.16, L * 0.6);

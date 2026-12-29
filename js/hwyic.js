@@ -28,9 +28,10 @@ Object.assign(HwyFx, {
     // 형식은 섞은 차례를 하나씩 꺼낸다 — 다 나오기 전에는 겹치지 않고 바로 앞과도 다르다. 노선(씨앗)이 같으면 늘 같다
     const rng = new RNG(rd.seed * 6151 + 29), bag = (all) => { let L = [], last = null; return () => { if (!L.length) { L = all.slice(); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } if (L[L.length - 1] === last) L.unshift(L.pop()); } return last = L.pop(); }; };
     const next = { ic: bag(['trumpet', 'diamond', 'clover', 'parclo']), jct: bag(['clover', 'trumpet', 'direct']) };
+    const style = this.styleBag(rd.seed);
     for (const [key, sites] of [...by.values()].map((q) => [q[0].corr.roadS(q[0].s + ON_GORE / 2), q]).sort((a, b) => a[0] - b[0])) {
       const kind = sites[0].inf.type, G = this.icGroup(key, kind, (this.formOf && this.formOf(kind)) || next[kind](), sites);
-      for (const s of sites) { s.G = G; s.form = G.form; }
+      for (const s of sites) { s.G = G; s.form = G.form; } G.tstyle = style();
       this.jx.push(G);
     }
   },
@@ -63,12 +64,13 @@ Object.assign(HwyFx, {
     /* 세 갈래의 다른 길이 놓일 쪽 — 요금소 · 접속로 자리의 땅이 본선 높이에 가까운 쪽 */
     if (three) {
       const T0 = rd._terr0 || rd.terrain.bind(rd), bad = (sd) => { let s = 0; for (let x = 160; x <= 620; x += 40) for (const w of [-60, 0, 60]) { const p = this.W(G, sd * x, w), z = Math.max(T0(p[0], p[1]), rd.waterZ); s += Math.abs(z - g.z - 2); for (let i = 0; i < rd.n; i += 20) if (Math.abs(rd.X[i] - p[0]) < 70 && Math.abs(rd.Y[i] - p[1]) < 70) s += 400; } return s; };
-      G.sd = D.length < 2 ? D[0].sg : bad(1) <= bad(-1) ? 1 : -1;
+      G.sd = this.sdOf && this.sdOf.has(key) ? this.sdOf.get(key) : D.length < 2 ? D[0].sg : bad(1) <= bad(-1) ? 1 : -1;
     }
     G.R = kind === 'jct' ? 60 : form === 'clover' ? 48 : 54; G.c0 = c0;
     this.icProfile(G);
     this[form + 'Form'](G);
-    this.icFlags(G);
+    if (kind === 'ic' && !toll) this.icGates(G);
+    this.icFlags(G); this.gateFlags(G);
     if (!three) G.cars = this.crossCars(G);
     return G;
   },
@@ -354,7 +356,7 @@ Object.assign(HwyFx, {
     if (v.rampT <= F.T0) return null;
     const Q = this.linkOf(v.onRamp ? F.ons : F.offs, v), d = v.onRamp ? Q.L - (v.rampT - F.T0) : v.rampT - F.T0; if (d < 0 || d > Q.L) return { hide: true };
     // 앞 범퍼와 뒷바퀴 자리를 따로 길 위에 놓고 잇는다 — 앞자리의 방향으로만 세우면 굽은 데서 긴 차의 뒤가 옆 차로로 돌아 나간다
-    const G = Q.D.G, sh = G.toll ? this.tollShift(Q, v) : null, at = (e) => { const p = this.pathAt(Q, e); if (e < 0) { p.x += Math.cos(p.hdg) * e; p.y += Math.sin(p.hdg) * e; } if (sh) { const o = sh(e); p.x += Math.sin(p.hdg) * o; p.y -= Math.cos(p.hdg) * o; } return p; };
+    const G = Q.D.G, sh = G.toll ? this.tollShift(Q, v) : Q.gate ? this.gateShift(Q, v) : null, at = (e) => { const p = this.pathAt(Q, e); if (e < 0) { p.x += Math.cos(p.hdg) * e; p.y += Math.sin(p.hdg) * e; } if (sh) { const o = sh(e); p.x += Math.sin(p.hdg) * o; p.y -= Math.cos(p.hdg) * o; } return p; };
     const p = at(d), q = at(d - Math.max(2, v.len * 0.78)); p.hdg = Math.atan2(p.y - q.y, p.x - q.x); return p;
   },
   /** 요금소 — 차마다 고른 차로로 벌어졌다 모인다 (칠한 차로와 같은 식). 두 방향의 차가 차로를 나눠 써서 엇갈리지 않는다 */
@@ -390,11 +392,12 @@ Object.assign(HwyFx, {
   icItems(G, out) {
     for (let t = Math.floor(G.t0 / 400) * 400; t < G.t1; t += 400) { const a = Math.max(t, G.t0), b = Math.min(t + 400, G.t1); if (b - a < 1) continue; const m = this.W(G, (a + b) / 2, 0); out.push({ key: `jx${G.key}:${t}`, c: [m[0], m[1], this.zX(G, (a + b) / 2)], r: 225, lod: [[330, 200], [1e9, 1000]], build: () => this.crossRoad(G, a, b) }); }
     for (const s of G.strips) { let a = 1e9, b = -1e9, c = 1e9, d = -1e9, z = 0; for (const p of s.pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.y); d = Math.max(d, p.y); z += p.z / s.pts.length; } out.push({ key: `jr${G.key}:${s.id}`, c: [(a + b) / 2, (c + d) / 2, z], r: Math.hypot(b - a, d - c) / 2 + 20, lod: [[300, 200], [1e9, 1000]], build: () => this.icStrip(G, s) }); }
+    for (const g of G.gates || []) out.push({ key: 'jg' + g.id, c: [g.x, g.y, g.z + 4], r: 50, lod: [[260, 180], [640, 450], [1e9, 1000]], build: (D) => this.icGate(G, g, D) });
     (G.heads || []).forEach((h, i) => { const p = this.W(G, h.D.sg * h.x, 0); out.push({ key: `jh${G.key}:${i}`, c: [p[0], p[1], this.zX(G, h.D.sg * h.x)], r: 60, far: 900, lod: [[1e9, 300]], build: (d) => this.icHead(G, h, d) }); });
   },
   jct(site) {
     const G = site.G; if (!G || this._crossDone.has(G.key)) return; this._crossDone.add(G.key); if (Math.hypot(G.cx - Render.cx, G.cy - Render.cy) > 3200) return;
-    this.crossRoad(G); for (const s of G.strips) this.icStrip(G, s); this.drawCross(G);
+    this.crossRoad(G); for (const s of G.strips) this.icStrip(G, s); for (const g of G.gates || []) this.icGate(G, g, Render.distTo([g.x, g.y, g.z])); this.drawCross(G);
   },
   /** 본선 위를 넘는 자리인가 */
   overMain(G, p) { if (Math.abs(p.t) > 90 || Math.abs(p.w) > 420) return false; const g = this.road.at(G.key + p.w), t = Math.abs((p.x - g.x) * Math.sin(g.hdg) - (p.y - g.y) * Math.cos(g.hdg)); return t < G.c0 - 15 && p.z - g.z > 4; },

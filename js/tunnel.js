@@ -14,7 +14,7 @@
 
 const HwyTunnel = {
   KERB: 0.40, PANEL: 3.05, EXIT: 300, WALL: 0.86, SHOW: 2000,
-  /** 굴의 겉모습 네 가지. pic 이면 벽에 tunwall.js 의 무늬가 붙는다 — KINDS 는 흐르는 선, REAL 은 국내 터널 사진의 타일 · 골 판.
+  /** 굴의 겉모습 네 가지. pic 이면 벽에 tunwall.js 의 무늬가 붙는다 — KINDS 는 곧은 줄, REAL 은 국내 터널 사진의 타일 · 골 판.
       panel: 판 색(아래 → 위) · band: [z0, z1, 색] · arch: 라이닝 색 · lo/hi: 등에서 먼 곳 · 등 옆의 밝기 · lamp: 기본 구간의 등 [간격, [[시작, 길이] …], 폭(각)] */
   STYLE: [
     { panel: ['#b5b1a2', '#d5d1c1', '#dedacb', '#d8d4c4'], band: [[2.12, 2.21, '#8d7236'], [1.78, 1.87, '#8d7236'], [2.99, 3.05, '#77746a']], arch: '#a3a098', lo: 0.55, hi: 0.40, lamp: [12, [[0, 0.5]], 0.044], box: true },
@@ -566,19 +566,7 @@ const HwyTunnel = {
     ['비', '상', '구'].forEach((c, i) => this.txt(g, c, 21, 68 + i * 27, 24, '#ffffff'));
     return cv;
   },
-  /** 벽 타일 — 모자이크 타일에 초록 산줄기. 나머지는 tunwall.js */
-  texTiles(kind) {
-    if (kind !== 'hill') return TunWall.pic(kind);
-    const N = 60, M = 20, { cv, g } = this.cv(1024, 512, N, M, '#bfc2ba');
-    const on = new Map();
-    for (const [f, c] of [[(x) => 5 + 4.4 * Math.abs(((x / 15) % 1) * 2 - 1) + 1.6 * Math.sin(x / 60 * TAU), '#4f9b52'], [(x) => 10 + 3.6 * Math.abs(((x / 12 + 0.4) % 1) * 2 - 1) - Math.sin(x / 60 * TAU), '#86bd63']])
-      for (let x = 0; x < N; x++) { const a = Math.round(f(x)), b = Math.round(f(x + 1)); for (let y = Math.min(a, b); y <= Math.max(a, b); y++) on.set(x + ':' + y, c); }
-    for (let y = 0; y < M; y++) for (let x = -1; x < N; x++) {
-      const h = ihash(((x + N) % N) * 57 + y * 131 + 3), c = on.get(x + ':' + y) || '#e3e5dd';
-      g.fillStyle = shade(c, 0.94 + h * 0.08); g.fillRect(x + 0.05, y + 0.07, 0.9, 0.86);
-    }
-    return cv;
-  },
+  texTiles(kind) { return TunWall.pic(kind); },
   texGuide(L, R) {
     const { cv, g } = this.cv(512, 256, 150, 78, '#f5f7f2'), G = '#0a7d47';
     g.strokeStyle = G; g.lineWidth = 2.5; g.strokeRect(2.5, 2.5, 145, 73);

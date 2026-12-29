@@ -217,13 +217,15 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
         'al=mix(al,mix(vec3(0.44,0.42,0.30),g,0.55),k.x*(1.0-rk)*0.75);' +
         // 물가 — 젖은 모래 · 자갈 띠
         'float sh=smoothstep(2.6+b.x*1.6,0.5,w.z-wz);al=mix(al,mix(vec3(0.47,0.43,0.33),vec3(0.27,0.25,0.20),smoothstep(0.9,0.1,w.z-wz))*(0.85+0.3*a.y),sh*0.85*(1.0-k.w));' +
-        // 시가지 — 구획 · 길 · 보도 (skyline.js 와 같은 격자). 가장 가까운 도시만 격자를 긋고 나머지는 회색으로
-        'float ub=k.y<0.34?clamp(k.y*3.36,0.0,1.0):0.0;if(ub>0.02){vec2 cq=mat2(ct.z,-ct.w,ct.w,ct.z)*(w.xy-ct.xy),bk=vec2(108.0,84.0),cf=fract(cq/bk)*bk,e2=min(cf,bk-cf)-8.0*(1.0-step(0.5,mod(floor(cq/bk+0.5),vec2(4.0,5.0))));float ed=min(e2.x,e2.y),aa=0.4+D*0.002;vec3 lot=mix(vec3(0.46,0.45,0.42),vec3(0.36,0.42,0.26),step(0.55,fract(sin(dot(floor(cq/bk),vec2(12.99,78.23)))*4375.85))*0.8)*(0.88+0.24*a.y);vec3 rc=vec3(0.25,0.25,0.26);' +
-        'vec3 uc=mix(rc,vec3(0.56,0.55,0.52),smoothstep(6.6-aa,6.6+aa,ed));uc=mix(uc,lot,smoothstep(9.0-aa,9.0+aa,ed));float ln=smoothstep(0.25+aa*0.3,0.1,abs(ed-0.0))*(1.0-smoothstep(150.0,500.0,D));uc=mix(uc,vec3(0.72,0.6,0.28),ln*0.8);uc=mix(uc,vec3(0.42,0.42,0.39),smoothstep(1200.0,2600.0,D));al=mix(al,uc,smoothstep(0.25,0.55,ub));}' +
+        // 시가지 — 구획 · 길 · 보도 (skyline.js 와 같은 격자). 넓은 길은 여덟 차로. 노란 중앙선 · 차선 · 건널목 · 정지선은 가까이서만
+        'float lm=0.0,ub=k.y<0.34?clamp(k.y*3.36,0.0,1.0):0.0;if(ub>0.02){vec2 cq=mat2(ct.z,-ct.w,ct.w,ct.z)*(w.xy-ct.xy),bk=vec2(108.0,84.0),cf=fract(cq/bk)*bk,e0=min(cf,bk-cf),hw=6.6+8.0*(1.0-step(0.5,mod(floor(cq/bk+0.5),vec2(4.0,5.0)))),e2=e0-hw;float ed=min(e2.x,e2.y),aa=0.15+D*0.0016;vec3 lot=mix(vec3(0.47,0.46,0.43),vec3(0.33,0.42,0.24),step(0.62,fract(sin(dot(floor(cq/bk),vec2(12.99,78.23)))*4375.85))*0.85)*(0.88+0.24*a.y);' +
+        'vec3 uc=mix(vec3(0.23,0.23,0.24)*(0.94+0.12*a.z),vec3(0.58,0.57,0.53),smoothstep(-aa,aa,ed));uc=mix(uc,lot,smoothstep(2.6-aa,2.6+aa,ed));lm=1.0-smoothstep(-1.0,4.0,ed);float nl=1.0-smoothstep(140.0,480.0,D);' +
+        'if(nl>0.0&&ed<0.0&&max(e2.x,e2.y)>0.0){bool ew=e2.x>e2.y;float dc=ew?e0.y:e0.x,al2=ew?cq.x:cq.y,jn=max(e2.x,e2.y),wd=ew?hw.y:hw.x,la=0.09+aa*0.5;float ye=1.0-smoothstep(la,la+aa*0.5,abs(dc-(wd>9.0?0.22:0.0))),lx=abs(fract(dc/3.5+0.5)-0.5)*3.5,wh=(1.0-smoothstep(la,la+aa*0.5,lx))*step(2.0,dc)*step(dc,wd-1.0)*max(step(fract(al2/9.0),0.45),step(jn,24.0));' +
+        'float cw=step(2.0,jn)*step(jn,6.0)*step(0.5,fract(dc/1.05)),sl=step(7.4,jn)*step(jn,8.0);uc=mix(uc,vec3(0.78,0.62,0.20),ye*step(7.0,jn)*nl);uc=mix(uc,vec3(0.80,0.80,0.77),max(max(wh*step(8.0,jn),cw),sl)*nl);}uc=mix(uc,vec3(0.42,0.42,0.39),smoothstep(1500.0,3200.0,D)*0.7);ub=smoothstep(0.25,0.55,ub);lm*=ub;al=mix(al,uc,ub);}' +
         // 멀리서 길 — 가까이는 실제 노면이 덮는다
         'al=mix(al,vec3(0.27,0.27,0.28),k.w*smoothstep(500.0,900.0,D));' +
         'float df=max(dot(nn,sun),0.0);float up=0.5+0.5*nn.z;vec3 L=ambC*(0.45+0.55*up)+sunC*cloudS(w.xy)*df*(1.0-0.28*fo*(1.0-t2.w));' +
-        'vec3 col=al*L*(1.0-0.18*wet);' +
+        'vec3 col=al*L*(1.0-0.18*wet);col+=lm*(1.0-smoothstep(0.17,0.42,ambC.g))*al*vec3(1.15,0.86,0.52);' +      // 밤 — 가로등 켜진 거리
         // 물 — 하늘을 비추고 해 쪽에 윤슬
         'float wa=smoothstep(0.35,0.65,k.y);if(wa>0.0){vec2 r1=texture2D(N,w.xy/14.0+vec2(tm*0.011,tm*0.007)).xy+texture2D(N,w.xy/5.1-vec2(tm*0.017,tm*0.009)).zw-1.0;vec3 v=c/D;float cs=clamp(-dot(v,cUp),0.0,1.0);float fr=0.05+0.80*pow(1.0-cs,4.0);vec3 rf=v+cUp*(2.0*cs);rf=normalize(rf+vec3(r1.x,r1.y*0.4,r1.y)*0.10);' +
         'vec3 wc=mix(vec3(0.06,0.15,0.17)*(ambC+sunC*0.5),skyCol(rf),fr)+sunC*pow(max(dot(rf,cSun),0.0),180.0)*1.6;col=mix(col,wc,wa);}' +
@@ -258,6 +260,9 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       'void main(){vec3 r=p+o;vec3 c=vec3(dot(r,cR),dot(r,cU),dot(r,cF));float D=length(c),g=(1.0-exp(-D*fogP.x))*fogP.z;t=(p.xy+oW.xy)/41.0;q=b*8.0;v=vec4(mix(mix(m.rgb,vec3(0.27),m.a*step(900.0,D)),sBot,g),g);gl_Position=vec4(c.x*f.x,c.y*f.y,d.x*c.z+d.y,c.z);}';
     const fs = (cut) => head + 'varying vec4 v;varying vec2 q;varying vec2 t;uniform sampler2D N;void main(){' + (cut ? 'if(dot(q,q)<1.0)discard;' : '') + 'gl_FragColor=' + (this.sw ? 'vec4(v.rgb,1.0)' : 'vec4(v.rgb*(1.0+(texture2D(N,t).x-0.5)*0.40*(1.0-v.a)),1.0)') + ';}';
     this.pG = P(gv, fs(false)); this.pGc = P(gv, fs(true));
+    // 도시 땅 — 길 · 보도를 땅 색에 곱해 긋는다. 이 조각들만 쓰는 셰이더라 들과 산은 그대로다
+    this.pGs = P(gv.replace('varying vec2 t;', 'varying vec2 t;varying highp vec2 s;varying float fd;uniform vec4 ct;').replace('q=b*8.0;', 'q=b;vec2 e=p.xy+(oW.xy-ct.xy);s=vec2(ct.z*e.x+ct.w*e.y,ct.z*e.y-ct.w*e.x)/vec2(108.0,84.0);fd=clamp((2600.0-D)/1400.0,0.0,1.0);'),
+      head + 'varying vec4 v;varying vec2 q;varying highp vec2 s;varying float fd;void main(){vec2 e=(0.5-abs(fract(s)-0.5))*vec2(108.0,84.0)-6.6-8.0*(1.0-step(0.5,mod(floor(s+0.5),vec2(4.0,5.0))));float d=min(e.x,e.y);gl_FragColor=vec4(v.rgb*(1.0+(d<0.0?-0.40:d<2.6?0.22:0.0)*clamp(q.x*2.5-0.6,0.0,1.0)*(1.0-v.a)*fd),1.0);}');
     this.pT = P(vs('col=m.rgb*(ambC*(0.62+0.30*n.z)*(0.55+0.45*m.a)+sunC*max(dot(n,sun)*0.8+0.2,0.0)*(0.45+0.55*m.a));'), head + 'varying vec3 v;void main(){gl_FragColor=vec4(v,1.0);}');
     // 하늘 — 화면을 24 × 16 칸으로 나눠 빛깔은 꼭짓점에서, 구름만 픽셀에서 한 번 읽는다
     this.pS = P(head + 'attribute vec2 p;uniform vec2 iF;uniform vec3 rX;uniform vec3 rY;uniform vec3 rZ;uniform vec4 cl;uniform vec2 cp;varying vec4 v;varying vec2 u;' + H.sky +
@@ -336,7 +341,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
   bake(x0, y0, S, corr) {
     const gl = Render.gl, hg = this.hg, rd = this.rd, N = this.eco ? 16 : 32, V = N + 1, h = S / N, W = N + 3, Z = new Float64Array(W * W), T = new Float32Array(V * V);
     const berm = Math.max(3, h * 0.95);
-    const eco = this.eco; let lo = 1e9, hi = -1e9, bore = false;
+    const eco = this.eco; let lo = 1e9, hi = -1e9, bore = false, town = false;
     for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) {
       const z = hg.zr(x0 + (i - 1) * h, y0 + (j - 1) * h, berm);
       Z[j * W + i] = z; if (z < lo) lo = z; if (z > hi) hi = z;
@@ -349,7 +354,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       const nearR = au < 250, cut = nearR ? smoothstep((Math.abs(z - Tn) - 0.4) / 2) : 0;
       const occ = rd.occupied && rd.occupied(x, y);
       const fo = z < rd.waterZ + 0.3 || occ ? 0 : hg.forest(x, y, z) * (nearR ? Math.max(smoothstep((au - q.Eo - 9) / 14), hg.over(q, z)) : 1) * (1 - cut);
-      const ub = rd.cities && z > rd.waterZ + 1 ? HwyCity.w(rd, x, y) * (1 - cut) * (au < q.Eo + 34 || rd.occupied0(x, y, 16) ? 0 : 1) : 0;      // 길 · 시설 곁은 풀밭으로 비운다
+      const ub = rd.cities && z > rd.waterZ + 1 ? HwyCity.w(rd, x, y) * (1 - cut) * (au < q.Eo + 22 || rd.noStreet(x, y, z) ? 0 : 1) : 0;      // 길 · 시설 곁은 풀밭으로 비운다
       const rdw = nearR && au < q.Eo && au > hg.med[q.i] - 0.5 && hg.dT[q.i] < 0 || rd.onAux && rd.onAux(x, y) ? 1 : 0;
       // 굴 타원 좌표 — 갱구 둘레만 (그 밖은 멀리 던져 둔다)
       // ★ 기본값은 (0, −1) — 받침(qy < 0)과 이으면 원점을 지나지 않는다. (1, 1) 이면 보간 중간이 굴 안으로 들어가 땅에 가로 틈이 났다
@@ -357,6 +362,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       if (nearR && hg.dT[q.i] > -40) { const m = hg.med[q.i], E = hg.edge[q.k][q.i], G = Scene.boreGeom(m - 1.1, E + 1.1); qx = (au - G.c) / (G.A + 0.45) / 8; qy = (z - hg.deckZ(q) - G.zc) / (G.B + 0.45) / 8; bore = true;
         // 갱문 앞 받침은 도려내지 않는다 — 길 옆 땅에 구멍이 났다. 타원 바로 아래로 내려 두면 갱구 벽부터 뚫린다
         if (hg.dT[q.i] <= 0.5 && Math.hypot(qx, qy) < 0.131) qy = -Math.sqrt(Math.max(0, 0.0172 - qx * qx)); }
+      if (ub > 0.02) town = true; if (eco && ub) qx = ub;      // 가벼움 등급의 도시 땅 — 굴 좌표 칸을 시가지 정도로 쓴다
       if (eco) { const C = this.ecoCol(x, y, z, nx / l, ny / l, 1 / l, cut, fo, ub); this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, C[0], C[1], C[2], rdw * 255, qx, qy); }
       else this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, cut * 255, ub * 76, fo * 255, rdw * 255, qx, qy);
     }
@@ -365,7 +371,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     const dq = drop / (RoadStd.tunnelH - RoadStd.tunnelCz + 0.45) / 8 * 32767;      // ★ 굴 좌표도 같이 내린다 — 안 내리면 치맛단이 굴 안에 풀색 장막으로 걸린다
     for (const r of (this.eco ? this.ibE : this.ibF).rim) { const o = r * 24, k = P.n++; P.u.copyWithin(k * 24, o, o + 24); P.f[k * 6 + 2] -= drop; P.s[k * 12 + 11] = Math.max(-32767, P.s[k * 12 + 11] - dq); }
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, P.ab, gl.STATIC_DRAW);
-    const c = { b, x0, y0, oz, S, lo, hi, used: 0, bore, near: corr };
+    const c = { b, x0, y0, oz, S, lo, hi, used: 0, bore, near: corr }; if (town) c.ct = rd.cities.reduce((a, q) => (HwyCity.dist(q, x0 + S / 2, y0 + S / 2) - q.R < HwyCity.dist(a, x0 + S / 2, y0 + S / 2) - a.R ? q : a));
     if (lo < rd.waterZ) {
       const g = S > 256 ? 8 : 2, e = S / g, Q = this.packer(6 * g * g), z = rd.waterZ - oz; c.wn = 6 * g * g;      // 꼭짓점 안개가 뭉개지지 않게 나눈다
       for (let a = 0; a < g; a++) for (let b = 0; b < g; b++) for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) this.put(Q, (a + i) * e, (b + j) * e, z, 0, 0, 1, 0, 255, 0, 0, 1, 1);
@@ -539,9 +545,9 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       this.uniEnv(P); gl.uniform1i(U('N'), 0); gl.uniform2f(U('f'), R.focal / (W / 2), R.focal / (H / 2)); gl.uniform2f(U('d'), (F + n) / (F - n), -2 * F * n / (F - n));
       gl.uniform3f(U('cR'), R.rx, R.ry, R.rz); gl.uniform3f(U('cU'), R.ux, R.uy, R.uz); gl.uniform3f(U('cF'), R.fx, R.fy, R.fz);
       if (U('wet')) gl.uniform1f(U('wet'), E.wet); if (U('tm')) gl.uniform1f(U('tm'), E.time % 4000); if (U('eye')) gl.uniform3f(U('eye'), R.cx, R.cy, R.cz); if (U('wz')) gl.uniform1f(U('wz'), this.rd.waterZ);
-      if (U('ct')) { let c = null, b = 1e18; for (const q of this.rd.cities || []) { const d = Math.hypot(q.x - R.cx, q.y - R.cy); if (d < b) { b = d; c = q; } } if (c) gl.uniform4f(U('ct'), c.x, c.y, c.c, c.sn); }
-      off(A); const uo = U('o'), uw = U('oW');
+      off(A); const uo = U('o'), uw = U('oW'), ut = U('ct'); let city = null;
       for (const c of list) fn(c, (b, x, y, z) => {
+        if (ut && c.ct && c.ct !== city) { city = c.ct; gl.uniform4f(ut, city.x, city.y, city.c, city.sn); }
         gl.uniform3f(uo, x - R.cx, y - R.cy, z - R.cz); if (uw) gl.uniform3f(uw, x, y, z);
         gl.bindBuffer(gl.ARRAY_BUFFER, b);
         const pt = (i, sz, ty, no, of) => { if (A[i] < 0) return; gl.enableVertexAttribArray(A[i]); gl.vertexAttribPointer(A[i], sz, ty, no, 24, of); };
@@ -550,7 +556,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     };
     const eco = this.eco, ib = eco ? this.ibE : this.ibF, mesh = (c, go) => { go(c.b, c.x0, c.y0, c.oz); gl.drawElements(gl.TRIANGLES, ib.n, gl.UNSIGNED_SHORT, 0); };
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib.b);
-    if (eco) { bind(this.pG, this.list.filter((c) => !c.bore), mesh); bind(this.pGc, this.list.filter((c) => c.bore), mesh); }
+    if (eco) { bind(this.pG, this.list.filter((c) => !c.bore && !c.ct), mesh); const T = this.list.filter((c) => !c.bore && c.ct); if (T.length) bind(this.pGs, T, mesh); bind(this.pGc, this.list.filter((c) => c.bore), mesh); }
     else bind(this.pG, this.list, mesh);
     bind(eco ? this.pW : this.pG, this.list.filter((c) => c.wb), (c, go) => { go(c.wb, c.x0, c.y0, c.oz); gl.drawArrays(gl.TRIANGLES, 0, c.wn); });
     bind(this.pG, this.vg.filter((v) => Math.hypot(v.x - R.cx, v.y - R.cy) < R.drawDist + 300 && vis(v.x, v.y, v.oz, v.r)), (v, go) => { go(v.b, v.x, v.y, v.oz); gl.drawArrays(gl.TRIANGLES, 0, v.n); });
