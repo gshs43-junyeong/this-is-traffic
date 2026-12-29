@@ -15,10 +15,10 @@ const TunArt = {
   isLight(k) { return this.LIGHTS.includes(k); },
   /** 섞은 차례를 하나씩 꺼내는 주머니 — 다 나오기 전에는 겹치지 않고, 새로 섞은 첫 장이 바로 앞과 같지도 않다.
       교통에 영향이 없는 꾸밈이라 씨앗을 쓰지 않는다. 같은 노선도 열 때마다 다르게 보인다 */
-  bag() {
+  bag(all = this.PICS.concat(this.LIGHTS)) {
     let L = [], last = null;
     return () => {
-      if (!L.length) { L = this.PICS.concat(this.LIGHTS); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } if (L[L.length - 1] === last) L.unshift(L.pop()); }
+      if (!L.length) { L = all.slice(); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } if (L[L.length - 1] === last) L.unshift(L.pop()); }
       return last = L.pop();
     };
   },

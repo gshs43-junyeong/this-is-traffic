@@ -52,7 +52,7 @@ const HwStatic = {
     }
     if (rec.tex.length) {
       const F = new Float32Array(rec.tex.length * 36), UV0 = [[0, 1], [1, 1], [1, 0], [0, 0]]; let j = 0;
-      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { const UV = t.uv || UV0; F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; F[j++] = dim ? (t.lit && t.lit[i]) || Math.max(Math.min(1.1, dim(...t.P[i])), HwyTunnel.selfLit(t.key)) : 1; }
+      for (const t of rec.tex) for (const i of [0, 1, 2, 0, 2, 3]) { const UV = t.uv || UV0; F[j++] = t.P[i][0] - org[0]; F[j++] = t.P[i][1] - org[1]; F[j++] = t.P[i][2] - org[2]; F[j++] = UV[i][0]; F[j++] = UV[i][1]; F[j++] = dim ? (t.lit && t.lit[i]) || Math.max(Math.min(1.1, dim(...t.P[i]) * HwyTunnel.wash(t.key)), HwyTunnel.selfLit(t.key)) : 1; }
       out.tb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, out.tb); gl.bufferData(gl.ARRAY_BUFFER, F, gl.STATIC_DRAW);
     }
     return out;
@@ -150,7 +150,7 @@ const HwStatic = {
     const R = Render, W = gl.canvas.width, H = gl.canvas.height, E = HwyTerra.E, P = this.prog();
     const U0 = (P) => { const U = (k) => R._uni(P, k); HwyTerra.uniEnv(P); gl.uniform2f(U('f'), R.focal / (W / 2), R.focal / (H / 2)); gl.uniform2f(U('d'), (F + n) / (F - n), -2 * F * n / (F - n));
       gl.uniform3f(U('cR'), R.rx, R.ry, R.rz); gl.uniform3f(U('cU'), R.ux, R.uy, R.uz); gl.uniform3f(U('cF'), R.fx, R.fy, R.fz); return U; };
-    const tile = (k) => k === 'tunWbrick' || k === 'tunWhill';
+    const tile = (k) => k.startsWith('tunW');
     // ★ 굴 벽 타일은 맨 먼저 — 벽을 다 덮으므로 뒤에 올 벽면이 깊이 검사에서 버려진다 (나중에 그리면 벽을 두 번 칠한다)
     this.pics(gl, L, U0, tile);
     gl.useProgram(P); const U = U0(P); const e = E.lamp; gl.uniform4f(U('lamp'), e[0] * 0.22, e[1], e[2], 0);
