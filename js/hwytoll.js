@@ -165,27 +165,29 @@ Object.assign(HwyFx, {
       for (const c of cs) { K.box(c, y, z - 0.42, 0.5, 0.34, 0.2, '#f4f5f3', d); for (const s of [-0.9, 0.9]) K.box(c + s, y + e * 0.1, z - 0.36, 0.16, 0.4, 0.17, '#c9ced1', d); }
     }
     if (bare) return;
-    const f = y - e * this.LAMP.dy; for (const c of cs) this.lampBox(K, c, f, d, back); if (cs.length > 1) this.laneTag(K, m, f, 2.3, 'hp2', d, back); else this.laneTag(K, cs[0] + e * 1.42, f, 1.6, 'hp1', d, back);
+    const f = y - e * this.LAMP.dy; for (const c of cs) this.lampBox(K, c, f, d, back);
+    // 꼭대기의 큰 전광판 — 문틀 위에 서고, 뒤로 점검 난간이 선다
+    const w = cs.length > 1 ? 5.8 : 4.2, zb = z + 0.24; this.ledBoard(K, m, y - e * 0.2, zb, w, 'hp', d, back);
+    if (d < 420) { for (const s of [-0.36, 0.36]) K.box(m + s * w, y - e * 0.02, z, 0.12, 0.2, 0.3, '#8b9298', d); const a = x0 + R + 0.1, b = x1 - R - 0.1; for (const k of [0.5, 0.95]) K.box((a + b) / 2, y + e * 0.36, z + k, b - a, 0.05, 0.05, col, d); for (let i = 0; i <= 4; i++) K.box(lerp(a, b, i / 4), y + e * 0.36, z + 0.1, 0.05, 0.05, 0.87, col, d); }
   },
+  /** 검은 바탕 전광판 — kind: 'hp' 초록 "하이패스 전용" · 'nm' 주황 "현금/카드". z 는 아래 끝 */
+  LED: { hp: ['하이패스 전용', '#2bf06a', 0.19], nm: ['현금/카드', '#ffb02e', 0.27] },
+  ledBoard(K, x, y, z, w, kind, d, back) {
+    const e = back ? -1 : 1, h = w * this.LED[kind][2]; K.box(x, y + e * 0.14, z - 0.06, w + 0.14, 0.24, h + 0.12, '#1c1f22', d);
+    K[back ? 'back' : 'front'](x - w / 2, x + w / 2, y - e * 0.02, z, h, 'tunLed:' + kind, () => this.texLed(kind), d);
+  },
+  texLed(kind) { const [t, col, k] = this.LED[kind], W = kind === 'hp' ? 1200 : 900, H = Math.round(W * k), { cv, g } = this.tcv(W, H, '#070909'); g.fillStyle = col; this.fit(g, t, W / 2, H * 0.77, H * 0.76, W * 0.93, 800, 'center'); HwyIts.dots(g, W, H, 4, 0.3); return cv; },
   /** 세로 면(y 고정)에 누운 관 하나 — 네 면 */
   tube(K, a, b, y, r, col, d) {
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * r, nz = (b[0] - a[0]) / l * r, q = (e0, y0, e1, y1, k) => Scene.quad(K.B(a[0] + nx * e0, y + y0, a[1] + nz * e0), K.B(b[0] + nx * e0, y + y0, b[1] + nz * e0), K.B(b[0] + nx * e1, y + y1, b[1] + nz * e1), K.B(a[0] + nx * e1, y + y1, a[1] + nz * e1), Scene.haze(shade(col, k * this.tone(0.55, 1)), d));
     q(-1, -r, 1, -r, 0.98); q(1, r, -1, r, 0.8); q(1, -r, 1, r, 1.06); q(-1, r, -1, -r, 0.72);
   },
   /* 차로 신호 — ★ 신호함 크기와 화살 그림은 터널 차로제어신호(hwits.js)와 한 벌이다. 켜진 화살은 거기서 프레임마다 얹는다 */
-  gateY(st) { return st === 'castle' ? -3.8 : -4.55; },
+  gateY(st) { return st === 'castle' ? -4.5 : -5.2; },      // 지붕 앞면보다 앞 — 안쪽에 두면 전광판이 처마에 묻힌다
   LAMP: { z: 4.7, dy: 0.52 },
   lampBox(K, c, y, d, back, no) {
     const e = back ? -1 : 1, z = this.LAMP.z, b = HwyIts.B, h = HwyIts.H; K.box(c, y + e * 0.14, z, b, 0.24, b, '#17191b', d); if (d < 420) for (const x of [-0.3, 0.3]) K.box(c + x, y + e * 0.14, z + b, 0.05, 0.05, 0.2, '#6b6e70', d);
     if (no) K[back ? 'back' : 'front'](c - h, c + h, y - e * 0.02, z + b / 2 - h, h * 2, 'tunLcsX', () => HwyIts.texCross(), d);
-  },
-  /** 신호 옆 글판 */
-  laneTag(K, x, y, w, kind, d, back) {
-    const e = back ? -1 : 1, h = w / 2.05, z = this.LAMP.z + (HwyIts.B - h) / 2; K.box(x, y + e * 0.14, z - 0.04, w + 0.08, 0.2, h + 0.08, '#17191b', d); K[back ? 'back' : 'front'](x - w / 2, x + w / 2, y - e * 0.02, z, h, 'tollb:' + kind, () => this.texTag(kind), d);
-  },
-  texTag(kind) {
-    const nm = kind === 'nm', { cv, g } = this.tcv(410, 200, nm ? '#0f7a45' : '#070909'); if (nm) { g.fillStyle = '#fff'; this.fit(g, '일반', 205, 140, 130, 340, 800, 'center'); return cv; }
-    g.fillStyle = '#2bf06a'; this.fit(g, '하이패스', 205, 90, 82, 370, 800, 'center'); this.fit(g, '전용', 135, 178, 76, 200, 800, 'center'); g.fillStyle = '#ff4a36'; this.fit(g, kind === 'hp2' ? '50' : '30', 300, 180, 84, 130, 800, 'center'); HwyIts.dots(g, 410, 200, 4, 0.35); return cv;
   },
   /** 차로 안내판 — 파란 바탕에 차로를 그리고 하이패스 차로에만 화살과 갈매기. 달리는 쪽에서 본다 */
   hpMapSign(K, x, y, nh, ng, d, back) {
@@ -217,17 +219,17 @@ Object.assign(HwyFx, {
   },
   texLimit(v) { const { cv, g } = this.tcv(256, 256, '#f4f5f2'); g.fillStyle = '#d22a22'; g.beginPath(); g.arc(128, 128, 118, 0, TAU); g.fill(); g.fillStyle = '#fbfbf8'; g.beginPath(); g.arc(128, 128, 88, 0, TAU); g.fill(); g.fillStyle = '#141618'; this.text(g, String(v), 128, 168, 118, 800, 'center'); return cv; },
   tcv(w, h, bg) { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h); return { cv, g }; },
-  /** 일반 차로 — 지붕 앞 끝에 매단 신호와 글판 */
-  laneBoard(K, c, y, d, back) { this.lampBox(K, c, y, d, back); this.laneTag(K, c - (back ? -1 : 1) * 1.42, y, 1.6, 'nm', d, back); },      // 글판은 오른쪽 — 왼쪽에 두면 하이패스 문틀 다리에 가린다
+  /** 일반 차로 — 지붕 앞에 거는 전광판과 그 밑의 신호 */
+  laneBoard(K, c, y, d, back) { const e = back ? -1 : 1; this.lampBox(K, c, y, d, back); this.ledBoard(K, c, y, this.LAMP.z + HwyIts.B + 0.22, 2.9, 'nm', d, back); if (d < 420) for (const s of [-0.9, 0.9]) K.box(c + s, y + e * 0.75, this.LAMP.z + HwyIts.B + 0.5, 0.09, 1.1, 0.09, '#6b6e70', d); },
 
   /** 밤에는 등이 비추는 만큼만 밝다 — 낮 색 그대로 두면 지붕이 스스로 빛났다 */
   tollK(F, a, v) { const K = this.rigid(F, a, v, 0), n = this.tone(0.55, 1), b = K.box; if (n < 1) K.box = (x, y, k, lx, ly, h, col, d) => b(x, y, k, lx, ly, h, shade(col, n), d); return K; },
 
   /* ---------- 이름판 ---------- */
-  /** 지붕 위 이름판 — 갈래마다 꼴이 다르다. 양쪽에서 읽힌다 */
+  /** 지붕 위 이름판 — 갈래마다 꼴이 다르다. 양쪽에서 읽힌다. top: 아래 끝 — ★ 문틀 꼭대기 전광판(위 끝 7.4) 뒤에 숨지 않을 만큼 높아야 한다 */
   nameBoard(K, st, xc, site, w, d, z) {
-    const top = z || { boat: 9.1, ridge: 8.1, curl: 8.0, pipe: 7.5, castle: 6.5 }[st], round = { boat: 0.5, ridge: 0.5, curl: 0.16, pipe: 1, castle: 0 }[st], h = st === 'pipe' ? w * 0.26 : st === 'castle' ? 1.35 : w * 0.17, n = round ? 16 : 1, T = (i) => !round ? i / n : round === 1 ? (1 - Math.cos(Math.PI * i / n)) / 2 : i < 6 ? (1 - Math.cos(Math.PI / 2 * i / 6)) * round * h / w : i > n - 6 ? 1 - (1 - Math.cos(Math.PI / 2 * (n - i) / 6)) * round * h / w : lerp(round * h / w, 1 - round * h / w, (i - 6) / (n - 12)), key = `tolln:${st}:${site.name}`, mk = () => this.texGateName(site, st), y = st !== 'castle' ? 0.5 : w > 12 ? 6.4 : 4.2;
-    if (st !== 'castle') for (const x of [-w * 0.32, w * 0.32]) K.box(xc + x, 0, 5.8, 0.18, 0.18, top - 5.6, '#8b9298', d);
+    const top = z || { boat: 9.6, ridge: 9.5, curl: 9.5, pipe: 9.3, castle: 8.35 }[st], round = { boat: 0.5, ridge: 0.5, curl: 0.16, pipe: 1, castle: 0 }[st], h = st === 'pipe' ? w * 0.26 : st === 'castle' ? 1.35 : w * 0.17, n = round ? 16 : 1, T = (i) => !round ? i / n : round === 1 ? (1 - Math.cos(Math.PI * i / n)) / 2 : i < 6 ? (1 - Math.cos(Math.PI / 2 * i / 6)) * round * h / w : i > n - 6 ? 1 - (1 - Math.cos(Math.PI / 2 * (n - i) / 6)) * round * h / w : lerp(round * h / w, 1 - round * h / w, (i - 6) / (n - 12)), key = `tolln:${st}:${site.name}`, mk = () => this.texGateName(site, st), y = st !== 'castle' ? 0.5 : w > 12 ? 6.4 : 4.2;
+    if (st !== 'castle') for (const x of [-w * 0.32, w * 0.32]) K.box(xc + x, 0, 5.8, 0.24, 0.24, top - 5.6, '#8b9298', d);
     // 모서리를 둥글린 판 — 세로로 썰어 높이를 준다
     const hh = (t) => { if (!round) return 1; const u = Math.abs(t * 2 - 1); if (round === 1) return Math.sqrt(Math.max(0, 1 - u * u)); const r = round * h / w * 2, e = Math.max(0, u - (1 - r)) / r; return 1 - round * 2 * (1 - Math.sqrt(Math.max(0, 1 - e * e))); };
     for (const e of [-1, 1]) for (let i = 0; i < n; i++) {

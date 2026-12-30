@@ -12,7 +12,7 @@
 
 Object.assign(HwyFx, {
   /* 요금소 — 차로 수 · 하이패스 · 차로 폭 · 섬 폭 · 가운데 섬 반폭 · 요금소 자리 · 국도 자리(가운데선) */
-  TOLLY: [8.6, 6.0],      // 광장 가운데에서 하이패스 문틀 · 일반 차로 신호까지
+  TOLLY: [12.9, 6.65],      // 광장 가운데에서 하이패스 앞 문틀(전광판) · 일반 차로 신호까지
   LANE2: [2.15, 5.45],      // 접속로 두 차로의 가운데 — 차 · 유도 띠가 같이 쓴다
   TOLL: { nOut: 4, nIn: 3, hp: [2, 2], lane: 3.6, isl: 2.0, med: 1.0, v0: 165, vRoad: 335, hw: 7.5, half: 8.9, edge: 1.8, c: 3.8, turn: 12 },
   /* 휴게소 — 앞 통로 · 승용차 칸 줄 · 둘째 통로 · 건물 앞 줄 · 걷는 마당 · 건물 · 뒤 끝 */
@@ -453,13 +453,13 @@ Object.assign(HwyFx, {
     for (const [cs, hp, e] of [[L.out, T.hp[0], false], [L.inn, T.hp[1], true]]) {
       const s = e ? 1 : -1, xb = G.isl(s)[0] * s, y = e ? this.TOLLY[0] : -this.TOLLY[0];      // 문틀 다리는 가운데 섬과 첫 부스 섬에 선다
       cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, d, e); if (d < 700) this.lampBox(K, c, e ? -yf : yf, d, !e, 1); });
-      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y * 1.5, d, e, 1);
+      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y / 1.5, d, e, 1);      // ★ 전광판은 맨 앞 문틀에 — 뒤 문틀에 올리면 앞 문틀 보가 글씨를 가린다
       if (d < 420) this.tollPosts(K, xb, e ? 17.9 : -17.9, d, 50, e);
       // 다가오는 길 — 파란 차로 안내판, 넓어지는 자리의 문형 차로 표지
       const v = T.v0 + s * 88, w = T.v0 + s * 58, H = (q, sd) => G.half(q, sd); this.hpMapSign(this.tollK(F, s * (H(v, s) + 1.6), v), 0, 0, hp, cs.length - hp, d, e);
       this.laneGantry(this.tollK(F, 0, w), -H(w, -1) - 0.9, H(w, 1) + 0.9, cs.map((_, i) => s * G.mid(s, i)(w)), hp, d, e);
     }
-    this.nameBoard(K, st, (x0 + x1) / 2, site, 15, d, st === 'boat' ? 9.4 : 0);
+    this.nameBoard(K, st, (x0 + x1) / 2, site, 15, d, st === 'castle' ? 0 : 10.2);
   },
   /** 문형 차로 표지 — 하이패스 차로 위는 파란 판, 일반 차로 위는 초록 판. 판마다 차로 가운데로 화살이 내려온다 */
   laneGantry(K, x0, x1, cs, hp, d, back) {
