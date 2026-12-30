@@ -124,23 +124,42 @@ const CAR_SPEC = {
     head: [[0.50, 0.68], [0.86, 0.71], [0.87, 0.83], [0.52, 0.80]], grille: [0.47, 0.43, 0.77, 0.42], low: [0.68, 0.35, 0.405], tail: [[0.58, 0.90], [0.91, 0.90], [0.92, 1.06], [0.60, 1.05]], bar: 1.0, plateR: 0.72, plateF: 0.45, hand: 0.93 },
 };
 
-/** 아주 먼 승용차 — 화면에서 몇 화소뿐이라 몸통 · 유리칸 · 앞뒤 등 빛깔만 남긴다 */
-function dotMesh(key, q) {
-  const M = new CarMB(), o = CAR_SPEC[key], L = o ? o.L / 2 : 2.55, W = o ? o.W : 0.86, a = o ? o.S.find((s) => s[5] === 'w') : [1.5, 1.9, 1.0], b = o ? o.S.find((s) => s[5] === 'g') : [-2.4, 1.9, 1.0], zs = a[2] + 0.04, zt = Math.max(...(o ? o.S.map((s) => s[1]) : [1.95])), x0 = b[0], x1 = o ? o.S[o.S.indexOf(a) + 1][0] : 2.1, X0 = x0 + 0.5, X1 = a[0] - 0.1, y = W * 0.68;
-  if (q === -2) {      // 수백 m 밖 — 몸통 옆면 · 지붕 · 앞뒤 유리만 (14 삼각형). 저사양에서 쓴다
-    for (const e of [-1, 1]) { M.face([[-L, e * W, 0.24], [L, e * W, 0.24], [L, e * W, zs], [-L, e * W, zs]], 1, CM.paint, null, [0, e, 0]); M.face([[e * L, -W, 0.24], [e * L, W, 0.24], [e * L, W, zs], [e * L, -W, zs]], 1, CM.paint, null, [e, 0, 0]); }
-    M.face([[X0, -W, zt], [X1, -W, zt], [X1, W, zt], [X0, W, zt]], 1, CM.paint, null, [0, 0, 1]);
-    for (const [p, q, e] of [[-L, X0, -1], [L, X1, 1]]) M.face([[p, -W, zs], [p, W, zs], [q, W, zt], [q, -W, zt]], '#1a2027', CM.glass, null, [e, 0, 0.5]);
-    return M.done();
+/** 먼 차의 발 — 바깥 옆모습(여섯모)과, 앞뒤에서 차 밑으로 보이는 타이어 */
+function feet(M, xs, W, r, zb) {
+  const K = '#141517', fw = Math.max(...xs), bk = Math.min(...xs);
+  for (const x of xs) M.both([[x - r * 0.6, W, 0], [x + r * 0.6, W, 0], [x + r, W, r], [x + r * 0.55, W, r * 1.9], [x - r * 0.55, W, r * 1.9], [x - r, W, r]], K, CM.fix, null, [0, 1, 0], 1);
+  for (const [x, d] of [[bk - r, -1], [fw + r, 1]]) M.both([[x, W * 0.66, 0.02], [x, W * 0.97, 0.02], [x, W * 0.97, zb + 0.12], [x, W * 0.66, zb + 0.12]], K, CM.fix, null, [d, 0, 0]);
+}
+/** 먼 승용차 — 화면에서 폭 열 화소 안쪽. 보닛 · 유리 기울기 · 바퀴 · 등만 남긴다.
+    ★ 상자로 줄이지 말 것 — 저사양에서 260 m 부터 바퀴 없는 상자였는데 눈에 바로 띄었다. 상자는 네댓 화소가 안 될 때만 */
+function silMesh(key) {
+  const M = new CarMB(), o = CAR_SPEC[key], W = o.W, L = o.L / 2, S = o.S, at = (k) => S.find((s) => s[5] === k), n = S.length, w = at('w'), g = at('g'), rf = at('r'), c = S[S.indexOf(w) + 1], h = S[n - 2], e = S[n - 1], b = S[0], z0 = o.zb + 0.1, y = W * 0.78, G = '#1a2027';
+  M.both([[-L, W, z0], [L, W, z0], [L, W, e[1]], [h[0], W, h[1]], [c[0], W, c[1]], [g[0], W, g[1]], [-L, W, b[1]]], 1, CM.paint, null, [0, 1, 0]);
+  M.both([[-L, W * 0.98, o.zb - 0.02], [L, W * 0.98, o.zb - 0.02], [L, W * 0.98, z0], [-L, W * 0.98, z0]], '#1c1e20', CM.fix, null, [0, 1, 0]);
+  const T = (p, q, a, d, col, m, nx) => M.face([[p[0], -a, p[1]], [p[0], a, p[1]], [q[0], d, q[1]], [q[0], -d, q[1]]], col, m, null, [nx, 0, 1]);
+  T(b[1] < g[1] ? [-L, b[1]] : b, g, W, W, 1, CM.paint, 0); T(c, h, W, W, 1, CM.paint, 0.1); T(h, [L, e[1]], W, W, 1, CM.paint, 0.5);
+  T(g, rf, W, y, G, CM.glass, -1); T(rf, w, y, y, 1, CM.paint, 0); T(w, c, y, W, G, CM.glass, 1);
+  M.both([[g[0] + 0.28, W * 0.985, g[1]], [c[0], W, c[1]], [w[0], y, w[1]], [rf[0] + 0.1, y, rf[1]]], G, CM.glass, null, [0, 1, 0]);
+  M.both([[g[0], W, g[1]], [g[0] + 0.28, W * 0.985, g[1]], [rf[0] + 0.1, y, rf[1]], [rf[0], y, rf[1]]], 1, CM.paint, null, [0, 1, 0]);
+  for (const [d, z, q] of [[-1, b[1], o.tail], [1, e[1], o.head]]) {
+    const x = d * L, V = (a0, a1, u, v, k) => [[x + d * k, a0, u], [x + d * k, a1, u], [x + d * k, a1, v], [x + d * k, a0, v]], F = [d, 0, 0], ys = q.map((p) => p[0]), zs = q.map((p) => p[1]);
+    M.face(V(-W, W, z0, z, 0), 1, CM.paint, null, F); M.face(V(-W * 0.96, W * 0.96, o.zb - 0.02, z0 + 0.04, 0.004), '#1c1e20', CM.fix, null, F);
+    M.both(V(Math.min(...ys), W * 0.97, Math.min(...zs) - 0.02, Math.max(...zs), 0.03), '#ffffff', d > 0 ? CM.head : CM.tail, null, F, 1);
   }
-  M.box(-L, L, -W, W, 0.24, zs, 1, CM.paint); M.both([[x0, W * 0.92, zs], [x1, W * 0.92, zs], [X1, y, zt], [X0, y, zt]], '#1a2027', CM.glass, null, [0, 1, 0]); M.face([[X0, -y, zt], [X1, -y, zt], [X1, y, zt], [X0, y, zt]], 1, CM.paint, null, [0, 0, 1]);
-  for (const [p, q, s] of [[x0, X0, -1], [x1, X1, 1]]) M.face([[p, -W * 0.92, zs], [p, W * 0.92, zs], [q, y, zt], [q, -y, zt]], '#1a2027', CM.glass, null, [s, 0, 0.5]);
-  for (const s of [-1, 1]) M.both([[s * (L + 0.01), W * 0.5, 0.6], [s * (L + 0.01), W * 0.95, 0.6], [s * (L + 0.01), W * 0.95, 0.85], [s * (L + 0.01), W * 0.5, 0.85]], '#ffffff', s > 0 ? CM.head : CM.tail, null, [s, 0, 0]);
+  feet(M, o.ax, W + 0.012, o.r, o.zb); return M.done();
+}
+/** 몇 화소짜리 차 — 몸통 · 지붕 · 유리만 (18 삼각형). ★ 옆 유리를 빼면 지붕이 허공에 뜨고 그 사이로 하늘이 비친다 */
+function dotMesh(key) {
+  const M = new CarMB(), o = CAR_SPEC[key], L = o ? o.L / 2 : 2.55, W = o ? o.W : 0.86, a = o ? o.S.find((s) => s[5] === 'w') : [1.5, 1.9, 1.0], b = o ? o.S.find((s) => s[5] === 'g') : [-2.4, 1.9, 1.0], zs = a[2] + 0.04, zt = Math.max(...(o ? o.S.map((s) => s[1]) : [1.95])), X0 = b[0] + 0.5, X1 = a[0] - 0.1;
+  for (const e of [-1, 1]) { M.face([[-L, e * W, 0.24], [L, e * W, 0.24], [L, e * W, zs], [-L, e * W, zs]], 1, CM.paint, null, [0, e, 0]); M.face([[e * L, -W, 0.24], [e * L, W, 0.24], [e * L, W, zs], [e * L, -W, zs]], 1, CM.paint, null, [e, 0, 0]); }
+  M.face([[X0, -W, zt], [X1, -W, zt], [X1, W, zt], [X0, W, zt]], 1, CM.paint, null, [0, 0, 1]);
+  M.both([[-L, W, zs], [L, W, zs], [X1, W, zt], [X0, W, zt]], '#1a2027', CM.glass, null, [0, 1, 0]);
+  for (const [p, q, e] of [[-L, X0, -1], [L, X1, 1]]) M.face([[p, -W, zs], [p, W, zs], [q, W, zt], [q, -W, zt]], '#1a2027', CM.glass, null, [e, 0, 0.5]);
   return M.done();
 }
 /* q: 2 가까이 · 1 중간 · 0 멀리 · -1 아주 멀리(단면을 더 던다) */
 function carMeshOf(key, q) {
-  if (q < -1) return dotMesh(key, q);
+  if (q < -1) return q < -2 ? dotMesh(key) : silMesh(key);
   const far = q < 0; if (far) q = 0;
   const o = CAR_SPEC[key], M = new CarMB(), W = o.W, L = o.L / 2, ra = o.r + 0.062, BLK = '#15171a', GL = '#10151b';
   // 단면 — 바퀴집 자리에는 단면을 더 넣어 아래 모서리가 바퀴를 따라 돈다
@@ -352,21 +371,28 @@ function porterMesh(q, van) {
   return M.done();
 }
 
-/** 아주 먼 큰 차 — 몇 화소뿐이라 상자와 유리만 (예전에는 1 km 밖에서도 200 면씩 썼다) */
-function farBig(type) {
-  const M = new CarMB(), W = 1.245, T = type === 'tractor', B = type === 'bus', [a, b, z0, z1] = B ? [-6, 6, 0.3, 3.3] : T ? [0.72, 3, 0.3, 3.6] : [-6.85, 6.85, 0.7, type === 'tank' ? 3.5 : 3.98];
-  M.box(a, b, -W, W, z0, z1, 1, CM.paint);
-  if (T || B) M.face([[b + 0.02, -W * 0.95, 1.6], [b + 0.02, W * 0.95, 1.6], [b + 0.02, W * 0.95, 2.8], [b + 0.02, -W * 0.95, 2.8]], '#0f141a', CM.glass, null, [1, 0, 0], 1);
-  if (B) M.both([[a + 0.3, W + 0.02, 1.4], [b - 0.3, W + 0.02, 1.4], [b - 0.3, W + 0.02, 2.6], [a + 0.3, W + 0.02, 2.6]], '#0f141a', CM.glass, null, [0, 1, 0], 1);
-  if (!T) M.both([[a - 0.02, W * 0.75, 0.9], [a - 0.02, W, 0.9], [a - 0.02, W, 1.2], [a - 0.02, W * 0.75, 1.2]], '#ffffff', CM.tail, null, [-1, 0, 0], 1);
-  return M.done();
+/** 먼 큰 차 — 상자에 유리 · 밑틀 · 바퀴 · 등만 (예전에는 1 km 밖에서도 200 면씩 썼다). q 가 -3 이면 상자와 유리뿐 */
+function farBig(type, q) {
+  const M = new CarMB(), W = 1.245, GL = '#0f141a', K = '#1d2022', T = type === 'tractor', B = type === 'bus', P = type.startsWith('porter'), S = (a, b, c, d, col, m) => M.both([[a, w + 0.02, c], [b, w + 0.02, c], [b, w + 0.02, d], [a, w + 0.02, d]], col, m, null, [0, 1, 0], 1);
+  const w = P ? 0.87 : W, [a, b, z0, z1] = B ? [-6, 6, 0.36, 3.3] : T ? [0.72, 3, 0.42, 3.6] : P ? [0.95, 2.52, 0.42, 1.95] : [-6.85, 6.85, 1.12, type === 'tank' ? 3.5 : 3.98];
+  if (T || P) { const c = b - (P ? 0.55 : 0.3), h = P ? 1.08 : 1.75, F = (p, q, col, m) => M.face([[p[0], -w, p[1]], [p[0], w, p[1]], [q[0], w, q[1]], [q[0], -w, q[1]]], col, m, null, [1, 0, 0.3]);      // 앞유리가 누운 머리칸
+    M.both([[a, w, z0], [b, w, z0], [b, w, h], [c, w, z1], [a, w, z1]], 1, CM.paint, null, [0, 1, 0]); F([b, z0], [b, h], 1, CM.paint); F([b, h], [c, z1], GL, CM.glass);
+    M.face([[a, -w, z1], [c, -w, z1], [c, w, z1], [a, w, z1]], 1, CM.paint, null, [0, 0, 1]); M.face([[a, -w, z0], [a, w, z0], [a, w, z1], [a, -w, z1]], 1, CM.paint, null, [-1, 0, 0]); S(P ? a + 0.35 : c - 0.95, c - 0.02, h, z1 - (P ? 0.12 : 0.8), GL, CM.glass);
+  } else M.box(a, b, -W, W, z0, z1, 1, CM.paint);
+  if (B) { M.face([[b + 0.02, -W * 0.95, 1.5], [b + 0.02, W * 0.95, 1.5], [b + 0.02, W * 0.95, 2.9], [b + 0.02, -W * 0.95, 2.9]], GL, CM.glass, null, [1, 0, 0], 1); S(a + 0.3, b - 0.2, 1.45, 2.65, GL, CM.glass); }
+  if (P) { if (type === 'porterV') M.box(-2.55, 0.85, -w, w, 0.8, 2.34, 1, CM.paint); else { M.box(-2.55, 0.85, -w, w, 0.8, 1.24, 1, CM.paint); if (q > -3) M.box(-2.3, 0.6, -w * 0.72, w * 0.72, 1.24, 1.55, '#4d6a5c'); } }
+  if (q < -2) return M.done();
+  const x = P ? -2.57 : a - 0.02, R = P ? 0.31 : 0.5; if (!T) M.both([[x, w * 0.68, P ? 0.55 : 0.85], [x, w, P ? 0.55 : 0.85], [x, w, P ? 0.72 : 1.1], [x, w * 0.68, P ? 0.72 : 1.1]], '#ffffff', CM.tail, null, [-1, 0, 0], 1);
+  if (T || B || P) M.both([[b + 0.02, w * 0.62, P ? 0.6 : 0.66], [b + 0.02, w * 0.96, P ? 0.6 : 0.66], [b + 0.02, w * 0.96, P ? 0.78 : 0.86], [b + 0.02, w * 0.62, P ? 0.78 : 0.86]], '#ffffff', CM.head, null, [1, 0, 0], 1);
+  if (!B) M.box(P ? -2.5 : T ? -2.9 : a, P ? 0.95 : T ? 0.72 : b, -w * 0.62, w * 0.62, P ? 0.45 : 0.72, P ? 0.8 : T ? 1.0 : 1.12, K, CM.fix, '');
+  feet(M, B ? [3.35, -2.75] : T ? [1.58, -1.35, -2.45] : P ? [1.77, -1.32] : [-3.0, -4.32, -5.64], w + 0.012, R, 0.4); return M.done();
 }
 
 /* ---------- 차종 표 ---------- */
 const CAR_TYPES = {
   sedan: { build: (q) => carMeshOf('sedan', q), ax: [1.41, 0.80], sh: [2.36, 0.90] }, suv: { build: (q) => carMeshOf('suv', q), ax: [1.40, 0.82], sh: [2.35, 0.92] }, mini: { build: (q) => carMeshOf('mini', q), ax: [1.22, 0.68], sh: [1.8, 0.79] }, van: { build: (q) => carMeshOf('van', q), ax: [1.62, 0.88], sh: [2.57, 0.98] },
-  porter: { build: (q) => (q < -1 ? dotMesh('porter', q) : porterMesh(Math.max(0, q))), ax: [1.78, 0.78], sh: [2.55, 0.85] }, porterV: { build: (q) => (q < -1 ? dotMesh('porter', q) : porterMesh(Math.max(0, q), 1)), ax: [1.78, 0.78], sh: [2.55, 0.85] }, bus: { build: (q) => (q < -1 ? farBig('bus') : busMesh(Math.max(0, q))), ax: [3.35, 1.1], sh: [6, 1.22] }, tractor: { build: (q) => (q < -1 ? farBig('tractor') : tractorMesh(Math.max(0, q))), ax: [1.58, 1.1], sh: [3, 1.2] },
-  wing: { build: (q) => (q < -1 ? farBig('wing') : trailerMesh('wing', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, cont: { build: (q) => (q < -1 ? farBig('cont') : trailerMesh('cont', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, tank: { build: (q) => (q < -1 ? farBig('tank') : trailerMesh('tank', Math.max(0, q))), ax: [0, 0], sh: [6.7, 1.1] },
+  porter: { build: (q) => (q < -1 ? farBig('porter', q) : porterMesh(Math.max(0, q))), ax: [1.78, 0.78], sh: [2.55, 0.85] }, porterV: { build: (q) => (q < -1 ? farBig('porterV', q) : porterMesh(Math.max(0, q), 1)), ax: [1.78, 0.78], sh: [2.55, 0.85] }, bus: { build: (q) => (q < -1 ? farBig('bus', q) : busMesh(Math.max(0, q))), ax: [3.35, 1.1], sh: [6, 1.22] }, tractor: { build: (q) => (q < -1 ? farBig('tractor', q) : tractorMesh(Math.max(0, q))), ax: [1.58, 1.1], sh: [3, 1.2] },
+  wing: { build: (q) => (q < -1 ? farBig('wing', q) : trailerMesh('wing', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, cont: { build: (q) => (q < -1 ? farBig('cont', q) : trailerMesh('cont', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, tank: { build: (q) => (q < -1 ? farBig('tank', q) : trailerMesh('tank', Math.max(0, q))), ax: [0, 0], sh: [6.7, 1.1] },
 };
 /* 등 자리 — 번짐(glow)을 얹을 곳. [앞 x, 앞 y, 앞 z, 뒤 x, 뒤 y, 뒤 z] */
 const CAR_LAMPS = { sedan: [2.30, 0.60, 0.665, -2.34, 0.62, 0.86], suv: [2.30, 0.64, 0.81, -2.33, 0.67, 0.98], mini: [1.72, 0.56, 0.70, -1.79, 0.64, 0.89], van: [2.52, 0.67, 0.78, -2.56, 0.75, 0.98], porter: [2.5, 0.64, 0.70, -2.56, 0.70, 0.62], porterV: [2.5, 0.64, 0.70, -2.56, 0.70, 0.62], bus: [5.95, 0.85, 0.82, -5.98, 1.03, 1.34], tractor: [2.95, 0.90, 0.72, -3, 0, 0], wing: [0, 0, 0, -6.87, 0.97, 0.99], cont: [0, 0, 0, -6.87, 0.97, 0.99], tank: [0, 0, 0, -6.87, 0.97, 0.99] };
@@ -379,11 +405,13 @@ const CarGL = {
   begin() {
     // ★ 삼각형 예산 — 막힌 길 · 만차 주차장처럼 차가 몰리면 단계를 당겨 셈을 묶는다. 그래서 차가 몇 대든 프레임이 떨어지지 않는다
     //   화면이 50 fps 아래로 내려가도 당긴다(바닥이 있어 눈앞의 차는 늘 자세하다)
-    const B = this.eco() ? 28e3 : 300e3, t = this.tris || 0, now = performance.now(), d = Math.min(100, now - (this.t0 || now)); this.t0 = now; this.ft = lerp(this.ft || 16, d, 0.06); if (this.ft > 21) this.slow = Math.max(0.6, (this.slow || 1) * 0.985); else if (this.ft < 18) this.slow = Math.min(1, (this.slow || 1) * 1.004);
-    this.k = t > B ? Math.max(0.12, this.k * Math.max(0.8, B / t)) : t < B * 0.6 ? Math.min(1, this.k * 1.04) : this.k;
-    for (const b of this.q.values()) b.n = 0; const R = Render; this.ec = (this.eco() ? 0.5 : 1) * this.k * (this.slow || 1) * clamp(R.focal / 800, 0.5, 1.4);      // 화면에서 같은 크기로 보일 때 같은 단계
+    const B = this.eco() ? 32e3 : 300e3, t = this.tris || 0, now = performance.now(), d = Math.min(100, now - (this.t0 || now)); this.t0 = now; this.ft = lerp(this.ft || 16, d, 0.06); if (this.ft > 21) this.slow = Math.max(this.eco() ? 0.75 : 0.6, (this.slow || 1) * 0.985); else if (this.ft < 18) this.slow = Math.min(1, (this.slow || 1) * 1.004);
+    this.k = t > B ? Math.max(0.3, this.k * Math.max(0.8, B / t)) : t < B * 0.6 ? Math.min(1, this.k * 1.04) : this.k;
+    for (const b of this.q.values()) b.n = 0; const R = Render; this.ec = (this.eco() ? 0.52 : 1) * this.k * (this.slow || 1) * clamp(R.focal / 800, 0.5, 1.4);      // 화면에서 같은 크기로 보일 때 같은 단계
     this.fl = this.k > 0.5 ? (this.eco() ? 34 : 48) : 24;
-    this.dots = this.eco() ? 260 : 950; this.tx = R.W / 2 / R.focal; this.ty = R.H / 2 / R.focal; this.rx = 9 * Math.hypot(1, this.tx); this.ry = 9 * Math.hypot(1, this.ty);
+    this.sil = (this.eco() ? 240 : 950) * Math.max(0.45, this.k);      // ★ 넘치면 먼 차부터 줄인다 — 이 거리가 고정이던 때는 휴게소에 선 차 200 대가 예산을 다 써 20 m 앞 차가 상자가 됐다
+    this.nr = Math.max(this.far * this.ec, 90); this.dots = Math.max(this.eco() ? 360 : 1425, R.focal * 0.55);      // 상자는 폭 서너 화소가 안 될 때만 — 화면이 크거나 당겨 보면 그만큼 멀어진다
+    this.tx = R.W / 2 / R.focal; this.ty = R.H / 2 / R.focal; this.rx = 9 * Math.hypot(1, this.tx); this.ry = 9 * Math.hypot(1, this.ty);
   },
   col(c) { let v = this.rgb.get(c); if (v === undefined) { const [r, g, b] = c[0] === '#' ? hexRgb(c) : c.match(/\d+/g).slice(0, 3).map(Number); this.rgb.set(c, v = (r | g << 8 | b << 16 | 255 << 24) >>> 0); } return v; },
   /** 차 한 대. pitch: 앞이 들리면 +, roll: 왼쪽이 들리면 +. lamp: LAMP 비트. dim: 굴 조도(0 이면 바깥), cover: 0 열림 · 1 지붕 아래 · 2 지하 */
@@ -392,7 +420,7 @@ const CarGL = {
     const R = Render, X = x - R.cx, Y = y - R.cy, Z = z - R.cz, w = X * R.fx + Y * R.fy + Z * R.fz; if (w < -9) return;
     if (Math.abs(X * R.rx + Y * R.ry + Z * R.rz) > w * this.tx + this.rx || Math.abs(X * R.ux + Y * R.uy + Z * R.uz) > w * this.ty + this.ry) return;      // 화면 밖
     const ec = this.ec * kk, lod = dist < Math.max(this.near * ec, 14 * kk) ? 2 : dist < Math.max(this.mid * ec, this.fl * kk) ? 1 :      // 느린 기기에서도 눈앞의 차는 바퀴가 온전하다
-      dist < this.far * ec ? 0 : dist < this.dots ? -1 : -2, k = type + lod;
+      dist < this.nr * kk ? 0 : dist < this.sil ? -1 : dist < this.dots ? -2 : -3, k = type + lod;
     let b = this.q.get(k); if (!b) this.q.set(k, b = { type, lod, n: 0, f: new Float32Array(this.N * 16), u: null }); if (!b.u) b.u = new Uint32Array(b.f.buffer);
     if ((b.n + 1) * this.N > b.f.length) { const f = new Float32Array(b.f.length * 2); f.set(b.f); b.f = f; b.u = new Uint32Array(f.buffer); }
     const ch = Math.cos(hdg), sh = Math.sin(hdg), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll), f = b.f; let o = b.n++ * this.N;
@@ -434,8 +462,8 @@ const CarGL = {
     const mk = (v, f, names) => { const P = Render._prog(v, f), A = {}; for (const a of names) A[a] = gl.getAttribLocation(P, a); P.A = A; return P; };
     const main = mk(VS, FS, ['p', 'n', 'c', 'iO', 'iF', 'iL', 'iC', 'iS']);
     // 바닥 그림자 — 가장자리가 옅어지는 판. 해가 있으면 반대쪽으로 조금 밀린다
-    const shd = mk('attribute vec3 p;attribute vec3 iO;attribute vec3 iF;attribute vec3 iL;attribute vec4 iS;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec2 sz;uniform vec3 S;uniform float k;varying float a;' +
-      'void main(){vec2 q=sign(p.xy)*sz+(p.xy-sign(p.xy))*0.9;if(abs(p.x)<0.5)q=vec2(0.0);vec3 r=iO+iF*q.x+iL*q.y+cross(iF,iL)*0.02;float o=iS.x>0.0||iS.w>0.5?0.0:1.0;r.xy-=S.xy*o*0.35;vec3 w=vec3(dot(r,cR),dot(r,cU),dot(r,cF));a=p.z*k*clamp(1.0-(w.z-130.0)/130.0,0.0,1.0);w*=0.9925;gl_Position=vec4(w.x*f.x,w.y*f.y,d.x*w.z+d.y,w.z);}',
+    const shd = mk('attribute vec3 p;attribute vec3 iO;attribute vec3 iF;attribute vec3 iL;attribute vec4 iS;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec2 sz;uniform vec3 S;uniform float k;uniform float e;varying float a;' +
+      'void main(){vec2 q=sign(p.xy)*sz+(p.xy-sign(p.xy))*0.9;if(abs(p.x)<0.5)q=vec2(0.0);vec3 r=iO+iF*q.x+iL*q.y+cross(iF,iL)*0.02;float o=iS.x>0.0||iS.w>0.5?0.0:1.0;r.xy-=S.xy*o*0.35;vec3 w=vec3(dot(r,cR),dot(r,cU),dot(r,cF));a=p.z*k*clamp(2.0-w.z/e*2.0,0.0,1.0);w*=0.9925;gl_Position=vec4(w.x*f.x,w.y*f.y,d.x*w.z+d.y,w.z);}',
       'precision mediump float;varying float a;void main(){gl_FragColor=vec4(0.0,0.0,0.0,a);}', ['p', 'iO', 'iF', 'iL', 'iS']);
     return (this.P[key] = { main, shd });
   },
@@ -482,13 +510,13 @@ const CarGL = {
   /** 반투명 단계에서 — 섞기가 켜져 있고 깊이는 읽기만 한다 */
   shadows(gl, n, F, k) {
     const lo = this.eco() ? 1 : 0; let any = 0; for (const b of this.q.values()) if (b.lod >= lo) any += b.n; if (!any || !this.fr) return;
-    const P = this.prog(gl, true).shd, U = this.view(gl, P, n, F), A = P.A; this.off(gl); gl.uniform3f(U('S'), ...this.env.S); gl.uniform1f(U('k'), k);
+    const P = this.prog(gl, true).shd, U = this.view(gl, P, n, F), A = P.A; this.off(gl); gl.uniform3f(U('S'), ...this.env.S); gl.uniform1f(U('k'), k); gl.uniform1f(U('e'), Math.min(260, this.sil));      // 그림자는 이 거리에서 사라진다 — 더 먼 차는 아예 셈하지 않는다
     if (!this.sb) {      // 가운데 판(짙다)과 테두리(0 으로)
       const V = [], c = [[-1, -1], [1, -1], [1, 1], [-1, 1]], I = (p) => [p[0] * 0.92, p[1] * 0.80, 1], O = (p) => [p[0] * 1.16, p[1] * 1.22, 0]; V.push(...I(c[0]), ...I(c[1]), ...I(c[2]), ...I(c[0]), ...I(c[2]), ...I(c[3])); for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4]; V.push(...I(a), ...O(a), ...O(b), ...I(a), ...O(b), ...I(b)); }
       this.sb = gl.createBuffer(); this.sn = V.length / 3; gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(V), gl.STATIC_DRAW);
     }
     for (const b of this.q.values()) {
-      if (!b.n || b.lod < lo) continue; const T = CAR_TYPES[b.type]; gl.uniform2f(U('sz'), T.sh[0], T.sh[1]); gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); gl.enableVertexAttribArray(A.p); gl.vertexAttribPointer(A.p, 3, gl.FLOAT, false, 0, 0);
+      if (!b.n || b.lod < lo || b.lod < -1) continue; const T = CAR_TYPES[b.type]; gl.uniform2f(U('sz'), T.sh[0], T.sh[1]); gl.bindBuffer(gl.ARRAY_BUFFER, this.sb); gl.enableVertexAttribArray(A.p); gl.vertexAttribPointer(A.p, 3, gl.FLOAT, false, 0, 0);
       this.inst(gl, P, b, (c) => { if (c) this.X.drawArraysInstancedANGLE(gl.TRIANGLES, 0, this.sn, c); else gl.drawArrays(gl.TRIANGLES, 0, this.sn); });
     }
     this.off(gl);

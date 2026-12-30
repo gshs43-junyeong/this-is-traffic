@@ -140,7 +140,8 @@ const HwStatic = {
     const px = R.H / 720, lampOn = 1, eco = HwyTerra.eco;
     for (const m of L) {
       if (m.d < 300) for (const k of m.marks) if (R.depth(k[0], k[1], k[2]) < 300) R.mark(k[0], k[1], k[2], k[3] * px, k[4] * px, k[5]);
-      for (const k of m.cars) { const z = R.depth(k[1], k[2], k[3]); if (z > -4 && z < 1500) CarGL.add(...k, 0, 0, 0, 0, 0, 0, Math.hypot(k[1] - R.cx, k[2] - R.cy, k[3] - R.cz)); }
+      // ★ 0 은 넷(등 · 조향 · 굴 · 지붕) — 여섯이던 때는 거리가 버려져 휴게소 차가 코앞에서도 늘 가장 거친 모양이었다
+      for (const k of m.cars) { const z = R.depth(k[1], k[2], k[3]); if (z > -4 && z < 1500) CarGL.add(...k, 0, 0, 0, 0, Math.hypot(k[1] - R.cx, k[2] - R.cy, k[3] - R.cz)); }
       for (const k of m.lamps) { const z = R.depth(k[0], k[1], k[2]); if (z > 0.3 && z < 900) R.glow(k[0], k[1], k[2], clamp(k[3] / Math.max(z, 2), k[4], k[5]) * px, k[6], k[6] + '66', (k[7] || 0.9) * lampOn); }
       // 등 아래 떨어진 빛 — 멀어지면 서서히 없앤다. ★ 도막째 끄면 굴 앞쪽이 깜빡인다
       //    저사양에서는 등이 떨어진 구역의 가까운 빛만 — 촘촘한 구역은 구운 벽 색이 이미 밝다
