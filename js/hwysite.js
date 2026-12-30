@@ -13,7 +13,7 @@
 Object.assign(HwyFx, {
   /* 요금소 — 차로 수 · 하이패스 · 차로 폭 · 섬 폭 · 가운데 섬 반폭 · 요금소 자리 · 국도 자리(가운데선) */
   MED: 92,      // 요금소 가운데에서 중앙분리대가 끝나는 데까지 m
-  TOLLY: [12.9, 6.65],      // 광장 가운데에서 하이패스 앞 문틀(전광판) · 일반 차로 신호까지
+  TOLLY: [8.4, 6.65],      // 광장 가운데에서 하이패스 앞 문틀(전광판) · 일반 차로 신호까지 — ★ 문틀이 지붕에서 멀면 전광판이 이름판을 가린다
   LANE2: [2.15, 5.45],      // 접속로 두 차로의 가운데 — 차 · 유도 띠가 같이 쓴다
   TOLL: { nOut: 4, nIn: 3, hp: [2, 2], lane: 3.6, isl: 2.0, med: 1.0, v0: 165, vRoad: 335, hw: 7.5, half: 8.9, edge: 1.8, c: 3.8, turn: 12 },
   /* 휴게소 — 앞 통로 · 승용차 칸 줄 · 둘째 통로 · 건물 앞 줄 · 걷는 마당 · 건물 · 뒤 끝 */
@@ -434,7 +434,9 @@ Object.assign(HwyFx, {
     const bnd = (sd, k) => { const I = edg(sd), n = I.length; if (!k) return (v) => 0.5 + (T.med - 0.5) * fan(v); return (v) => { const f = fan(v), ev = 0.5 + wOf(v, sd) * k / n; return k === n ? ev : ev + (I[k - 1] - ev) * f * f; }; };
     // ★ 맞붙은 하이패스 차로는 한쪽에만 섬이 있어 두 경계의 한가운데가 차로 가운데가 아니다 — 벌어진 만큼 옮긴다(안 그러면 0.5 m 비껴 달린다)
     const mid = (sd, k) => { const a = bnd(sd, k), b = bnd(sd, k + 1), o = Math.abs((sd < 0 ? L.out : L.inn)[k]) - (a(T.v0) + b(T.v0)) / 2; return (v) => (a(v) + b(v)) / 2 + o * fan(v) ** 2; };
-    return this._tg = { L, fan, half, wOf, isl, bnd, mid };
+    /** 차가 제 차로로 옮겨 간 만큼 — ★ 일반 차로(k ≥ 2)는 일찍 비켜난다. fan 그대로 옮기면 빗금 구역의 시선유도봉을 밟고 지난다 */
+    const go = (v, k) => (k < 2 ? fan(v) : 1 - (1 - fan(v)) ** 3);
+    return this._tg = { L, fan, half, wOf, isl, bnd, mid, go };
   },
   tollPlaza(site) {
     const corr = site.corr, F = site.fr || (site.fr = this.frame(site)), c0 = F.P(0, 170, 0), d = Render.rec ? Render.rec.D : Math.hypot(c0[0] - Render.cx, c0[1] - Render.cy) < 2400 ? Render.distTo(c0) : -1; if (d < 0) return;
@@ -461,6 +463,12 @@ Object.assign(HwyFx, {
       let vIn = T.v0 - 95; while (vIn < T.v0 && !ok(vIn)) vIn++; let vOut = T.v0 + 95; while (vOut > T.v0 && !ok(vOut)) vOut--;
       for (let k = 1; k < n; k++) {      // 다가오는 쪽은 섬 앞 24 m 를 실선(진로변경 제한), 그 앞은 점선
         const f = B(k), a = T.v0 - nose, b = T.v0 + nose; if (k < T.hp[sd < 0 ? 0 : 1]) { path(f, a, b, 0.15, WH, 0, 6); }
+        if (k === T.hp[sd < 0 ? 0 : 1] && k > 1) {      // 하이패스와 일반 차로 사이 — 섬 폭만큼 벌어지는 빗금 구역. 다가오는 쪽에 길게
+          const g = (e) => (v) => f(v) - sd * e * T.isl / 2 * G.fan(v) ** 2, A = T.v0 + sd * nose, B = T.v0 + sd * 66, C = T.v0 - sd * nose, E = T.v0 - sd * 62;
+          for (const e of [1, -1]) { path(g(e), Math.min(A, B), Math.max(A, B), 0.15, WH, 0, 3); path(g(e), Math.min(C, E), Math.max(C, E), 0.15, WH, 0, 3); }
+          if (near) { this.laneGore(F, g(1), g(-1), A, B, d, true, -sd); this.laneGore(F, g(1), g(-1), C, E, d, false, -sd); }
+          if (sd < 0) { path(f, vIn, B, 0.15, WH, 3); path(f, E, vOut, 0.15, WH, 3); } else { path(f, B, vOut, 0.15, WH, 3); path(f, vIn, E, 0.15, WH, 3); } continue;
+        }
         if (sd < 0) { if (k > 1) { path(f, vIn, a - 24, 0.15, WH, 3); path(f, a - 24, a, 0.15, WH); } path(f, b, vOut, 0.15, WH, 3); } else { if (k > 1) { path(f, b, b + 24, 0.15, WH); path(f, b + 24, vOut, 0.15, WH, 3); } path(f, vIn, a, 0.15, WH, 3); }
       }
       const mid2 = (v) => sd * (0.5 + G.wOf(v, sd) / 2); const hc = (i) => { const m = G.mid(sd, i), l = this.LANE2[i]; return (v) => sd * (l + (m(v) - l) * G.fan(v)); }, h0 = hc(0), h1 = hc(1), hb = (v) => (h0(v) + h1(v)) / 2, q = T.v0 + sd * (nose + 24);
@@ -471,6 +479,9 @@ Object.assign(HwyFx, {
         const c = hc(i);
         if (sd < 0) this.hpRibbon(F, c, vS + 16, T.v0 + 40, 1, d); else this.hpRibbon(F, c, T.v0 - 40, vX - 16, -1, d);
       }
+    }
+    if (d < 420) for (const sd of [-1, 1]) for (let k = 0; k < 18; k++) {      // 바깥쪽의 붉고 흰 방호벽 — 다가오는 쪽 섬에서 넓어지는 가장자리를 따라
+      const v = T.v0 + sd * (nose + 1.2 + k * 2), w = (q) => sd * (G.half(q, sd) - T.edge + 0.5), K = this.tollK(F, w(v), v); K.box(0, 0, 0, 0.45, 1.96, 0.85, k % 2 ? '#ecebe5' : '#d9402f', d);
     }
     if (near) for (const l of this.LANE2) { this.arrowMark(F, -l, vX - 10, Math.PI / 2, d); this.arrowMark(F, l, vS + 24, -Math.PI / 2, d); }      // 지나온 뒤에만 — 다가오는 쪽은 띠가 길을 가리킨다
     this.tollGate(site, F, d, G, night);
@@ -485,15 +496,15 @@ Object.assign(HwyFx, {
     const x0 = -L.wOut - 0.8, x1 = L.wIn + 0.8, yf = this.TOLLY[1], bm = st === 'beam', dep = bm ? this.BEAM.dep[1] : 12.4; this.canopy(K, st, x0, x1, dep, isl, d);
     for (const [cs, hp, e] of [[L.out, T.hp[0], false], [L.inn, T.hp[1], true]]) {
       const s = e ? 1 : -1, xb = G.isl(s)[0] * s, y = (e ? 1 : -1) * (bm ? this.BEAM.arch[1] : this.TOLLY[0]);      // 문틀 다리는 가운데 섬과 첫 부스 섬에 선다
-      if (bm) { const by = this.beamY(dep) * (e ? -1 : 1); for (const c of cs.slice(hp)) this.lampBox(K, c, by, d, e, 0, this.BEAM.zn); if (d < 700) for (const c of cs) this.lampBox(K, c, -by, d, !e, 1, this.BEAM.zx); }
-      else cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, d, e); if (d < 700) this.lampBox(K, c, e ? -yf : yf, d, !e, 1); });
-      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), bm ? -y : y / 1.5, d, e, 1);      // ★ 전광판은 맨 앞 문틀에 — 뒤 문틀에 올리면 앞 문틀 보가 글씨를 가린다
+      if (bm) { const by = this.beamY(dep) * (e ? -1 : 1); for (const c of cs.slice(hp)) this.lampBox(K, c, by, d, e, this.BEAM.zn); }
+      else cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, d, e); });
+      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), -y, d, e, 1);      // ★ 전광판은 맨 앞 문틀에 — 뒤 문틀에 올리면 앞 문틀 보가 글씨를 가린다
       if (d < 420) this.tollPosts(K, xb, e ? 17.9 : -17.9, d, 50, e);
       // 다가오는 길 — 파란 차로 안내판, 넓어지는 자리의 문형 차로 표지
       const v = T.v0 + s * 88, w = T.v0 + s * 58, H = (q, sd) => G.half(q, sd); this.hpMapSign(this.tollK(F, s * (H(v, s) + 1.6), v), 0, 0, hp, cs.length - hp, d, e);
       this.laneGantry(this.tollK(F, 0, w), -H(w, -1) - 0.9, H(w, 1) + 0.9, cs.map((_, i) => s * G.mid(s, i)(w)), hp, d, e);
     }
-    this.nameBoard(K, st, (x0 + x1) / 2, site, 15, d, st === 'castle' ? 0 : bm ? 9.4 : 10.2);
+    this.nameBoard(K, st, (x0 + x1) / 2, site, 15, d, st === 'castle' ? 0 : bm ? 9.4 : 11.3);
   },
   /** 문형 차로 표지 — 하이패스 차로 위는 파란 판, 일반 차로 위는 초록 판. 판마다 차로 가운데로 화살이 내려온다 */
   laneGantry(K, x0, x1, cs, hp, d, back) {

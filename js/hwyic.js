@@ -451,7 +451,7 @@ Object.assign(HwyFx, {
   /** 요금소 — 차마다 고른 차로로 벌어졌다 모인다 (칠한 차로와 같은 식). 두 방향의 차가 차로를 나눠 써서 엇갈리지 않는다 */
   tollShift(Q, v) {
     const G = Q.D.G, T = this.TOLL, g = this.tollGeom(), sd = v.onRamp ? 1 : -1, near = Q.D.sg === G.sd, k = !near ? 0 : !this.tollCash(v, true) ? 1 : sd < 0 ? 2 + (v.id & 1) : 2, c = this.LANE2[near ? 1 : 0];
-    return (e) => { const q = this.pathAt(Q, clamp(e, 0, Q.L)), [t, w] = this.TW(G, q.x, q.y), a = G.sd * t - G.xO; if (Math.abs(w) > 9 || a < T.v0 - 92 || a > T.v0 + 92) return 0; return (g.mid(sd, k)(a) - c) * g.fan(a); };
+    return (e) => { const q = this.pathAt(Q, clamp(e, 0, Q.L)), [t, w] = this.TW(G, q.x, q.y), a = G.sd * t - G.xO; if (Math.abs(w) > 9 || a < T.v0 - 92 || a > T.v0 + 92) return 0; return (g.mid(sd, k)(a) - c) * g.go(a, k); };
   },
   pathAt(P, d) {
     let lo = 0, hi = P.len.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P.len[m] <= d) lo = m; else hi = m; }

@@ -90,8 +90,6 @@ const HwyIts = {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#060707'; g.fillRect(0, 0, 128, 128); g.fillStyle = col;
     g.fillRect(51, 12, 26, 60); g.beginPath(); for (const [x, y] of [[64, 118], [14, 66], [30, 50], [51, 70], [77, 70], [98, 50], [114, 66]]) g.lineTo(x, y); g.closePath(); g.fill(); this.dots(g, 128, 128, 6, 0.3); return cv;
   },
-  /** 닫힌 차로의 빨간 가위표 */
-  texCross() { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#060707'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#ff3b30'; g.lineWidth = 20; g.beginPath(); g.moveTo(24, 24); g.lineTo(104, 104); g.moveTo(104, 24); g.lineTo(24, 104); g.stroke(); this.dots(g, 128, 128, 6, 0.3); return cv; },
   /** 켜진 면을 점으로 쪼개는 어두운 그물 */
   dots(g, W, H, p, k) { g.fillStyle = `rgba(4,5,5,${k || 0.5})`; for (let x = 0; x < W; x += p) g.fillRect(x, 0, 1.4, H); for (let y = 0; y < H; y += p) g.fillRect(0, y, W, 1.4); },
 
