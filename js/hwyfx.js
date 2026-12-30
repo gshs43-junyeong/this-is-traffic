@@ -70,7 +70,7 @@ const HwyFx = {
     // 도시 자리를 정하려면 나들목이, 건너는 길의 높이를 정하려면 고른 도시 땅이 있어야 한다 — 나들목을 두 번 놓는다
     if (!road._terrN) road._terrN = road.terrain.bind(road); road._terr0 = road._terrN; this.sdOf = null;
     this.jctBuildAll(); HwyCity.plan(road, this.sites, road._terrN); HwyCity.ground(road);
-    road._terr0 = (x, y) => HwyCity.grade(road, x, y, road._terrN(x, y)); this.sdOf = new Map(this.jx.map((G) => [G.key, G.sd])); this.jctBuildAll();
+    road._terr0 = (x, y) => HwyCity.grade(road, x, y, road._terrN(x, y)); this.sdOf = new Map(this.jx.map((G) => [G.key, { sd: G.sd, form: G.form }])); this.jctBuildAll();
     HwyCity.ground(road, this.cityLines());
     this.siteBuild();
     this.siteTrees();

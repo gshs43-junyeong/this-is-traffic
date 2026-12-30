@@ -368,7 +368,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
       else this.put(P, i * h, j * h, z - oz, nx / l, ny / l, 1 / l, cut * 255, ub * 76, fo * 255, rdw * 255, qx, qy);
     }
     // 치맛단
-    const drop = h * 1.2 + 1;
+    const drop = h * 1.2 + 1 + (S <= 1024 ? 40 : 0);      // ★ 건너뛴 직후 고운 조각을 굽는 동안 네 · 여덟 배 큰 조각과 맞닿는다 — 깎기 비탈에서 37 m 까지 어긋나 짧은 치마로는 하늘이 비쳤다
     const dq = drop / (RoadStd.tunnelH - RoadStd.tunnelCz + 0.45) / 8 * 32767;      // ★ 굴 좌표도 같이 내린다 — 안 내리면 치맛단이 굴 안에 풀색 장막으로 걸린다
     for (const r of (this.eco ? this.ibE : this.ibF).rim) { const o = r * 24, k = P.n++; P.u.copyWithin(k * 24, o, o + 24); P.f[k * 6 + 2] -= drop; P.s[k * 12 + 11] = Math.max(-32767, P.s[k * 12 + 11] - dq); }
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, P.ab, gl.STATIC_DRAW);

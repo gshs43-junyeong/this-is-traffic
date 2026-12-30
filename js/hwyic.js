@@ -25,12 +25,10 @@ Object.assign(HwyFx, {
   jctBuildAll() {
     const rd = this.road, by = new Map(); this.jx = [];
     for (const site of this.sites) if (site.inf.type !== 'rest') { if (!by.has(site.name)) by.set(site.name, []); by.get(site.name).push(site); }
-    // 형식은 섞은 차례를 하나씩 꺼낸다 — 다 나오기 전에는 겹치지 않고 바로 앞과도 다르다. 노선(씨앗)이 같으면 늘 같다
-    const rng = new RNG(rd.seed * 6151 + 29), bag = (all) => { let L = [], last = null; return () => { if (!L.length) { L = all.slice(); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } if (L[L.length - 1] === last) L.unshift(L.pop()); } return last = L.pop(); }; };
-    const next = { ic: bag(['trumpet', 'diamond', 'clover', 'parclo']), jct: bag(['clover', 'trumpet', 'direct']) };
+    const list = [...by.values()].map((q) => [q[0].corr.roadS(q[0].s + ON_GORE / 2), q]).sort((a, b) => a[0] - b[0]), form = this.pickForms(list);
     const style = this.styleBag(rd.seed);
-    for (const [key, sites] of [...by.values()].map((q) => [q[0].corr.roadS(q[0].s + ON_GORE / 2), q]).sort((a, b) => a[0] - b[0])) {
-      const kind = sites[0].inf.type, G = this.icGroup(key, kind, (this.formOf && this.formOf(kind)) || next[kind](), sites);
+    for (const [key, sites] of list) {
+      const G = this.icGroup(key, sites[0].inf.type, form.get(key), sites);
       for (const s of sites) { s.G = G; s.form = G.form; } G.tstyle = style();
       this.jx.push(G);
     }
@@ -55,7 +53,7 @@ Object.assign(HwyFx, {
   /** 부가차로까지 넣은 포장 끝 */
   xW(G, t, side) { return this.xE(G, t) + G.X.LW * this.xA(G, t, side); },
 
-  icGroup(key, kind, form, sites) {
+  icGroup(key, kind, form, sites, probe) {
     const rd = this.road, g = rd.at(key), three = form === 'trumpet' || form === 'direct', toll = kind === 'ic' && three;
     const X = this.XT[kind === 'jct' ? 'hwy' : toll ? 'acc' : 'nat'];
     const G = { key, kind, form, three, toll, X, sites, cx: g.x, cy: g.y, fx: Math.cos(g.hdg), fy: Math.sin(g.hdg), nx: Math.sin(g.hdg), ny: -Math.cos(g.hdg), hdg: g.hdg, z0: g.z, links: [], strips: [], sd: 1, xm: 1e9, ax: [], gaps: [], cars: [], far: 420 };
@@ -68,7 +66,8 @@ Object.assign(HwyFx, {
     /* 세 갈래의 다른 길이 놓일 쪽 — 요금소 · 접속로 자리의 땅이 본선 높이에 가까운 쪽 */
     if (three) {
       const T0 = rd._terr0 || rd.terrain.bind(rd), bad = (sd) => { let s = 0; for (let x = 160; x <= 620; x += 40) for (const w of [-60, 0, 60]) { const p = this.W(G, sd * x, w), z = Math.max(T0(p[0], p[1]), rd.waterZ); s += Math.abs(z - g.z - 2); for (let i = 0; i < rd.n; i += 20) if (Math.abs(rd.X[i] - p[0]) < 70 && Math.abs(rd.Y[i] - p[1]) < 70) s += 400; } return s; };
-      G.sd = this.sdOf && this.sdOf.has(key) ? this.sdOf.get(key) : D.length < 2 ? D[0].sg : bad(1) <= bad(-1) ? 1 : -1;
+      G.sd = this.sdOf && this.sdOf.has(key) ? this.sdOf.get(key).sd : D.length < 2 ? D[0].sg : bad(1) <= bad(-1) ? 1 : -1;
+      if (probe) return this.rough(G);
     }
     G.R = kind === 'jct' ? 60 : form === 'clover' ? 48 : 54; G.c0 = c0;
     this.icProfile(G);
@@ -77,6 +76,27 @@ Object.assign(HwyFx, {
     this.icTaper(G); this.icFlags(G); this.icGore(G); this.gateFlags(G);
     if (!three) G.cars = this.crossCars(G);
     return G;
+  },
+  ROUGH: 14,
+  /** 형식 고르기 — 대부분 트럼펫형. 나들목은 다섯에 하나, 분기점은 넷에 하나꼴로 다른 형식이고, 광장 터가 험한 자리가 그 몫을 먼저 가져간다. 노선(씨앗)이 같으면 늘 같다 */
+  pickForms(list) {
+    const rng = new RNG(this.road.seed * 6151 + 29), out = new Map();
+    for (const [kind, n, all] of [['ic', 5, ['diamond', 'clover', 'parclo']], ['jct', 4, ['clover', 'direct']]]) {
+      const L = list.filter((q) => q[1][0].inf.type === kind).map(([key, sites]) => ({ key, r: kind === 'ic' ? this.icGroup(key, kind, 'trumpet', sites, true) : 0, u: rng.next() })), bad = (q) => (q.r > this.ROUGH ? 1 : 0);
+      const m = Math.max(L.filter(bad).length, Math.floor(L.length / n + rng.next())); let K = [];
+      L.sort((a, b) => bad(b) - bad(a) || a.u - b.u).forEach((q, i) => {
+        // ★ 두 번째로 놓을 때는 처음 정한 형식 그대로 — 그 사이 도시가 땅을 골라, 다시 재면 답이 달라진다
+        const was = this.sdOf && this.sdOf.get(q.key); if (!K.length) K = all.slice();
+        out.set(q.key, was ? was.form : (this.formOf && this.formOf(kind)) || (i < m ? K.splice(Math.floor(rng.next() * K.length), 1)[0] : 'trumpet'));
+      });
+    }
+    return out;
+  },
+  /** 요금소 광장 터가 얼마나 험한가 [m] — 터 높이와 땅의 평균 차이. 물이면 깊이만큼 더한다 */
+  rough(G) {
+    const rd = this.road, T0 = rd._terr0 || rd.terrain.bind(rd), L = []; let s = 0;
+    for (let x = 200; x <= 600; x += 25) for (const w of [-50, 0, 50]) { const p = this.W(G, G.sd * x, w), z = T0(p[0], p[1]); L.push(z); s += Math.max(z, rd.waterZ + 1); }
+    const m = clamp(s / L.length, G.z0 - 8, G.z0 + 24); let e = 0; for (const z of L) e += Math.abs(z - m) + (z < rd.waterZ ? 12 : 0); return e / L.length;
   },
   /** 건너는 길의 종단 — 본선 위에서는 평평하고, 밖으로는 지형을 따르되 경사 lim 을 넘지 않는다.
       ★ 지형을 그대로 따르게 두면 먼 언덕을 수십 도로 오르내렸다. 높은 땅은 파서 맞춘다(levelPads) */
