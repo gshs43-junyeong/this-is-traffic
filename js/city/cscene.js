@@ -34,7 +34,8 @@ const CScene = {
     if (!this.dP) { this.dP = new Float32Array(3 * 120000); this.dC = new Uint8Array(4 * 120000); }
     this.dn = 0;
   },
-  initGL(gl) { PScene.initGL.call(this, gl); },
+  /* ★ cp · cc 는 도시만 쓴다 (보행자 · 신호 등화) — 주차장 쪽을 정리하다 지워져 보행자가 통째로 안 그려진 적이 있다 */
+  initGL(gl) { PScene.initGL.call(this, gl); this.buf.cp = gl.createBuffer(); this.buf.cc = gl.createBuffer(); },
 
   /* ---------- 고정 메쉬 ---------- */
   /** 고정 메쉬를 네모 조각(TILE m)으로 나눠 빚는다. ★ 조각마다 든 것들의 지문이 그대로면 다시 빚지 않는다 — 대도시에서 점 하나를
@@ -792,6 +793,7 @@ const CScene = {
   /* ---------- 프레임 ---------- */
   draw(ctx, W, H, cam, opt) {
     const sim = this.sim;
+    if (!Render.gl && Render.glCv) { ctx.clearRect(0, 0, W, H); return; }      // 문맥을 되찾는 중 — 하늘 판은 앞 장 그대로 둔다
     Render.pal = { amb: 1, haze: '#b8c4cf' };
     Render.drawDist = 6000;
     Render.setup(ctx, W, H, cam);
@@ -806,8 +808,8 @@ const CScene = {
       const b = dist < 420 ? this.blinkOf(v, t) : 0, L = CarGL.LAMP; addCar(v, dist, v.z < -4 ? 2 : 0, PNIGHT || v.z < -4, b ? (b > 0 ? L.bl : L.br) : 0);
     }
     for (const T of this.tiles.values()) if (T.still && T.still.length) { const d = Math.hypot(T.box.x - Render.cx, T.box.y - Render.cy) - T.box.hr; if (d < 260 && this.seen(T.box)) for (const c of T.still) { const e = Math.hypot(c[1] - Render.cx, c[2] - Render.cy, c[3] - Render.cz); if (e < 320) CarGL.add(...c, e); } }      // 주차빌딩 안에 세워 둔 차
-    if (sim && sim.ped) this.people(sim.ped, t);
-    if (sim) for (const hd of this.heads) this.headLamps(em, hd);
+    if (sim && sim.ped) safe('사람', () => this.people(sim.ped, t));
+    if (sim) safe('신호등', () => { for (const hd of this.heads) this.headLamps(em, hd); });
     // 지하차도 덮개 — 반투명 (안의 차가 비친다)
     ctx.globalAlpha = opt.edit ? 0.35 : 0.62; Render.layer = 1;
     for (const lid of this.lids) for (const q of lid) {

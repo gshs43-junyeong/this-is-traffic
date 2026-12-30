@@ -59,8 +59,9 @@ const App = {
       Render.onLost = () => {           // 문맥을 잃으면 캔버스 2D 로 계속 달린다
         document.body.classList.remove('gl');
         this.skyCtx = null;
-        UI.toast && UI.toast('그래픽 가속을 잃어 기본 렌더로 전환했습니다', 4);
+        UI.toast && UI.toast('그래픽 장치가 잠깐 끊겼습니다 — 되살리는 중', 4);
       };
+      Render.onBack = (cv) => { this.glCv = cv; document.body.classList.add('gl'); this.skyCtx = this.skyCv.getContext('2d', { alpha: false }); this.resize(); Render.enhance = !!this.cfg.gfx; UI.toast && UI.toast('화면을 되살렸습니다', 2.5); };
     } else {
       this.ctx = this.cv.getContext('2d', { alpha: false });
     }
@@ -76,7 +77,7 @@ const App = {
     this.resize();
     this.last = performance.now();
     setTimeout(() => { const k = document.getElementById('keys'); if (k) k.classList.add('fade'); }, 14000);
-    requestAnimationFrame((t) => this.loop(t));
+    frameLoop(this);
   },
 
   resize() {
@@ -784,7 +785,6 @@ const App = {
     if (this.showMap && this.frame % 3 === 0) UI.drawMap(this.mapCv, this);
     if (UI.open && this.frame % 30 === 0) UI.drawCharts();
     Sound.update(this);
-    requestAnimationFrame((t) => this.loop(t));
   },
 
   render() {

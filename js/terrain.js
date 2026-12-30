@@ -179,6 +179,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     if (gl && this.vg) for (const v of this.vg) gl.deleteBuffer(v.b);
     this.ch = new Map(); this.vg = [];
   },
+  forget() { this.ok = undefined; this.ibF = null; this.ch = new Map(); this.vg = []; this.vgTodo = this.first = true; },
   drop(c) { const gl = Render.gl; if (c.b) gl.deleteBuffer(c.b); if (c.tb) gl.deleteBuffer(c.tb); if (c.wb) gl.deleteBuffer(c.wb); },
   /** 그리기 등급 바꾸기 — 셰이더만 새로 만든다 (main.js adapt · 설정) */
   setTier(t) {
@@ -574,7 +575,7 @@ tier: 2,             // 2 높음 · 1 보통(간이 셰이더) · 0 가벼움(�
     gl.disable(gl.BLEND); gl.depthMask(false); gl.bindBuffer(gl.ARRAY_BUFFER, eco ? this.sg : this.sq); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 2, gl.FLOAT, false, 0, 0); off([lp]);
     gl.drawArrays(gl.TRIANGLES, 0, eco ? 2304 : 3); gl.depthMask(true);
     off([]);
-    if (this.ch.size > 1400) for (const [k, c] of this.ch) if (c.used < this.fr - 240) { this.drop(c); this.ch.delete(k); if (this.ch.size < 1100) break; }
+    const cap = R.lost ? 700 : 1400; if (this.ch.size > cap) for (const [k, c] of this.ch) if (c.used < this.fr - 240) { this.drop(c); this.ch.delete(k); if (this.ch.size < cap * 0.8) break; }
   },
   get(x0, y0, S, must) {
     const k = S + ':' + x0 + ':' + y0; let c = this.ch.get(k);

@@ -61,20 +61,28 @@ class CarMB {
     if (ax === 1) { this.decal(1, 1, C, col, mat, nu, nv, off); this.decal(1, -1, C, col, mat2 === undefined ? mat : mat2, nu, nv, off); }
     else { this.decal(ax, sg, C, col, mat, nu, nv, off); this.decal(ax, sg, C.map((c) => [-c[0], c[1]]), col, mat2 === undefined ? mat : mat2, nu, nv, off); }
   }
-  /** 바퀴 — 접지면 · 옆벽 · 휠살. y 는 바깥 면, sd 는 바깥 쪽 */
+  /** 바퀴 — 접지면 · 옆벽 · 휠살 · 안쪽 면. y 는 바깥 면, sd 는 바깥 쪽.
+      ★ 안쪽 면을 빼지 말 것 — 뒷면은 그리지 않으므로 차 밑으로 보이는 건너편 바퀴가 테두리만 남고 비쳐 보였다 */
   wheel(x, y, r, w, sd, q, st, dual) {
-    const n = q > 1 ? 16 : 8, P = (a, k, yy) => [x + Math.cos(a) * r * k, yy, r + Math.sin(a) * r * k], T = '#1b1c1f', o = [0, sd, 0], yi = y - sd * w; this.st = st ? 1 : 0;
+    const n = q > 1 ? 18 : q > 0 ? 12 : q ? 6 : 10, P = (a, k, yy) => [x + Math.cos(a) * r * k, yy, r + Math.sin(a) * r * k], T = '#1b1c1f', o = [0, sd, 0], yi = y - sd * w; this.st = st && q > 0 ? 1 : 0;
+    const disc = (m, k, yy, c, d, dec, e = 0) => this.face(Array.from({ length: m }, (_, i) => P((i + e) / m * TAU, k, yy)), c, CM.fix, null, d, dec);
+    if (q < 1) {      // 멀리 — 둥근 옆면 · 휠과 차 밑으로 나온 아래 반쪽만
+      disc(n, 1, y, T, o, 1); if (q < 0) return;
+      disc(6, 0.6, y + sd * 0.005, dual ? '#85898e' : '#94989d', o, 2);
+      for (let i = 5; i < 10; i++) this.face([P(i / 10 * TAU, 1, y), P((i + 1) / 10 * TAU, 1, y), P((i + 1) / 10 * TAU, 1, yi), P(i / 10 * TAU, 1, yi)], '#141517', CM.fix, [x, y, r]);
+      this.face(Array.from({ length: 6 }, (_, i) => P((5 + i) / 10 * TAU, 1, yi)), '#0f1012', CM.fix, null, [0, -sd, 0]); return;
+    }
+    const yr = q > 1 ? y - sd * (dual ? 0.10 : 0.03) : y, u = q > 1 ? sd * 0.02 : sd * 0.006, sp = dual ? 8 : 5, m = sp * 2;
     for (let i = 0; i < n; i++) {
       const a = i / n * TAU, b = (i + 1) / n * TAU;
       this.face([P(a, 1, y), P(b, 1, y), P(b, 1, yi), P(a, 1, yi)], '#141517', CM.fix, [x, y, r]);
-      if (q > 1) this.face([P(a, 1, y), P(b, 1, y), P(b, 0.68, y - sd * 0.012), P(a, 0.68, y - sd * 0.012)], T, CM.fix, null, o);
+      if (q > 1) this.face([P(a, 1, y), P(b, 1, y), P(b, 0.68, yr), P(a, 0.68, yr)], T, CM.fix, null, o);
     }
-    const yr = y - sd * (dual ? 0.10 : 0.03), k = q > 1 ? 0.68 : 1;
-    if (q > 1) {
-      const sp = dual ? 8 : 5, m = sp * 2; this.face(Array.from({ length: m }, (_, i) => P((i + 0.5) / m * TAU, 0.68, yr)), '#26282b', CM.fix, null, o);
-      for (let i = 0; i < sp; i++) { const a = i / sp * TAU + 0.3, h = dual ? 0.2 : 0.17; this.face([P(a - 0.42, 0.15, yr + sd * 0.02), P(a + 0.42, 0.15, yr + sd * 0.02), P(a + h, 0.66, yr + sd * 0.02), P(a - h, 0.66, yr + sd * 0.02)], dual ? '#8d9196' : '#a9adb2', CM.fix, null, o); }
-      this.face(Array.from({ length: 6 }, (_, i) => P(i / 6 * TAU, 0.2, yr + sd * 0.03)), '#6d7176', CM.fix, null, o);
-    } else { this.face(Array.from({ length: n }, (_, i) => P(i / n * TAU, k, y)), T, CM.fix, null, o); this.face(Array.from({ length: 6 }, (_, i) => P(i / 6 * TAU, 0.6, y + sd * 0.01)), '#83878c', CM.fix, null, o, 1); }
+    disc(n, 1, yi, '#101113', [0, -sd, 0]); disc(8, 0.6, yi - sd * 0.006, '#2b2d30', [0, -sd, 0], 1);      // 안쪽 — 옆벽과 휠 안통
+    if (q < 2) disc(n, 1, y, T, o);
+    disc(q > 1 ? n : m, 0.68, q > 1 ? yr : yr + u * 0.5, '#26282b', o, q > 1 ? 0 : 1);
+    for (let i = 0; i < sp; i++) { const a = i / sp * TAU + 0.3, h = dual ? 0.2 : 0.17; this.face([P(a - 0.42, 0.15, yr + u), P(a + 0.42, 0.15, yr + u), P(a + h, 0.66, yr + u), P(a - h, 0.66, yr + u)], dual ? '#8d9196' : '#a9adb2', CM.fix, null, o, q > 1 ? 0 : 2); }
+    disc(6, 0.2, yr + u * 1.5, '#6d7176', o, q > 1 ? 0 : 3);
     this.st = 0;
   }
   /** 매끈한 법선(접히는 각 crease 안에서 이웃 면과 섞는다)을 구하고 정점 · 색인을 만든다 */
@@ -130,9 +138,10 @@ function dotMesh(key, q) {
   for (const s of [-1, 1]) M.both([[s * (L + 0.01), W * 0.5, 0.6], [s * (L + 0.01), W * 0.95, 0.6], [s * (L + 0.01), W * 0.95, 0.85], [s * (L + 0.01), W * 0.5, 0.85]], '#ffffff', s > 0 ? CM.head : CM.tail, null, [s, 0, 0]);
   return M.done();
 }
-/* q: 2 가까이 · 1 중간 · 0 멀리 */
+/* q: 2 가까이 · 1 중간 · 0 멀리 · -1 아주 멀리(단면을 더 던다) */
 function carMeshOf(key, q) {
-  if (q < 0) return dotMesh(key, q);
+  if (q < -1) return dotMesh(key, q);
+  const far = q < 0; if (far) q = 0;
   const o = CAR_SPEC[key], M = new CarMB(), W = o.W, L = o.L / 2, ra = o.r + 0.062, BLK = '#15171a', GL = '#10151b';
   // 단면 — 바퀴집 자리에는 단면을 더 넣어 아래 모서리가 바퀴를 따라 돈다
   let S = o.S.map((s) => ({ x: s[0], zt: s[1], zs: s[2], zb: s[3], w: s[4], k: s[5] }));
@@ -140,9 +149,9 @@ function carMeshOf(key, q) {
   if (q) {
     const F = q > 1 ? [-1, -0.94, -0.78, -0.5, -0.18, 0.18, 0.5, 0.78, 0.94, 1] : [-1, -0.55, 0.55, 1], add = [];
     for (const c of o.ax) { for (const f of F) add.push(mid(c + f * ra)); if (q > 1) for (const e of [-1, 1]) add.push(mid(c + e * (ra + 0.004))); }
-    if (q < 2) S = S.filter((s, i) => s.k !== 'b' && (s.k !== 'd' || (i !== 1 && i !== S.length - 2)));
+    if (q < 2) S = S.filter((s, i) => s.k !== 'd' || (i !== 1 && i !== S.length - 2));
     S = S.concat(add).sort((a, b) => a.x - b.x).filter((s, i, A) => !i || s.x - A[i - 1].x > 0.0015);
-  } else S = S.filter((s, i) => s.k !== 'b' && (s.k !== 'd' || (i !== 1 && i !== S.length - 2)));
+  } else { S = S.filter((s, i) => s.k !== 'b' && (s.k !== 'd' || (i !== 1 && i !== S.length - 2))); if (far) { const A = S; S = A.filter((s, i) => !i || i > A.length - 3 || s.k !== A[i - 1].k || A[i + 1].k !== s.k); } }
   const cab = (i) => 'crb'.includes(S[i].k) || (i && 'crb'.includes(S[i - 1].k));       // 지붕이 있는 단면
   const wz = S.find((s) => s.k === 'w'), cw = S[S.findIndex((s, i) => i && S[i - 1].k === 'w' && s.k !== 'w')], gz = S.find((s) => s.k === 'g'), ge = S[S.findIndex((s, i) => i && S[i - 1].k === 'g' && s.k !== 'g')];
   const sec = (s, i) => {
@@ -156,12 +165,12 @@ function carMeshOf(key, q) {
     for (let j = 0; j < 5; j++) p.push([s.x, lerp(d[j][0], c[j][0], a), lerp(d[j][1], c[j][1], a)]);
     return p;
   };
-  const P = S.map(sec), rows = q > 1 ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : q ? [0, 2, 3, 4, 6, 8] : [0, 3, 5, 8];
+  const P = S.map(sec), rows = q > 1 ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : q ? (o.clad ? [0, 1, 2, 3, 4, 6, 8] : [0, 2, 3, 4, 6, 8]) : o.clad ? [0, 1, 3, 5, 8] : [0, 3, 5, 8];
   for (let i = 0; i + 1 < S.length; i++) {
     const A = P[i], B = P[i + 1], k = S[i].k, xm = (S[i].x + S[i + 1].x) / 2, ref = [xm, 0, (S[i].zs + S[i].zb) / 2];
     for (let r = 0; r + 1 < rows.length; r++) {
       const j = rows[r], e = rows[r + 1], cabin = 'crbwg'.includes(k); let col = 1, mat = CM.paint;
-      if (j < 2 && o.clad && (j === 0 || !q)) { col = '#2a2c2f'; mat = CM.fix; }
+      if (j === 0 && o.clad) { col = '#2a2c2f'; mat = CM.fix; }
       else if (j === 0) col = 0.86;
       else if (j === 3 && q && cabin && k !== 'g') { col = BLK; mat = CM.fix; }
       else if (cabin && (j === 4 || (!q && j === 3))) { if (k === 'r' || k === 'w' || (k === 'g' && 0)) { col = GL; mat = CM.glass; } else if (k === 'b') { col = '#0c0e11'; mat = CM.fix; } }
@@ -175,12 +184,14 @@ function carMeshOf(key, q) {
   M.freeze();
   const wr = o.r, front = 1, back = -1;
   // 바퀴와 바퀴집
-  if (q) for (const [i, x] of o.ax.entries()) {
-    for (const s of [1, -1]) { M.wheel(x, s * (W - 0.025), wr, 0.22, s, q, i === 0); }
-    const yi = W * 0.70, n = 8, A = []; for (let k = 0; k <= n; k++) { const a = Math.PI * k / n; A.push([x + Math.cos(a) * ra, o.r + Math.sin(a) * ra]); }
+  if (q) for (const x of o.ax) {
+    for (const s of [1, -1]) M.wheel(x, s * (W - 0.025), wr, 0.22, s, q, x > 0);
+    const yi = W * 0.70, n = q > 1 ? 10 : 6, A = []; for (let k = 0; k <= n; k++) { const a = Math.PI * k / n, R = ra + (k && k < n ? 0.006 : 0); A.push([x + Math.cos(a) * R, o.r + Math.sin(a) * R]); }
     M.both([...A.map((p) => [p[0], yi, p[1]]), [x - ra, yi, 0.16], [x + ra, yi, 0.16]], '#08090a', CM.fix, null, [0, 1, 0]);
-    if (q > 1) for (let k = 0; k < n; k++) M.both([[A[k][0], yi, A[k][1]], [A[k + 1][0], yi, A[k + 1][1]], [A[k + 1][0], W * 0.965, A[k + 1][1]], [A[k][0], W * 0.965, A[k][1]]], '#0a0b0c', CM.fix, null, [x - A[k][0], 0, o.r - A[k][1]]);
-  } else for (const x of o.ax) M.both([[x - wr, W + 0.005, 0], [x + wr, W + 0.005, 0], [x + wr * 0.8, W + 0.005, wr * 1.9], [x - wr * 0.8, W + 0.005, wr * 1.9]], '#17181a', CM.fix, null, [0, 1, 0]);
+    const yo = (p) => W * mid(p[0]).w * 0.984; A.unshift([x + ra, o.zb]); A.push([x - ra, o.zb]);      // 바퀴집 안벽 — 축보다 아래도 막는다(빼면 바퀴 뒤로 하늘이 비친다)
+    for (let k = 0; k + 1 < A.length; k++) M.both([[A[k][0], yi, A[k][1]], [A[k + 1][0], yi, A[k + 1][1]], [A[k + 1][0], yo(A[k + 1]), A[k + 1][1]], [A[k][0], yo(A[k]), A[k][1]]], '#0a0b0c', CM.fix, null, [x - (A[k][0] + A[k + 1][0]) / 2, 0, o.r - (A[k][1] + A[k + 1][1]) / 2]);
+  } else for (const x of o.ax) for (const s of [1, -1]) M.wheel(x, s * (W + 0.006), wr, 0.22, s, far ? -1 : 0);
+  if (!far) M.face([[-L + 0.2, -W * 0.92, o.zb + 0.02], [L - 0.2, -W * 0.86, o.zb + 0.02], [L - 0.2, W * 0.86, o.zb + 0.02], [-L + 0.2, W * 0.92, o.zb + 0.02]], '#0c0d0e', CM.fix, null, [0, 0, -1]);      // 밑판
   // 등 · 그릴 · 번호판
   const rect = (y, z0, z1) => [[-y, z0], [y, z0], [y, z1], [-y, z1]], H = o.head, T = o.tail, sub = (C, a, b) => [0, 1].map((e) => [lerp(C[0][0], C[1][0], e), lerp(lerp(C[0][1], C[3][1], a), lerp(C[1][1], C[2][1], a), e)]).concat([1, 0].map((e) => [lerp(C[3][0], C[2][0], e), lerp(lerp(C[0][1], C[3][1], b), lerp(C[1][1], C[2][1], b), e)]));
   const [gy, g0, g1, gy2] = o.grille;
@@ -246,7 +257,7 @@ function busMesh(q) {
   for (const [i, x] of AX.entries()) {
     const a = Array.from({ length: q > 1 ? 13 : 7 }, (_, k, A) => Math.PI * k / ((q > 1 ? 13 : 7) - 1)), R1 = r + 0.10;
     M.both([...a.map((t) => [x + Math.cos(t) * R1, W + 0.006, r + Math.sin(t) * R1]), [x - R1, W + 0.006, 0.33], [x + R1, W + 0.006, 0.33]], '#0a0b0c', CM.fix, null, [0, 1, 0], 1);
-    if (q) for (const s of [1, -1]) M.wheel(x, s * (W + 0.02), r, 0.32, s, q, i === 0, 1); else M.both([[x - r * 0.9, W + 0.01, 0], [x + r * 0.9, W + 0.01, 0], [x + r * 0.9, W + 0.01, r * 1.8], [x - r * 0.9, W + 0.01, r * 1.8]], '#17181a', CM.fix, null, [0, 1, 0]);
+    for (const s of [1, -1]) M.wheel(x, s * (W + 0.02), r, 0.32, s, q, i === 0, 1);
   }
   if (!q) { M.pair(0, 1, rect(0.72, 1.0, 0.70, 0.86), '#ffffff', CM.head); M.pair(0, -1, rect(0.98, 1.16, 0.95, 1.35), '#ffffff', CM.tail); M.decal(0, -1, rect(-0.85, 0.85, 2.0, 2.75), GL, CM.glass); return M.done(); }
   // 옆 — 유리 사이 기둥, 짐칸 문틈, 허리 띠
@@ -282,12 +293,11 @@ function tractorMesh(q) {
   const AX = [F - 1.42, F - 4.35, F - 5.45];
   M.box(F - 5.95, B + 0.02, -0.42, 0.42, 0.72, 1.0, '#2a2c2f', CM.fix, 'X'); if (q) { M.box(F - 5.3, F - 4.3, -0.5, 0.5, 1.0, 1.13, '#202225', CM.fix); for (const e of [1, -1]) M.box(F - 3.55, F - 2.35, e > 0 ? 0.62 : -1.18, e > 0 ? 1.18 : -0.62, 0.42, 0.98, e > 0 ? '#b7bbc0' : '#3a3d41', CM.fix, ''); M.box(F - 6.0, F - 5.92, -1.15, 1.15, 0.62, 0.80, '#24272a', CM.fix, ''); }
   for (const [i, x] of AX.entries()) {
-    if (q) for (const s of [1, -1]) { M.wheel(x, s * (i ? W - 0.02 : W + 0.012), r, i ? 0.52 : 0.32, s, q, i === 0, 1); if (i) M.box(x - 0.56, x + 0.56, s > 0 ? W - 0.62 : -W + 0.02, s > 0 ? W - 0.02 : -W + 0.62, 1.06, 1.09, '#17191b', CM.fix, ''); }
-    else M.both([[x - r, W + 0.01, 0], [x + r, W + 0.01, 0], [x + r, W + 0.01, r * 1.9], [x - r, W + 0.01, r * 1.9]], '#17181a', CM.fix, null, [0, 1, 0]);
+    for (const s of [1, -1]) { M.wheel(x, s * (i ? W - 0.02 : W + 0.012), r, i ? 0.52 : 0.32, s, q, i === 0, 1); if (i && q) M.box(x - 0.56, x + 0.56, s > 0 ? W - 0.62 : -W + 0.02, s > 0 ? W - 0.02 : -W + 0.62, 1.06, 1.09, '#17191b', CM.fix, ''); }
   }
   const R1 = r + 0.09; M.both([...Array.from({ length: 9 }, (_, k) => [AX[0] + Math.cos(Math.PI * k / 8) * R1, W + 0.006, r + Math.sin(Math.PI * k / 8) * R1]), [AX[0] - R1, W + 0.006, 0.35], [AX[0] + R1, W + 0.006, 0.35]], '#0a0b0c', CM.fix, null, [0, 1, 0], 1);
   M.pair(0, 1, rect(0.72, 1.10, 0.62, 0.82), '#ffffff', CM.head, q ? 3 : 1, 1);
-  if (!q) return M.done();
+  if (!q) { M.pair(1, 1, rect(F - 1.45, F - 0.50, 1.86, 2.70), GL, CM.glass); return M.done(); }
   M.pair(0, 1, rect(0.74, 1.14, 0.84, 0.90), '#ffffff', CM.bl, 3, 1, CM.br); M.decal(0, 1, [[-0.66, 0.70], [0.66, 0.70], [0.80, 1.62], [-0.80, 1.62]], '#14161a', CM.fix, 3, 1); if (q > 1) for (let z = 0.80; z < 1.6; z += 0.16) M.decal(0, 1, rect(-0.70, 0.70, z, z + 0.03), '#6a6f75', CM.fix, 2, 1, 0.014);
   M.decal(0, 1, rect(-0.36, 0.36, 1.66, 1.72), '#c6cacf', CM.fix, 1, 1); plateDec(M, 1, 0.50); for (const y of [-0.8, -0.3, 0.3, 0.8]) M.decal(0, 1, rect(y - 0.06, y + 0.06, 3.12, 3.17), '#ffb347', CM.lit, 1, 1);
   M.box(F - 0.10, F + 0.22, -1.12, 1.12, 2.80, 2.86, '#1a1d21', CM.fix, '');       // 햇빛 가리개
@@ -316,7 +326,7 @@ function trailerMesh(kind, q) {
     M.box(-L + 0.05, L - 1.2, -0.55, 0.55, 0.86, z0, '#2a2d30', CM.fix, 'Z');
   }
   // 바퀴 · 옆 가드 · 받침 다리 · 뒤 범퍼
-  for (const x of AX) if (q) for (const s of [1, -1]) M.wheel(x, s * (W - 0.03), r, 0.5, s, q, 0, 1); else M.both([[x - r, W - 0.02, 0], [x + r, W - 0.02, 0], [x + r, W - 0.02, r * 1.9], [x - r, W - 0.02, r * 1.9]], '#17181a', CM.fix, null, [0, 1, 0]);
+  for (const x of AX) for (const s of [1, -1]) M.wheel(x, s * (W - 0.03), r, 0.5, s, q, 0, 1);
   M.box(-L - 0.02, -L + 0.10, -1.18, 1.18, 0.50, 0.66, '#1f2225', CM.fix, ''); const TL = new CarMB(); TL.S = [[[-L - 0.02, -2, 0], [-L - 0.02, 2, 0], [-L - 0.02, 2, 3], [-1, 0, 0]], [[-L - 0.02, -2, 0], [-L - 0.02, 2, 3], [-L - 0.02, -2, 3], [-1, 0, 0]]]; TL.f = M.f;
   if (q) { M.box(-L - 0.01, -L + 0.06, -1.2, 1.2, 0.86, 1.12, '#1f2225', CM.fix, ''); for (const e of [1, -1]) { for (const z of [0.52, 0.80]) M.box(-2.2, 3.4, e > 0 ? W - 0.10 : -W + 0.06, e > 0 ? W - 0.06 : -W + 0.10, z, z + 0.11, '#aeb3b8', CM.fix, ''); M.box(3.9, 4.05, e * 0.72 - 0.07, e * 0.72 + 0.07, 0.32, 1.1, '#3a3d41', CM.fix, ''); } }
   TL.pair(0, -1, rect(0.80, 1.14, 0.92, 1.06), '#ffffff', CM.tail); if (q) { TL.pair(0, -1, rect(0.58, 0.76, 0.92, 1.06), '#ffffff', CM.bl, 1, 1, CM.br); TL.pair(0, -1, rect(0.44, 0.55, 0.92, 1.06), '#ffffff', CM.rev); plateDec(TL, -1, 0.98);
@@ -336,17 +346,27 @@ function porterMesh(q, van) {
   else for (const e of [1, -1]) M.box(-F, B - 0.10, e > 0 ? W - 0.04 : -W, e > 0 ? W : -W + 0.04, 0.86, 1.24, 1, CM.paint, 'z'); if (!van) { M.box(-F, -F + 0.04, -W, W, 0.86, 1.24, 0.96, CM.paint, 'z'); M.box(B - 0.16, B - 0.10, -W, W, 0.86, 1.78, '#5b6066', CM.fix, 'z');
   const Y = [[W - 0.10, 0.9], [W - 0.12, 1.30], [W - 0.34, 1.52], [0, 1.60]], x0 = -F + 0.25, x1 = B - 0.4; for (let k = 0; k < 3; k++) { const a = Y[k], b = Y[k + 1]; M.both([[x0, a[0], a[1]], [x1, a[0], a[1]], [x1, b[0], b[1]], [x0, b[0], b[1]]], '#4d6a5c', CM.fix, [0, 0, 1]); for (const [x, d] of [[x0, -1], [x1, 1]]) M.both([[x, 0, a[1]], [x, a[0], a[1]], [x, b[0], b[1]], [x, 0, b[1]]], '#466153', CM.fix, null, [d, 0, 0]); } }      // 덮개 씌운 짐
   if (q > 1 && !van) for (let x = -F + 0.8; x < B - 0.3; x += 0.8) for (const e of [1, -1]) M.box(x, x + 0.04, e > 0 ? W : -W - 0.012, e > 0 ? W + 0.012 : -W, 0.88, 1.22, 0.7, CM.paint, 'zZ');
-  for (const [i, x] of [F - 0.78, -1.32].entries()) { const R1 = r + 0.07; if (!i) M.both([...Array.from({ length: 9 }, (_, k) => [x + Math.cos(Math.PI * k / 8) * R1, W + 0.005, r + Math.sin(Math.PI * k / 8) * R1]), [x - R1, W + 0.005, 0.25], [x + R1, W + 0.005, 0.25]], '#0a0b0c', CM.fix, null, [0, 1, 0], 1); if (q) for (const s of [1, -1]) M.wheel(x, s * (W + (i ? -0.06 : 0.01)), r, i ? 0.34 : 0.2, s, q, !i, 0); else M.both([[x - r, W + 0.01, 0], [x + r, W + 0.01, 0], [x + r, W + 0.01, r * 1.9], [x - r, W + 0.01, r * 1.9]], '#17181a', CM.fix, null, [0, 1, 0]); }
+  for (const [i, x] of [F - 0.78, -1.32].entries()) { const R1 = r + 0.07; if (!i) M.both([...Array.from({ length: 9 }, (_, k) => [x + Math.cos(Math.PI * k / 8) * R1, W + 0.005, r + Math.sin(Math.PI * k / 8) * R1]), [x - R1, W + 0.005, 0.25], [x + R1, W + 0.005, 0.25]], '#0a0b0c', CM.fix, null, [0, 1, 0], 1); for (const s of [1, -1]) M.wheel(x, s * (W + (i ? -0.06 : 0.01)), r, i ? 0.34 : 0.2, s, q, !i, 0); }
   M.pair(0, 1, rect(0.50, 0.78, 0.60, 0.78), '#ffffff', CM.head, 2, 1); const D = new CarMB(); D.S = [[[-F, -2, 0], [-F, 2, 0], [-F, 2, 3], [-1, 0, 0]], [[-F, -2, 0], [-F, 2, 3], [-F, -2, 3], [-1, 0, 0]]]; D.f = M.f; M.box(-F - 0.005, -F + 0.03, -0.84, 0.84, 0.50, 0.72, '#1f2225', CM.fix, 'X'); D.pair(0, -1, rect(0.58, 0.82, 0.55, 0.69), '#ffffff', CM.tail);
   if (q) { M.pair(0, 1, rect(0.50, 0.80, 0.50, 0.57), '#ffffff', CM.bl, 2, 1, CM.br); M.decal(0, 1, rect(-0.44, 0.44, 0.60, 0.74), '#14171a', CM.fix, 2, 1); D.pair(0, -1, rect(0.44, 0.56, 0.55, 0.69), '#ffffff', CM.bl, 1, 1, CM.br); plateDec(M, 1, 0.38); plateDec(D, -1, 0.62); for (const e of [1, -1]) M.box(F - 0.42, F - 0.30, e > 0 ? W + 0.02 : -W - 0.20, e > 0 ? W + 0.20 : -W - 0.02, 1.18, 1.50, '#17191c', CM.fix, ''); if (q > 1) M.pair(1, 1, rect(B + 0.30, B + 0.312, 0.5, 1.75), 0.5, CM.paint, 1, 4); }
+  return M.done();
+}
+
+/** 아주 먼 큰 차 — 몇 화소뿐이라 상자와 유리만 (예전에는 1 km 밖에서도 200 면씩 썼다) */
+function farBig(type) {
+  const M = new CarMB(), W = 1.245, T = type === 'tractor', B = type === 'bus', [a, b, z0, z1] = B ? [-6, 6, 0.3, 3.3] : T ? [0.72, 3, 0.3, 3.6] : [-6.85, 6.85, 0.7, type === 'tank' ? 3.5 : 3.98];
+  M.box(a, b, -W, W, z0, z1, 1, CM.paint);
+  if (T || B) M.face([[b + 0.02, -W * 0.95, 1.6], [b + 0.02, W * 0.95, 1.6], [b + 0.02, W * 0.95, 2.8], [b + 0.02, -W * 0.95, 2.8]], '#0f141a', CM.glass, null, [1, 0, 0], 1);
+  if (B) M.both([[a + 0.3, W + 0.02, 1.4], [b - 0.3, W + 0.02, 1.4], [b - 0.3, W + 0.02, 2.6], [a + 0.3, W + 0.02, 2.6]], '#0f141a', CM.glass, null, [0, 1, 0], 1);
+  if (!T) M.both([[a - 0.02, W * 0.75, 0.9], [a - 0.02, W, 0.9], [a - 0.02, W, 1.2], [a - 0.02, W * 0.75, 1.2]], '#ffffff', CM.tail, null, [-1, 0, 0], 1);
   return M.done();
 }
 
 /* ---------- 차종 표 ---------- */
 const CAR_TYPES = {
   sedan: { build: (q) => carMeshOf('sedan', q), ax: [1.41, 0.80], sh: [2.36, 0.90] }, suv: { build: (q) => carMeshOf('suv', q), ax: [1.40, 0.82], sh: [2.35, 0.92] }, mini: { build: (q) => carMeshOf('mini', q), ax: [1.22, 0.68], sh: [1.8, 0.79] }, van: { build: (q) => carMeshOf('van', q), ax: [1.62, 0.88], sh: [2.57, 0.98] },
-  porter: { build: (q) => (q < 0 ? dotMesh('porter', q) : porterMesh(q)), ax: [1.78, 0.78], sh: [2.55, 0.85] }, porterV: { build: (q) => (q < 0 ? dotMesh('porter', q) : porterMesh(q, 1)), ax: [1.78, 0.78], sh: [2.55, 0.85] }, bus: { build: (q) => busMesh(Math.max(0, q)), ax: [3.35, 1.1], sh: [6, 1.22] }, tractor: { build: (q) => tractorMesh(Math.max(0, q)), ax: [1.58, 1.1], sh: [3, 1.2] },
-  wing: { build: (q) => trailerMesh('wing', Math.max(0, q)), ax: [0, 0], sh: [6.85, 1.22] }, cont: { build: (q) => trailerMesh('cont', Math.max(0, q)), ax: [0, 0], sh: [6.85, 1.22] }, tank: { build: (q) => trailerMesh('tank', Math.max(0, q)), ax: [0, 0], sh: [6.7, 1.1] },
+  porter: { build: (q) => (q < -1 ? dotMesh('porter', q) : porterMesh(Math.max(0, q))), ax: [1.78, 0.78], sh: [2.55, 0.85] }, porterV: { build: (q) => (q < -1 ? dotMesh('porter', q) : porterMesh(Math.max(0, q), 1)), ax: [1.78, 0.78], sh: [2.55, 0.85] }, bus: { build: (q) => (q < -1 ? farBig('bus') : busMesh(Math.max(0, q))), ax: [3.35, 1.1], sh: [6, 1.22] }, tractor: { build: (q) => (q < -1 ? farBig('tractor') : tractorMesh(Math.max(0, q))), ax: [1.58, 1.1], sh: [3, 1.2] },
+  wing: { build: (q) => (q < -1 ? farBig('wing') : trailerMesh('wing', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, cont: { build: (q) => (q < -1 ? farBig('cont') : trailerMesh('cont', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, tank: { build: (q) => (q < -1 ? farBig('tank') : trailerMesh('tank', Math.max(0, q))), ax: [0, 0], sh: [6.7, 1.1] },
 };
 /* 등 자리 — 번짐(glow)을 얹을 곳. [앞 x, 앞 y, 앞 z, 뒤 x, 뒤 y, 뒤 z] */
 const CAR_LAMPS = { sedan: [2.30, 0.60, 0.665, -2.34, 0.62, 0.86], suv: [2.30, 0.64, 0.81, -2.33, 0.67, 0.98], mini: [1.72, 0.56, 0.70, -1.79, 0.64, 0.89], van: [2.52, 0.67, 0.78, -2.56, 0.75, 0.98], porter: [2.5, 0.64, 0.70, -2.56, 0.70, 0.62], porterV: [2.5, 0.64, 0.70, -2.56, 0.70, 0.62], bus: [5.95, 0.85, 0.82, -5.98, 1.03, 1.34], tractor: [2.95, 0.90, 0.72, -3, 0, 0], wing: [0, 0, 0, -6.87, 0.97, 0.99], cont: [0, 0, 0, -6.87, 0.97, 0.99], tank: [0, 0, 0, -6.87, 0.97, 0.99] };
@@ -355,21 +375,23 @@ const CAR_LAMPS = { sedan: [2.30, 0.60, 0.665, -2.34, 0.62, 0.86], suv: [2.30, 0
 const CarGL = {
   LAMP: { tail: 1, brake: 2, bl: 4, br: 8, head: 16, rev: 32 },
   N: 14, q: new Map(), rgb: new Map(),
-  near: 36, mid: 85, far: 240, k: 1,        // 거리 단계 (m) — 셈이 적은 등급은 당긴다
+  near: 50, mid: 135, far: 420, k: 1,        // 거리 단계 (m) — 셈이 적은 등급은 당긴다
   begin() {
     // ★ 삼각형 예산 — 막힌 길 · 만차 주차장처럼 차가 몰리면 단계를 당겨 셈을 묶는다. 그래서 차가 몇 대든 프레임이 떨어지지 않는다
     //   화면이 50 fps 아래로 내려가도 당긴다(바닥이 있어 눈앞의 차는 늘 자세하다)
-    const B = this.eco() ? 60e3 : 220e3, t = this.tris || 0, now = performance.now(), d = Math.min(100, now - (this.t0 || now)); this.t0 = now; this.ft = lerp(this.ft || 16, d, 0.06); if (this.ft > 21) this.slow = Math.max(0.4, (this.slow || 1) * 0.985); else if (this.ft < 18) this.slow = Math.min(1, (this.slow || 1) * 1.004);
+    const B = this.eco() ? 28e3 : 300e3, t = this.tris || 0, now = performance.now(), d = Math.min(100, now - (this.t0 || now)); this.t0 = now; this.ft = lerp(this.ft || 16, d, 0.06); if (this.ft > 21) this.slow = Math.max(0.6, (this.slow || 1) * 0.985); else if (this.ft < 18) this.slow = Math.min(1, (this.slow || 1) * 1.004);
     this.k = t > B ? Math.max(0.12, this.k * Math.max(0.8, B / t)) : t < B * 0.6 ? Math.min(1, this.k * 1.04) : this.k;
-    for (const b of this.q.values()) b.n = 0; const R = Render; this.ec = (this.eco() ? 0.55 : 1) * this.k * (this.slow || 1) * clamp(R.focal / 800, 0.5, 1.4);      // 화면에서 같은 크기로 보일 때 같은 단계
-    this.dots = this.eco() ? 260 : 1e9; this.tx = R.W / 2 / R.focal; this.ty = R.H / 2 / R.focal; this.rx = 9 * Math.hypot(1, this.tx); this.ry = 9 * Math.hypot(1, this.ty);
+    for (const b of this.q.values()) b.n = 0; const R = Render; this.ec = (this.eco() ? 0.5 : 1) * this.k * (this.slow || 1) * clamp(R.focal / 800, 0.5, 1.4);      // 화면에서 같은 크기로 보일 때 같은 단계
+    this.fl = this.k > 0.5 ? (this.eco() ? 34 : 48) : 24;
+    this.dots = this.eco() ? 260 : 950; this.tx = R.W / 2 / R.focal; this.ty = R.H / 2 / R.focal; this.rx = 9 * Math.hypot(1, this.tx); this.ry = 9 * Math.hypot(1, this.ty);
   },
   col(c) { let v = this.rgb.get(c); if (v === undefined) { const [r, g, b] = c[0] === '#' ? hexRgb(c) : c.match(/\d+/g).slice(0, 3).map(Number); this.rgb.set(c, v = (r | g << 8 | b << 16 | 255 << 24) >>> 0); } return v; },
   /** 차 한 대. pitch: 앞이 들리면 +, roll: 왼쪽이 들리면 +. lamp: LAMP 비트. dim: 굴 조도(0 이면 바깥), cover: 0 열림 · 1 지붕 아래 · 2 지하 */
   add(type, x, y, z, hdg, pitch, roll, color, lamp, steer, dim, cover, dist, kk = 1) {
+    if (!CAR_TYPES[type] || !color) return oops('차', new Error('모르는 차 ' + type + ' ' + color));      // 줄에 섞이면 그 장의 차가 모두 안 그려진다
     const R = Render, X = x - R.cx, Y = y - R.cy, Z = z - R.cz, w = X * R.fx + Y * R.fy + Z * R.fz; if (w < -9) return;
     if (Math.abs(X * R.rx + Y * R.ry + Z * R.rz) > w * this.tx + this.rx || Math.abs(X * R.ux + Y * R.uy + Z * R.uz) > w * this.ty + this.ry) return;      // 화면 밖
-    const ec = this.ec * kk, lod = dist < Math.max(this.near * ec, 8 * kk) ? 2 : dist < Math.max(this.mid * ec, this.k > 0.5 ? 34 * kk : 0) ? 1 :      // 느린 기기에서도 눈앞의 차는 바퀴가 온전하다
+    const ec = this.ec * kk, lod = dist < Math.max(this.near * ec, 14 * kk) ? 2 : dist < Math.max(this.mid * ec, this.fl * kk) ? 1 :      // 느린 기기에서도 눈앞의 차는 바퀴가 온전하다
       dist < this.far * ec ? 0 : dist < this.dots ? -1 : -2, k = type + lod;
     let b = this.q.get(k); if (!b) this.q.set(k, b = { type, lod, n: 0, f: new Float32Array(this.N * 16), u: null }); if (!b.u) b.u = new Uint32Array(b.f.buffer);
     if ((b.n + 1) * this.N > b.f.length) { const f = new Float32Array(b.f.length * 2); f.set(b.f); b.f = f; b.u = new Uint32Array(f.buffer); }
@@ -378,6 +400,8 @@ const CarGL = {
     f[o++] = x - R.cx; f[o++] = y - R.cy; f[o++] = z - R.cz; f[o++] = ch * cp; f[o++] = sh * cp; f[o++] = sp; f[o++] = -sh * cr + ux * sr; f[o++] = ch * cr + uy * sr; f[o++] = cp * sr;
     f[o++] = dim; f[o++] = lamp; f[o++] = steer; f[o++] = cover; b.u[o] = this.col(color);
   },
+  /** 문맥을 잃었다 — GPU 에 둔 것을 잊고 다음 장에 다시 올린다 */
+  forget() { this.P = {}; this.M = {}; this.X = undefined; this.sb = null; this.q.clear(); },
   eco() { return typeof HwyTerra !== 'undefined' && Render.gpuFog && HwyTerra.eco; },
   /** soft: 빛을 정점에서 셈한다 — 가까운 차만 화소마다 셈하고, 열 몇 화소짜리 먼 차는 정점이면 충분하다 */
   prog(gl, soft) {

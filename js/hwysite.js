@@ -134,7 +134,7 @@ Object.assign(HwyFx, {
   /* ---------- 붓 ---------- */
   /** 햇빛 셈을 거치지 않는 바닥색 — 저녁 · 밤에는 어둡게 (그냥 두면 밤에 잔디 테두리만 환했다) */
   /** 밤 색 · 낮 색 — 저녁은 그 사이 */
-  tone(n, c) { const t = this.sc.timeOfDay; return t === 'night' ? n : t === 'dusk' ? mixHex(n, c, 0.4) : c; },
+  tone(n, c) { const t = this.sc.timeOfDay; return t === 'night' ? n : t === 'dusk' ? (typeof n === 'number' ? lerp(n, c, 0.4) : mixHex(n, c, 0.4)) : c; },      // 색 또는 밝기 배수
   dim(c) { const t = this.sc.timeOfDay; return t === 'night' ? shade(c, 0.36) : t === 'dusk' ? shade(c, 0.7) : c; },
   /** 바깥을 보는 면 — 햇빛을 받은 색으로. c: 몸 가운데(바깥 쪽을 가른다) */
   face(pts, col, c, d) {

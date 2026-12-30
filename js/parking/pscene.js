@@ -547,6 +547,7 @@ const PScene = {
   /* ---------- 프레임 ---------- */
   draw(ctx, W, H, cam, opt) {
     const G = this.G, sim = this.sim;
+    if (!Render.gl && Render.glCv) { ctx.clearRect(0, 0, W, H); return; }      // 문맥을 되찾는 중 — 하늘 판은 앞 장 그대로 둔다
     Render.pal = { amb: 1, haze: '#b8c4cf' };
     Render.drawDist = 5000;
     Render.setup(ctx, W, H, cam);

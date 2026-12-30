@@ -92,7 +92,7 @@ class ParkSim {
   /** 통로 고장 — 통로를 달리던 차 한 대가 2~4 분 비상등을 켜고 선다 */
   incident() {
     if (this.brokenCar) return null;
-    const c = this.act.filter((v) => v.mode === 'drive' && v.inside && v.v > 0.5 && v.edge && (v.edge.kind === 'loop' || v.edge.kind === 'aisle'));
+    const c = (this.act || this.cars).filter((v) => v.mode === 'drive' && v.inside && v.v > 0.5 && v.edge && (v.edge.kind === 'loop' || v.edge.kind === 'aisle'));
     if (!c.length) return null;
     const v = this.rng.pick(c);
     v.broken = true; v.brokenUntil = this.time + this.rng.range(120, 240); v.blink = 2;

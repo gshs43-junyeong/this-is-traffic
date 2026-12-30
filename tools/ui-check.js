@@ -5,7 +5,9 @@ const { chromium } = require('playwright');
 const BASE = process.argv[2] || 'http://127.0.0.1:8765';
 let pass = 0, fail = 0;
 (async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const run=async(pg,o,f)=>{const c=await b.newContext(o);const p=await c.newPage();p.on('pageerror',e=>{fail++;console.log(pg,'오류',e.message);});await p.goto(BASE+'/'+pg);await p.waitForTimeout(3000);const ok=(n,v)=>{if(v)pass++;else{fail++;console.log('실패',pg,o.isMobile?'(휴대폰)':'',n);}};try{await f(p,ok);}catch(e){fail++;console.log('실패',pg,e.message.split('\n')[0]);}await c.close();};
+const run=async(pg,o,f)=>{const c=await b.newContext(o);const p=await c.newPage();p.on('pageerror',e=>{fail++;console.log(pg,'오류',e.message);});await p.goto(BASE+'/'+pg);await p.waitForTimeout(3000);const ok=(n,v)=>{if(v)pass++;else{fail++;console.log('실패',pg,o.isMobile?'(휴대폰)':'',n);}};try{await f(p,ok);}catch(e){fail++;console.log('실패',pg,e.message.split('\n')[0]);}
+/* ★ 그리기 오류는 safe() 가 삼켜 pageerror 로 안 나온다 — 적어 둔 표와 GL 오류를 따로 본다 */
+const bad=await p.evaluate(()=>{const g=typeof Render!=='undefined'&&Render.gl,e=g&&!g.isContextLost()?g.getError():0,o=typeof oopsLog!=='undefined'?[...oopsLog.keys()]:[];return e?[...o,'GL '+e]:o;}).catch(()=>[]);ok('그리기 오류 '+bad.join(' / ').slice(0,200),!bad.length);await c.close();};
 const D={viewport:{width:1440,height:810}},M={viewport:{width:390,height:780},isMobile:true,hasTouch:true};
 await Promise.all([
 run('index.html',D,async(p,ok)=>{const e=(s)=>p.evaluate(s);

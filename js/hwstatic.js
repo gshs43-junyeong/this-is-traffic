@@ -31,7 +31,7 @@ const HwStatic = {
     R.cx = org[0]; R.cy = org[1]; R.cz = org[2]; R.rx = 1; R.ry = R.rz = 0; R.uy = 1; R.ux = R.uz = 0; R.fz = 1; R.fx = R.fy = 0;
     R.bOp = S.op; R.bTr = S.tr; R.layer = 0; R.grain = false;
     const rec = R.rec = { D, tex: [], marks: [], lamps: [], pools: [], cars: [] };
-    try { fn(); } finally { R.rec = null; for (const k of K) R[k] = sv[k]; }
+    try { fn(); } catch (e) { oops('굽기', e); } finally { R.rec = null; for (const k of K) R[k] = sv[k]; }
     const dim = rec.dim;      // 굴 안의 어둠 (tunnel.js dimmer). 새하얀 면은 등이라 그대로 둔다
     if (rec.tex.length > 1) rec.tex.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);      // 같은 그림끼리 — 한 번에 그린다
     const gl = R.gl, out = { org, tex: rec.tex, marks: rec.marks, lamps: rec.lamps, pools: rec.pools, cars: rec.cars, n: S.op.n, b: null, tb: null, r: 1, c: [0, 0, 0] };
@@ -57,8 +57,10 @@ const HwStatic = {
     }
     return out;
   },
-  free(m) { const gl = Render.gl; if (m.b) gl.deleteBuffer(m.b); if (m.tb) gl.deleteBuffer(m.tb); },
+  free(m) { const gl = Render.gl; if (!gl) return; if (m.b) gl.deleteBuffer(m.b); if (m.tb) gl.deleteBuffer(m.tb); },
   clear() { if (this.mesh) for (const m of this.mesh.values()) this.free(m); this.mesh = new Map(); this.items = null; },
+
+  forget() { this.pS = this.pT = null; this.mesh = new Map(); this.list = null; this.fresh = true; },
 
   /* ---------- 조각 목록 ---------- */
   sync(sc) {
@@ -144,7 +146,8 @@ const HwStatic = {
       //    저사양에서는 등이 떨어진 구역의 가까운 빛만 — 촘촘한 구역은 구운 벽 색이 이미 밝다
       if (m.d < 110) for (const k of m.pools) { if (eco && k[6] < 2) continue; const z = R.depth(k[0][0], k[0][1], k[0][2]), f = 1 - smoothstep(eco ? (z - 22) / 22 : (z - 50) / 60); if (z > -12 && f > 0.02) R.pool(k[0], k[1], k[2], k[3], k[4], k[5] * f); }
     }
-    if (this.mesh.size > 700) for (const [k, m] of this.mesh) if (m.used < this.fr - 300) { this.free(m); this.mesh.delete(k); if (this.mesh.size < 550) break; }
+    const cap = R.lost ? 380 : 700;      // 한 번 문맥을 잃은 기기는 그림 기억이 모자란 것이다 — 덜 쌓아 둔다
+    if (this.mesh.size > cap) for (const [k, m] of this.mesh) if (m.used < this.fr - 300) { this.free(m); this.mesh.delete(k); if (this.mesh.size < cap * 0.8) break; }
   },
   draw(gl, n, F) {
     const L = this.list; if (!L || !L.length) return;

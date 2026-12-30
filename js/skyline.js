@@ -348,6 +348,7 @@ const HwyCity = {
     gl.enable(gl.CULL_FACE); gl.frontFace(gl.CCW); gl.cullFace(gl.BACK); this.pass(gl, n, F, sc, day && this.PE || this.P, L);
     gl.disable(gl.CULL_FACE);
   },
+  forget() { this.P = this.PE = null; for (const t of this.tiles || []) { t.b = null; t.done = false; } this.first = true; },
   pass(gl, n, F, sc, P, L) {
     const R = Render, U = (k) => R._uni(P, k), W = gl.canvas.width, H = gl.canvas.height; gl.useProgram(P); HwyTerra.uniEnv(P);
     gl.uniform2f(U('f'), R.focal / (W / 2), R.focal / (H / 2)); gl.uniform2f(U('d'), (F + n) / (F - n), -2 * F * n / (F - n)); gl.uniform1f(U('night'), sc.timeOfDay === 'night' ? 1 : sc.timeOfDay === 'dusk' ? 0.55 : 0);

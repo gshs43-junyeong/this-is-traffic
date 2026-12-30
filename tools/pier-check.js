@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
   const one = async (seed) => {
     const p = await b.newPage({ viewport: { width: 300, height: 200 } });
     p.on('pageerror', (e) => { console.log('ERR', e.message); bad++; });
+    p.on('console', (m) => { if (m.type() === 'error' && m.text().startsWith('[')) { console.log('ERR', m.text().slice(0, 200)); bad++; } });      // safe() 가 삼킨 그리기 오류
     await p.goto((process.env.URL || 'http://localhost:8765') + '/index.html'); await p.waitForTimeout(1000);
     const r = await p.evaluate(async (seed) => {
       App.cfg.seed = seed; App.rebuild(); await new Promise((r) => setTimeout(r, 900)); App.loop = () => {};

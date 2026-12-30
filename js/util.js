@@ -154,6 +154,19 @@ function mmss(sec) { sec = Math.max(0, Math.round(sec)); return Math.floor(sec /
 /** 미터 -> "12.4km" / "830m" */
 function distStr(m) { return m >= 1000 ? fmt1(m / 1000) + 'km' : Math.round(m / 10) * 10 + 'm'; }
 
+/* ---------- 오류 한 번에 그림이 멈추지 않게 ---------- */
+/** 같은 오류는 한 번만 적는다 (검사 도구가 oopsLog 를 읽는다) */
+const oopsLog = new Map();
+function oops(tag, e) { const k = tag + ': ' + (e && e.message || e), n = (oopsLog.get(k) || 0) + 1; oopsLog.set(k, n); if (n === 1) console.error('[' + tag + ']', e); }
+function safe(tag, fn) { try { fn(); return true; } catch (e) { oops(tag, e); return false; } }
+/** ★ 다음 장을 먼저 예약하고 나서 그린다 — 맨 끝에서 예약하면 오류 한 번에 고리가 끊겨, 단추는 눌리는데 그림만 영영 멈춘다.
+    같은 자리에서 두 초 넘게 계속 터지면 장면을 새로 짓는다 */
+function frameLoop(app) {
+  let bad = 0;
+  const tick = (t) => { requestAnimationFrame(tick); if (safe('장면', () => app.loop(t))) bad = 0; else if (++bad % 120 === 0) safe('다시 짓기', () => app.rebuild()); };
+  requestAnimationFrame(tick);
+}
+
 /* ---------- 색 ---------- */
 function mixHex(h1, h2, t) {
   const a = parseInt(h1.slice(1), 16), b = parseInt(h2.slice(1), 16);

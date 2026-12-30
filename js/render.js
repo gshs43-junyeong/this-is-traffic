@@ -119,7 +119,7 @@ const Render = {
   },
   initGL(canvas) {
     let gl = null;
-    this.sw = this.probe();
+    if (this.sw === undefined) this.sw = this.probe();
     try { gl = canvas.getContext('webgl', { alpha: true, antialias: !this.sw, premultipliedAlpha: true, depth: true }); } catch (e) { gl = null; }
     if (!gl) return false;
     const sh = (type, src) => {
@@ -153,8 +153,30 @@ const Render = {
     this.bGl = mk(); this.bGl.q = new Float32Array(2 * 65536);
     this.colCache = new Map();
     this.texCache = new Map(); this.texQ = new Map();
-    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.gl = null; if (this.onLost) this.onLost(); });
+    this.glCv = canvas;
+    if (!canvas._wired) {
+      canvas._wired = true;
+      canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (canvas !== this.glCv) return; this.gl = null; this.lost = (this.lost || 0) + 1; if (this.onLost) this.onLost(); this.waitBack(1500); });
+      canvas.addEventListener('webglcontextrestored', () => { if (canvas === this.glCv && !this.gl) this.revive(canvas); });
+    }
     return true;
+  },
+  /** ★ 문맥을 잃으면(기억 부족 · 절전 · 드라이버 재시작) 되살린다. 브라우저가 돌려주지 않으면 판을 새로 갈아 끼운다 —
+      예전에는 잃은 채로 두어 3D 가 사라지고 하늘만 남았다 */
+  waitBack(ms) {
+    clearTimeout(this._wt);
+    this._wt = setTimeout(() => {
+      if (this.gl) return;
+      if (document.hidden) return this.waitBack(1000);      // 뒤에 가려진 동안은 받아도 곧 다시 잃는다
+      const old = this.glCv, cv = old.cloneNode(false); old.replaceWith(cv);
+      if (!this.revive(cv)) this.waitBack(Math.min(ms * 2, 30000));
+    }, ms);
+  },
+  revive(canvas) {
+    this.pHwy = this.pTexF = null; this._fxOk = this._an = undefined; this.fxT = null;
+    let ok = false; safe('되살리기', () => { ok = this.initGL(canvas); }); if (!ok) { this.gl = null; this.glCv = canvas; return false; }
+    for (const m of [typeof HwyTerra !== 'undefined' && HwyTerra, typeof HwStatic !== 'undefined' && HwStatic, typeof HwyCity !== 'undefined' && HwyCity, CarGL]) if (m && m.forget) m.forget();
+    clearTimeout(this._wt); if (this.onBack) this.onBack(canvas); return true;
   },
   /** '#rgb' · '#rrggbb' · '#rrggbbaa' · 'rgb()' · 'rgba()' -> [r,g,b,a] (0~255). 같은 문자열은 다시 풀지 않는다 */
   color(str) {
@@ -646,9 +668,10 @@ const Scene = {
     if (typeof HwyFx !== 'undefined' && sc.road.ics) HwyFx.sync(sc);
     if (G) { HwyTerra.attach(sc.road, sc.corrA, sc.corrB); HwyBridge.plan(sc.road); HwyTerra.setEnv(sc); HwyCity.sync(sc.road, sc.timeOfDay + sc.weather); Render.preFlush = (gl, n, F) => HwyTerra.draw(gl, n, F); }
     else Render.preFlush = null;
-    if (G) { HwStatic.pick(sc); this.traffic(ctx, sc); } else this.corridor(ctx, sc);
-    if (typeof HwyFx !== 'undefined' && sc.road.ics && !sc.inTunnel) HwyFx.draw(ctx, sc);     // 표지판 · 휴게소 · 영업소 · 분기점 연결로
-    if (typeof HwyIts !== 'undefined') HwyIts.draw(sc);      // 전광판 글씨 · 터널 차로신호
+    // ★ 한 가지가 터져도 나머지는 그린다 — 마지막에 GPU 로 내보내야 화면이 바뀐다
+    if (G) { safe('조각', () => HwStatic.pick(sc)); this.traffic(ctx, sc); } else safe('길', () => this.corridor(ctx, sc));
+    if (typeof HwyFx !== 'undefined' && sc.road.ics && !sc.inTunnel) safe('시설', () => HwyFx.draw(ctx, sc));     // 표지판 · 휴게소 · 영업소 · 분기점 연결로
+    if (typeof HwyIts !== 'undefined') safe('표지', () => HwyIts.draw(sc));      // 전광판 글씨 · 터널 차로신호
     if (Render.gl) { Render.carEnv = this.carEnv(sc); Render.glFlush(); }
     this.overlay(ctx, W, H, sc);
   },
@@ -1000,7 +1023,7 @@ const Scene = {
     const s0 = sc.spectate ? sc.sCam - sc.specR : sc.sCam - 90, s1 = sc.sCam + (sc.spectate ? sc.specR : Render.drawDist);
     const one = (corr, v) => {
       if (!(v.rampT > 0)) { const s = corr.roadS(v.s); if (s < s0 || s > s1) return; }
-      this.vehicle(ctx, v, corr, sc);
+      try { this.vehicle(ctx, v, corr, sc); } catch (e) { oops('차', e); Render.layer = Render.dimK = 0; }
     };
     for (const corr of [sc.corrA, sc.corrB]) {
       if (!corr) continue;

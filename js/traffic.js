@@ -107,7 +107,7 @@ let _vid = 1;
 class Vehicle {
   constructor() { this.hs = new Float32Array(HIST); this.hv = new Float32Array(HIST); }
   init(cls, rng, cfg) {
-    this.id = _vid++;
+    this.id = _vid++; this._look = null;      // ★ 다 쓴 차를 다시 쓴다 — 겉모양을 안 지우면 승용차였던 화물차가 트레일러 없이 나와 그리다 터진다
     this.cls = cls; this.p = VCLASS[cls];
     const p = this.p;
     this.len = p.len; this.wid = p.wid; this.hei = p.hei;

@@ -29,7 +29,8 @@ const CApp = {
       this.skyCtx = this.skyCv.getContext('2d', { alpha: false });
       this.ctx = this.cv.getContext('2d', { alpha: true });
       try { CScene.initGL(Render.gl); } catch (e) { console.warn(e); }
-      Render.onLost = () => { CScene.tiles = null; document.body.classList.remove('gl'); this.skyCtx = null; this.toast('그래픽 가속을 잃었습니다 — 새로 고침하세요', 5); };
+      Render.onLost = () => this.toast('그래픽 장치가 잠깐 끊겼습니다 — 되살리는 중', 5);      // 조각 표는 비우지 않는다 — 비우면 그리다 터진다
+      Render.onBack = (cv) => { this.glCv = cv; CScene.initGL(Render.gl); CScene.tiles = new Map(); CScene.buildStatic(); this.resize(); this.toast('화면을 되살렸습니다', 2.5); };
     } else {
       this.ctx = this.cv.getContext('2d', { alpha: false });
       $('#noGL').style.display = 'block';
@@ -48,7 +49,7 @@ const CApp = {
         localStorage.setItem('cityHint2', '1');
       }
     } catch (e) { /* 안내만 빠진다 */ }
-    requestAnimationFrame((t) => this.loop(t));
+    frameLoop(this);
   },
 
   /** 지도 → 도로망 → (편집 중이 아니면) 시뮬레이션 → 그림 */
@@ -161,7 +162,6 @@ const CApp = {
       this.anaT = (this.anaT || 0) + 1;
       if (this.anaT % 8 === 0 && $('#panel').classList.contains('on')) this.analysis();
     }
-    requestAnimationFrame((tt) => this.loop(tt));
   },
 
   /* ---------- 카메라 ---------- */
