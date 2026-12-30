@@ -12,6 +12,7 @@
 
 Object.assign(HwyFx, {
   /* 요금소 — 차로 수 · 하이패스 · 차로 폭 · 섬 폭 · 가운데 섬 반폭 · 요금소 자리 · 국도 자리(가운데선) */
+  MED: 92,      // 요금소 가운데에서 중앙분리대가 끝나는 데까지 m
   TOLLY: [12.9, 6.65],      // 광장 가운데에서 하이패스 앞 문틀(전광판) · 일반 차로 신호까지
   LANE2: [2.15, 5.45],      // 접속로 두 차로의 가운데 — 차 · 유도 띠가 같이 쓴다
   TOLL: { nOut: 4, nIn: 3, hp: [2, 2], lane: 3.6, isl: 2.0, med: 1.0, v0: 165, vRoad: 335, hw: 7.5, half: 8.9, edge: 1.8, c: 3.8, turn: 12 },
@@ -431,7 +432,8 @@ Object.assign(HwyFx, {
     const isl = (sd) => edg(sd).filter((_, i) => i >= T.hp[sd < 0 ? 0 : 1] - 1);
     /** 가운데에서 k 번째 경계까지 (0 = 가운데 섬 쪽, n = 바깥 선) */
     const bnd = (sd, k) => { const I = edg(sd), n = I.length; if (!k) return (v) => 0.5 + (T.med - 0.5) * fan(v); return (v) => { const f = fan(v), ev = 0.5 + wOf(v, sd) * k / n; return k === n ? ev : ev + (I[k - 1] - ev) * f * f; }; };
-    const mid = (sd, k) => { const a = bnd(sd, k), b = bnd(sd, k + 1); return (v) => (a(v) + b(v)) / 2; };
+    // ★ 맞붙은 하이패스 차로는 한쪽에만 섬이 있어 두 경계의 한가운데가 차로 가운데가 아니다 — 벌어진 만큼 옮긴다(안 그러면 0.5 m 비껴 달린다)
+    const mid = (sd, k) => { const a = bnd(sd, k), b = bnd(sd, k + 1), o = Math.abs((sd < 0 ? L.out : L.inn)[k]) - (a(T.v0) + b(T.v0)) / 2; return (v) => (a(v) + b(v)) / 2 + o * fan(v) ** 2; };
     return this._tg = { L, fan, half, wOf, isl, bnd, mid };
   },
   tollPlaza(site) {
@@ -449,20 +451,21 @@ Object.assign(HwyFx, {
     // 노면 표시
     const path = (fq, v0, v1, w, col, dash, step) => { step = step || 2; for (let v = v0; v < v1 - 0.01; v += step) { const b = Math.min(v1, v + step); if (dash && ((v - v0) % (dash * 2)) >= dash) continue; line(fq(v), v, fq(b), b, w, col); } };
     const nose = 16.4, vX = vE - 8.5;                 // 섬 코 · 정지선 앞
-    // 중앙분리대 — 접속로에서 이어져 가운데 섬에 닿고, 국도 앞 정지선에서 끝난다. 노란 선은 그 양옆
-    for (const sd of [-1, 1]) { const f = G.bnd(sd, 0), y = (v) => sd * (f(v) - 0.08); path(y, vS, T.v0 - nose, 0.15, YE, 0, 4); path(y, T.v0 + nose, vX, 0.15, YE, 0, 4); }
-    { const M = (v, w, z) => F.P(w, v, z), e = vX - 1.4, st = near ? 10 : 40; for (const [a, b] of [[vS, T.v0 - nose], [T.v0 + nose, e]]) for (let v = a; v < b - 0.01; v += st) this.medWall(M, v, Math.min(b, v + st), d); this.medNose(M, e, 1, d); }
+    /* 중앙분리대 — ★ 요금소 앞뒤(MED)에만 둔다. 일반도로와 접속로의 나머지는 노란 두 줄뿐이다. 노란 선은 분리대 앞에서 양옆으로 벌어진다 */
+    const M0 = T.v0 - this.MED, M1 = Math.min(T.v0 + this.MED, vX - 1.4), wk = (v) => smoothstep((v - M0 + 12) / 10) * (1 - smoothstep((v - M1 - 2) / 10));
+    for (const sd of [-1, 1]) { const f = G.bnd(sd, 0), y = (v) => sd * lerp(0.215, f(v) - 0.08, wk(v)); path(y, vS, T.v0 - nose, 0.15, YE, 0, 4); path(y, T.v0 + nose, vX, 0.15, YE, 0, 4); }
+    { const M = (v, w, z) => F.P(w, v, z), st = near ? 10 : 40; for (const [a, b] of [[M0, T.v0 - nose], [T.v0 + nose, M1]]) for (let v = a; v < b - 0.01; v += st) this.medWall(M, v, Math.min(b, v + st), d); this.medNose(M, M0, -1, d); this.medNose(M, M1, 1, d); }
     for (const sd of [-1, 1]) {
       const n = sd < 0 ? T.nOut : T.nIn, B = (k) => { const f = G.bnd(sd, k); return (v) => sd * f(v); }, ok = (v) => G.wOf(v, sd) / n >= 2.9;
       path((v) => sd * (G.half(v, sd) - T.edge), vS, vE - 12, 0.18, WH, 0, 3);
       let vIn = T.v0 - 95; while (vIn < T.v0 && !ok(vIn)) vIn++; let vOut = T.v0 + 95; while (vOut > T.v0 && !ok(vOut)) vOut--;
       for (let k = 1; k < n; k++) {      // 다가오는 쪽은 섬 앞 24 m 를 실선(진로변경 제한), 그 앞은 점선
         const f = B(k), a = T.v0 - nose, b = T.v0 + nose; if (k < T.hp[sd < 0 ? 0 : 1]) { path(f, a, b, 0.15, WH, 0, 6); }
-        if (sd < 0) { if (k > 1) path(f, vIn, a - 24, 0.15, WH, 3); path(f, a - 24, a, 0.15, WH); path(f, b, vOut, 0.15, WH, 3); } else { path(f, b, b + 24, 0.15, WH); if (k > 1) path(f, b + 24, vOut, 0.15, WH, 3); path(f, vIn, a, 0.15, WH, 3); }
+        if (sd < 0) { if (k > 1) { path(f, vIn, a - 24, 0.15, WH, 3); path(f, a - 24, a, 0.15, WH); } path(f, b, vOut, 0.15, WH, 3); } else { if (k > 1) { path(f, b, b + 24, 0.15, WH); path(f, b + 24, vOut, 0.15, WH, 3); } path(f, vIn, a, 0.15, WH, 3); }
       }
       const mid2 = (v) => sd * (0.5 + G.wOf(v, sd) / 2); const hc = (i) => { const m = G.mid(sd, i), l = this.LANE2[i]; return (v) => sd * (l + (m(v) - l) * G.fan(v)); }, h0 = hc(0), h1 = hc(1), hb = (v) => (h0(v) + h1(v)) / 2, q = T.v0 + sd * (nose + 24);
       // 다가오는 쪽 두 하이패스 차로 사이 — ★ 반으로 가른 선(mid2)을 그으면 넓어지는 자리에서 유도 띠를 가로지른다
-      if (sd < 0) { path(hb, vS + 8, q, 0.15, WH, 4); path(mid2, vOut, vX - 20, 0.15, WH, 4); path(mid2, vX - 20, vX, 0.15, WH); } else { path(mid2, vS + 8, vIn, 0.15, WH, 4); path(hb, q, vX - 20, 0.15, WH, 4); path(hb, vX - 20, vX, 0.15, WH); }
+      if (sd < 0) { path(hb, vS + 8, q, 0.15, WH, 4); path(hb, q, T.v0 - nose, 0.15, WH); path(mid2, vOut, vX - 20, 0.15, WH, 4); path(mid2, vX - 20, vX, 0.15, WH); } else { path(mid2, vS + 8, vIn, 0.15, WH, 4); path(hb, T.v0 + nose, q, 0.15, WH); path(hb, q, vX - 20, 0.15, WH, 4); path(hb, vX - 20, vX, 0.15, WH); }
       // 하이패스 — 차로 가운데의 하늘빛 유도 띠
       if (near) for (let i = 0; i < T.hp[sd < 0 ? 0 : 1]; i++) {
         const c = hc(i);
@@ -479,17 +482,18 @@ Object.assign(HwyFx, {
   tollGate(site, F, d, G, night) {
     const T = this.TOLL, L = G.L, K = this.tollK(F, 0, T.v0), st = site.G.tstyle, isl = [0].concat(G.isl(-1).map((c) => -c), G.isl(1)); void night;
     for (const c of isl) this.tollIsland(K, c, c === 0 ? T.med * 2 : T.isl, 31, d, c === 0 ? 0 : 1);
-    const x0 = -L.wOut - 0.8, x1 = L.wIn + 0.8, yf = this.TOLLY[1]; this.canopy(K, st, x0, x1, 12.4, isl, d);
+    const x0 = -L.wOut - 0.8, x1 = L.wIn + 0.8, yf = this.TOLLY[1], bm = st === 'beam', dep = bm ? this.BEAM.dep[1] : 12.4; this.canopy(K, st, x0, x1, dep, isl, d);
     for (const [cs, hp, e] of [[L.out, T.hp[0], false], [L.inn, T.hp[1], true]]) {
       const s = e ? 1 : -1, xb = G.isl(s)[0] * s, y = e ? this.TOLLY[0] : -this.TOLLY[0];      // 문틀 다리는 가운데 섬과 첫 부스 섬에 선다
-      cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, d, e); if (d < 700) this.lampBox(K, c, e ? -yf : yf, d, !e, 1); });
-      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y / 1.5, d, e, 1);      // ★ 전광판은 맨 앞 문틀에 — 뒤 문틀에 올리면 앞 문틀 보가 글씨를 가린다
+      if (bm) { this.beamFront(K, cs.slice(0, hp), cs.slice(hp), dep, d, e); if (d < 700) for (const c of cs) this.lampBox(K, c, this.beamY(dep) * (e ? 1 : -1), d, !e, 1, this.BEAM.zn); }
+      else cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, d, e); if (d < 700) this.lampBox(K, c, e ? -yf : yf, d, !e, 1); });
+      if (!bm) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700 && !bm) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y / 1.5, d, e, 1);      // ★ 전광판은 맨 앞 문틀에 — 뒤 문틀에 올리면 앞 문틀 보가 글씨를 가린다
       if (d < 420) this.tollPosts(K, xb, e ? 17.9 : -17.9, d, 50, e);
       // 다가오는 길 — 파란 차로 안내판, 넓어지는 자리의 문형 차로 표지
       const v = T.v0 + s * 88, w = T.v0 + s * 58, H = (q, sd) => G.half(q, sd); this.hpMapSign(this.tollK(F, s * (H(v, s) + 1.6), v), 0, 0, hp, cs.length - hp, d, e);
       this.laneGantry(this.tollK(F, 0, w), -H(w, -1) - 0.9, H(w, 1) + 0.9, cs.map((_, i) => s * G.mid(s, i)(w)), hp, d, e);
     }
-    this.nameBoard(K, st, (x0 + x1) / 2, site, 15, d, st === 'castle' ? 0 : 10.2);
+    this.nameBoard(K, st, (x0 + x1) / 2, site, 15, d, st === 'castle' ? 0 : bm ? 9.4 : 10.2);
   },
   /** 문형 차로 표지 — 하이패스 차로 위는 파란 판, 일반 차로 위는 초록 판. 판마다 차로 가운데로 화살이 내려온다 */
   laneGantry(K, x0, x1, cs, hp, d, back) {
@@ -537,8 +541,7 @@ Object.assign(HwyFx, {
     // 노면 표시 — 교차로 안은 비운다
     const J = h + R + 9;
     for (const sd of [-1, 1]) for (let a = J, E = sd < 0 ? E0 : E1; a < E - 1; a += 20) {
-      const b = Math.min(E, a + 20); for (const y of [-0.42, 0.42]) line(sd * a, vr + y, sd * b, vr + y, 0.15, YE);
-      const M = (u, w, z) => F.P(sd * u, vr + w, z), a0 = a === J ? a + 1.5 : a; this.medWall(M, a0, b, d); if (a === J) this.medNose(M, a0, -1, d);
+      const b = Math.min(E, a + 20); for (const y of [-0.215, 0.215]) line(sd * a, vr + y, sd * b, vr + y, 0.15, YE);
       for (const e of [-1, 1]) { if (a < J + 25) line(sd * a, vr + e * 3.7, sd * b, vr + e * 3.7, 0.15, WH); else line(sd * a, vr + e * 3.7, sd * (a + 9), vr + e * 3.7, 0.15, WH); }
       for (const v of [vE + 0.45, vr + hw - 0.45]) { const m = (a + b) / 2; line(sd * a, v, sd * m, v, 0.16, WH); line(sd * m, v, sd * b, v, 0.16, WH); }
     }

@@ -74,7 +74,7 @@ Object.assign(HwyFx, {
     this.icProfile(G);
     this[form + 'Form'](G);
     if (kind === 'ic' && !toll) this.icGates(G);
-    this.icTaper(G); this.icMed(G); this.icFlags(G); this.icGore(G); this.gateFlags(G);
+    this.icTaper(G); this.icFlags(G); this.icGore(G); this.gateFlags(G);
     if (!three) G.cars = this.crossCars(G);
     return G;
   },
@@ -332,12 +332,6 @@ Object.assign(HwyFx, {
       const t1 = N[n - 1].t; G.tap.push([sw, Math.min(t, t1), Math.max(t, t1), rail]); if (e) P.push(...N); else P.unshift(...N.reverse());
     }
   },
-  /** 나들목에서 건너는 길 · 접속로의 중앙분리대 구간 [t0, t1, 앞 마구리, 뒤 마구리] — 신호 교차로에서는 좌회전할 만큼 끊는다 */
-  icMed(G) {
-    G.med = []; if (G.X.bar) return; let a = G.t0, c = 0; if (G.toll && G.sd > 0) { a += 2; c = 1; }
-    for (const [g] of G.gaps.slice().sort((p, q) => p[0] - q[0])) { G.med.push([a, g - 16, c, 1]); a = g + 16; c = 1; }
-    G.med.push(G.toll && G.sd < 0 ? [a, G.t1 - 2, c, 1] : [a, G.t1, c, 0]);
-  },
   /** 콘크리트 중앙분리대 한 도막 — 바닥이 넓고 위가 좁다. P(t, w, z): 길을 따른 자리 */
   medWall(P, a, b, d) {
     const n = this.tone(0.62, 1), C = (c) => Scene.haze(shade(c, n), d), S = d < 420 ? [[0.3, 0], [0.3, 0.08], [0.17, 0.3], [0.12, 0.85]] : [[0.22, 0], [0.16, 0.85]], m = S.length - 1, col = d < 420 ? ['#8f8c84', '#c4c1b7', '#b3b0a6'] : ['#b3b0a6'];
@@ -536,9 +530,9 @@ Object.assign(HwyFx, {
   crossRoad(G, ta0, tb0) {
     const X = G.X, night = this.sc.timeOfDay === 'night', P3 = (t, w, dz) => { const p = this.W(G, t, w); return [p[0], p[1], this.zX(G, t) + (dz || 0)]; }, st = [], K = this.crossPlan(G);
     const T0 = ta0 == null ? G.t0 : ta0, T1 = tb0 == null ? G.t1 : tb0, cs = Render.rec && Render.rec.D > 500 ? 20 : 5, att = (side, t) => G.att[side].has(Math.floor(t / 5)), hw = G.kind === 'jct';
-    for (let t = T0; t < T1 - 0.1;) { st.push(t); const e = Math.abs(t) < 900 ? cs : 20; t = (Math.floor(t / e + 1e-6) + 1) * e; } for (const m of G.med || []) for (const t of [m[0], m[1]]) if (t > T0 + 0.1 && t < T1 - 0.1) st.push(t); for (const m of G.gore) for (const t of [m.a, m.b]) if (t > T0 + 0.1 && t < T1 - 0.1) st.push(t); st.push(T1); st.sort((p, q) => p - q);
+    for (let t = T0; t < T1 - 0.1;) { st.push(t); const e = Math.abs(t) < 900 ? cs : 20; t = (Math.floor(t / e + 1e-6) + 1) * e; } for (const m of G.gore) for (const t of [m.a, m.b]) if (t > T0 + 0.1 && t < T1 - 0.1) st.push(t); st.push(T1); st.sort((p, q) => p - q);
     for (let i = 0; i + 1 < st.length; i++) {
-      const ta = st[i], tb = st[i + 1], tm = (ta + tb) / 2; if (tb - ta < 0.01) continue; const wall = (G.med || []).some((m) => tm > m[0] && tm < m[1]), pm = P3(tm, 0), d = Math.max(1, Render.distTo(pm)), dep = Render.depth(pm[0], pm[1], pm[2]); if (dep < -40 || dep > Render.drawDist + 200) continue;
+      const ta = st[i], tb = st[i + 1], tm = (ta + tb) / 2; if (tb - ta < 0.01) continue; const pm = P3(tm, 0), d = Math.max(1, Render.distTo(pm)), dep = Render.depth(pm[0], pm[1], pm[2]); if (dep < -40 || dep > Render.drawDist + 200) continue;
       const white = Scene.haze(night ? '#eceade' : '#f2f2ec', d), yel = Scene.haze('#e2b93b', d), conc = Scene.haze('#cfcdc4', d), deck = Scene.haze('#a9a69d', d), fillC = Scene.haze('#6d7f4b', d);
       /** 네 모서리의 가로 자리가 다를 수 있는 판 — [ta 안, tb 안, tb 바깥, ta 바깥] */
       const F4 = (t0, t1, a0, a1, b1, b0, dz, col) => Scene.quad(P3(t0, a0, dz), P3(t1, a1, dz), P3(t1, b1, dz), P3(t0, b0, dz), col);
@@ -553,7 +547,7 @@ Object.assign(HwyFx, {
         Render.grain = !!Render.gpuFog; F4(ta, tb, 0, 0, side * lb, side * la, 0, asph); F4(ta, tb, side * la, side * lb, side * Wb, side * Wa, 0, at || gore || tap ? asph : shoulder); Render.grain = false;
         Render.layer = 2;
         if (d < 900 && !gap) {
-          if (X.bar) edge(side * (X.L1 - 0.15), side * (X.L1 - 0.15), 0.14); else { const w = side * (wall ? 0.42 : 0.215); edge(w, w, 0.15, yel); }
+          if (X.bar) edge(side * (X.L1 - 0.15), side * (X.L1 - 0.15), 0.14); else { const w = side * 0.215; edge(w, w, 0.15, yel); }
           const dash = (w, wid, on, per) => { for (let k = Math.floor(ta / per); k * per < tb; k++) { if (Math.min(k * per + on, G.t1) - Math.max(k * per, G.t0) < on / 2) continue; const p = Math.max(ta, k * per), q = Math.min(tb, k * per + on); if (q > p) { if (cc && d < 400) { Render.layer = 1; F4(p, q, side * w - wid / 2 - 0.08, side * w - wid / 2 - 0.08, side * w + wid / 2 + 0.08, side * w + wid / 2 + 0.08, 0.03, HwyTunnel.edge(Scene.pal, d)); Render.layer = 2; } F4(p, q, side * w - wid / 2, side * w - wid / 2, side * w + wid / 2, side * w + wid / 2, 0.03, white); } } };      // 자리로 끊는다 — 단면 간격으로 끊으면 먼 데서 실선이 됐다
           for (let k = 1; k < nL; k++) if (!gore || Math.abs(X.L1 + k * X.LW - gore.B(tm)) > 0.5) dash(X.L1 + k * X.LW, 0.15, hw ? 8 : 5, hw ? 20 : 13);
           // 부가차로와 나뉘는 굵고 짧은 점선 — 벌어지는 동안은 연결로가 제 선을 긋는다
@@ -581,7 +575,6 @@ Object.assign(HwyFx, {
         }
       }
       if (X.bar) { for (const w of [-0.3, 0.3]) Scene.quad(P3(ta, w), P3(tb, w), P3(tb, w, 0.9), P3(ta, w, 0.9), conc); F4(ta, tb, -0.3, -0.3, 0.3, 0.3, 0.9, conc); }
-      if (wall) { const M = (t, w, z) => P3(t, w, z); this.medWall(M, ta, tb, d); for (const m of G.med) { if (m[2] && Math.abs(ta - m[0]) < 0.05) this.medNose(M, ta, -1, d); if (m[3] && Math.abs(tb - m[1]) < 0.05) this.medNose(M, tb, 1, d); } }
       if (isBr) F4(ta, tb, -wide[2], -wide[3], wide[1], wide[0], -1.8, deck);
     }
     const H = Math.atan2(G.fy, G.fx), dOf = (p) => Math.max(1, Render.distTo(p));

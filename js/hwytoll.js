@@ -1,11 +1,11 @@
 /* =============================================================================
    hwytoll.js — 요금소의 모양과 나들목 연결로의 요금소 (hwyfx.js 의 HwyFx 에 붙는다)
 
-   · 지붕 다섯 갈래 — 근래 지역 특색을 담아 새로 지은 영업소 사진을 보고 단순하게 옮겼다. 나들목마다 섞은 차례로 하나씩.
+   · 지붕 — 넷에 셋은 beam: 하늘색 앞판의 문틀에 남색 타원 이름판(실제 요금소 대다수의 모습). 나머지는 새로 지은 영업소를 단순하게 옮겼다.
        boat  배 모양 곡면에 붉고 푸른 줄(독립기념관)     ridge 접힌 능선(진부 · 대관령)      curl 앞이 둥글게 말린 하늘빛(시흥)
-       pipe  휜 강관 문틀과 골판 지붕(서부산)            castle 성문과 기와 누각(해미)
+       pipe  휜 강관 문틀과 골판 지붕(서부산)            castle 성문과 기와 누각(해미) — 아주 드물게
    · 마름모 · 클로버 · 반클로버 나들목은 연결로마다 요금소가 하나씩 있다(icGates). 곧은 차로가 하이패스, 오른쪽으로 비킨 차로가 일반이다.
-     곧은 하이패스가 두 차로(다차로)인 곳은 사이에 섬이 없고 흰 강관 문틀이 두 차로를 한 번에 덮는다 — 옆에 다른 길이 있어 자리가 안 나면 한 차로로 줄인다.
+     ★ 연결로는 한 차로로 들어오므로 하이패스도 한 차로다. 다차로 하이패스는 두 차로로 들어오는 광장에만 둔다.
      트럼펫형은 접속로에 큰 광장이 하나 있다(hwysite.js tollPlaza) — 지붕과 표지는 여기 것을 같이 쓴다.
    ★ 넓어지는 꼴(gateFan)은 포장 · 선 · 땅 · 달리는 차가 모두 같은 식을 쓴다.
    ========================================================================== */
@@ -14,13 +14,12 @@
 Object.assign(HwyFx, {
   /* 연결로 요금소 — a: 왼쪽이 +(달리는 방향 기준), s: 달리는 방향으로 가운데에서의 거리 */
   GATE: { half: 11, taper: 38, off: 5.3, lane: 3.5, x0: -8.6, x1: 4.0 },
-  /** 다차로 요금소 — hp: 둘째 하이패스 차로가 비킨 거리. ★ off 를 더 키우면 일반 차로로 나가는 꺾임이 급해진다(taper 도 같이) */
-  GATE2: { half: 11, taper: 50, off: 8.9, lane: 3.6, x0: -12.2, x1: 4.0, hp: 3.6 },
   /** 요금소를 지나는 빠르기 m/s — 다차로 50 km/h · 한 차로와 일반 30 km/h */
   PASS: [8.4, 13.9],
-  STYLES: ['boat', 'ridge', 'curl', 'pipe', 'castle'],
-  /** 지붕 갈래를 하나씩 꺼내는 주머니 — 다섯이 다 나오기 전에는 겹치지 않는다 */
-  styleBag(seed) { const r = new RNG(seed * 9176 + 5); let L = []; return () => { if (!L.length) { L = this.STYLES.slice(); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(r.next() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } } return L.pop(); }; },
+  /** 드물게 나오는 지붕 — 대다수는 하늘색 앞판의 문틀(beam)이다 */
+  STYLES: ['boat', 'ridge', 'curl', 'pipe'],
+  /** 지붕 갈래를 꺼내는 주머니 — 넷에 셋은 beam, 나머지 하나가 다른 갈래이고 그 가운데 열에 하나쯤이 기와 누각이다. ★ 하나씩 고르게 꺼내면 기와지붕이 흔해진다 */
+  styleBag(seed) { const r = new RNG(seed * 9176 + 5); let L = []; return () => { if (!L.length) { L = ['beam', 'beam', 'beam']; L.splice(Math.floor(r.next() * 4), 0, r.next() < 0.12 ? 'castle' : this.STYLES[Math.floor(r.next() * 4)]); } return L.pop(); }; },
   gateFan(s, T) { const { half: h, taper: t } = T || this.GATE; return smoothstep((s + h + t) / t) * (1 - smoothstep((s - h) / t)); },
 
   /* ---------- 자리 ---------- */
@@ -28,38 +27,26 @@ Object.assign(HwyFx, {
   icGates(G) {
     const rd = this.road, T0 = rd._terr0 || rd.terrain.bind(rd); G.gates = [];
     for (const D of G.dirs) for (const on of [false, true]) {
-      const L = (on ? D.ons : D.offs) || []; if (!L.length) continue; const Q = L[0], P = Q.pts; let best = null, GT = null, H, T, W;
+      const L = (on ? D.ons : D.offs) || []; if (!L.length) continue; const Q = L[0], P = Q.pts; let best = null; const GT = this.GATE, H = GT.half, T = GT.taper, W = H + T;
       const same = (p) => L.every((q) => q === Q || q.pts.some((r) => this.onLine(r, p) != null)), gap = (p) => Math.abs(p.lx) - rd.at(D.corr.roadS(D.S + p.ly)).med - D.corr.outerEdge();
-      for (GT of [this.GATE2, this.GATE]) { H = GT.half; T = GT.taper; W = H + T; for (let i = 1; i + 1 < P.length; i++) {
+      for (let i = 1; i + 1 < P.length; i++) {
         const c = Q.len[i]; if (c < W + 6 || c > Q.L - W - 6) continue; const S = []; for (let j = i; j >= 0 && Q.len[j] > c - W; j--) S.unshift(P[j]); for (let j = i + 1; j < P.length && Q.len[j] < c + W; j++) S.push(P[j]);
         if (S.some((p) => Math.abs(p.ly) < this.xE(G, 0) + (Q.id[1] === 'o' && G.form !== 'clover' ? 84 : 20))) continue;
         const k = S.indexOf(P[i]), core = S.filter((_, j) => Math.abs(j - k) * 4 < H + 4); if (core.some((p) => gap(p) < 6.6)) continue;
         if (!same(P[i]) || !core.every(same) || !(on ? S.slice(k) : S.slice(0, k)).every(same)) continue;
         let bend = 0; for (let j = 1; j < S.length; j++) { let d = Math.abs(Math.atan2(S[j].dy, S[j].dx) - Math.atan2(S[j - 1].dy, S[j - 1].dx)); if (d > Math.PI) d = TAU - d; bend += d * (core.includes(S[j]) ? 3 : 1); }
-        const w = bend * 14 + Math.abs(S[S.length - 1].z - S[0].z) * 0.6 + Math.abs(core[core.length - 1].z - core[0].z) * 2 + (on ? 0 : clamp((170 - c) / 100, 0, 1) * 3) + Math.max(0, P[i].z - T0(P[i].x, P[i].y) - 2) * 0.5; if ((!best || w < best.w) && (!GT.hp || this.gateRoom(G, D, S, k, GT))) best = { w, c, i };
-      } if (best) break; }
+        const w = bend * 14 + Math.abs(S[S.length - 1].z - S[0].z) * 0.6 + Math.abs(core[core.length - 1].z - core[0].z) * 2 + (on ? 0 : clamp((170 - c) / 100, 0, 1) * 3) + Math.max(0, P[i].z - T0(P[i].x, P[i].y) - 2) * 0.5; if (!best || w < best.w) best = { w, c, i };
+      }
       if (!best) continue;
       const g = { G, D, on, id: 'g' + G.key + Q.id, Q, c: best.c, T: GT, base: [] }; G.gates.push(g);
       /* 요금소 앞뒤 14 m 는 평평하게 — 섬과 부스는 기울지 않아 비탈에 두면 뜨거나 묻혔다 */
       const R = P.map((p, i) => ({ x: p.x, y: p.y, z: p.z, dx: p.dx, dy: p.dy, s: Q.len[i] - g.c })).filter((p) => Math.abs(p.s) < W + 4), z0 = P[best.i].z;
       for (const A of [...L.map((q) => q.pts), ...G.strips.map((s) => s.pts)]) for (const p of A) for (const r of R) { const u = this.onLine(r, p); if (u == null) continue; p.z = lerp(p.z, z0, 1 - smoothstep((Math.abs(r.s + u) - 14) / (W - 14))); break; }
       for (let s = -W; s <= W + 0.01; s += W / 24) { const p = this.pathAt(Q, g.c + s), l = Math.cos(p.hdg), m = Math.sin(p.hdg); g.base.push({ s, x: p.x, y: p.y, z: p.z - 0.04, dx: l, dy: m, f: this.gateFan(s, GT) }); }
-      for (const q of L) { let b = 1e9, k = 0; q.pts.forEach((p, i) => { const d = Math.hypot(p.x - P[best.i].x, p.y - P[best.i].y) + Math.abs(p.z - P[best.i].z); if (d < b) { b = d; k = i; } }); q.gate = q.len[k]; q.gT = GT; q.pts.forEach((p, i) => { if (Math.abs(q.len[i] - q.gate) < 13) p.toll = GT.hp ? 3 : 1; }); this.icSpeed(q); }
+      for (const q of L) { let b = 1e9, k = 0; q.pts.forEach((p, i) => { const d = Math.hypot(p.x - P[best.i].x, p.y - P[best.i].y) + Math.abs(p.z - P[best.i].z); if (d < b) { b = d; k = i; } }); q.gate = q.len[k]; q.gT = GT; q.pts.forEach((p, i) => { if (Math.abs(q.len[i] - q.gate) < 13) p.toll = 1; }); this.icSpeed(q); }
       const p = g.base[24]; g.x = p.x; g.y = p.y; g.z = p.z; g.H = Math.atan2(p.dy, p.dx) + Math.PI / 2;
       g.fr = { H: () => g.H, P: (a, v, z) => { const f = clamp((v + W) / W * 24, 0, 47.999), i = f | 0, k = f - i, A = g.base[i], B = g.base[i + 1], dx = lerp(A.dx, B.dx, k), dy = lerp(A.dy, B.dy, k); return [lerp(A.x, B.x, k) - dy * a, lerp(A.y, B.y, k) + dx * a, lerp(A.z, B.z, k) + (z || 0)]; } };
     }
-  },
-  /** 다차로로 넓힐 자리가 있나 — 넓힌 쪽(오른쪽)이 다른 연결로 · 본선 · 건너는 길을 밟지 않아야 한다. S[k] 가 가운데 */
-  gateRoom(G, D, S, k, GT) {
-    const c = S[k], R = 100, own = (p) => S.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 2.6 && Math.abs(p.z - q.z) < 1), L = [];
-    for (const s of G.strips) for (const p of s.pts) if (Math.abs(p.x - c.x) < R && Math.abs(p.y - c.y) < R && Math.abs(p.z - c.z) < 6 && !own(p)) L.push(p);
-    let u = 0; const at = S.map((p, j) => { if (j) u += Math.hypot(p.x - S[j - 1].x, p.y - S[j - 1].y); return u; });
-    for (let j = 0; j < S.length; j++) {
-      const f = this.gateFan(at[j] - at[k], GT); if (f < 0.1) continue; const e = GT.off * f + RAMP_HALF + 1.6, x = S[j].x + S[j].dy * e, y = S[j].y - S[j].dx * e;
-      if (L.some((p) => Math.hypot(p.x - x, p.y - y) < p.h + 1.2)) return false;
-      const [t, w] = this.TW(G, x, y); if (Math.abs(w) < this.xE(G, 0) + 8 || Math.abs(t) - this.road.at(D.corr.roadS(clamp(D.S, 0, D.corr.L))).med - D.corr.outerEdge() < 5) return false;
-    }
-    return true;
   },
   /** icFlags 뒤에 — 요금소가 넓힌 쪽의 연결로 가장자리선과 난간을 걷고, 다른 길 위에서는 제 가장자리를 긋지 않는다 */
   gateFlags(G) {
@@ -72,16 +59,16 @@ Object.assign(HwyFx, {
   /** 하이패스가 없는 차 다섯에 하나 — 한 차로 하이패스는 폭이 좁아 큰 차도 못 들어간다 */
   tollCash(v, wide) { return v.id % 5 === 0 || !wide && !!v.p.heavy; },
   /** 차마다 — 일반 차로나 둘째 하이패스 차로로 비켜 지난다 */
-  gateShift(Q, v) { const T = Q.gT, o = this.tollCash(v, T.hp) ? T.off : T.hp && v.id % 5 & 1 ? T.hp : 0; return o ? (e) => o * this.gateFan(e - Q.gate, T) : null; },
+  gateShift(Q, v) { const T = Q.gT, o = this.tollCash(v) ? T.off : 0; return o ? (e) => o * this.gateFan(e - Q.gate, T) : null; },
   /** 요금소에서 낼 수 있는 빠르기 — 일반 차로로 가는 차만 30 km/h 까지 줄인다. d: 그 길에서의 거리 */
-  tollCap(Q, d, v) { const g = Q.gate == null ? Q.tg : Q.gate; if (g == null || !v || !this.tollCash(v, Q.tg != null || Q.gT.hp)) return 99; const u = Math.abs(d - g) - 12; return u > 90 ? 99 : Math.sqrt(this.PASS[0] ** 2 + 2.4 * Math.max(0, u)); },
+  tollCap(Q, d, v) { const g = Q.gate == null ? Q.tg : Q.gate; if (g == null || !v || !this.tollCash(v, Q.tg != null)) return 99; const u = Math.abs(d - g) - 12; return u > 90 ? 99 : Math.sqrt(this.PASS[0] ** 2 + 2.4 * Math.max(0, u)); },
 
   /** 점 p 가 r 에서 그 길을 따라 얼마나 앞인가 — 같은 길 위가 아니면 null */
   onLine(r, p) { const x = p.x - r.x, y = p.y - r.y, u = x * r.dx + y * r.dy; return Math.abs(u) < 2.3 && Math.abs(x * r.dy - y * r.dx) < 0.6 && Math.abs(p.z - r.z) < 0.7 ? u : null; },
 
   /* ---------- 연결로 요금소 그리기 ---------- */
   icGate(G, g, d) {
-    const F = g.fr, GT = g.T, { half: H, taper: T, off: O, x0, x1 } = GT, hp = GT.hp || 0, near = d < 700, K = this.tollK(F, 0, 0), { box } = K, N = g.base, WH = '#eceee6', YE = '#e2b93b';
+    const F = g.fr, GT = g.T, { half: H, taper: T, off: O, x0, x1 } = GT, near = d < 700, K = this.tollK(F, 0, 0), { box } = K, N = g.base, WH = '#eceee6', YE = '#e2b93b';
     const st = G.tstyle, line = (a, u, b, v, w, c) => this.stroke(F, a, u, b, v, w, c, d), edge = (q) => -(O * q.f + RAMP_HALF), out = (q) => edge(q) - 1.3 * Math.min(1, q.f * 3) - RAMP_SH * (1 - Math.min(1, q.f * 3));
     // 넓어진 포장 — 연결로 오른쪽 끝에 잇는다
     Render.grain = !!Render.gpuFog; const S = [];
@@ -94,34 +81,33 @@ Object.assign(HwyFx, {
     for (const [i, q] of N.entries()) if (!up[i] && q.f > 0.03 && !q.cut) S.push([out(q), q.s, -1, 0]); this.skirt(F, S, d);
     this.slab(F, -(O + 1.9), 1.9, -H - 5, H + 5, this.tone('#55554f', '#a3a198'), d, 1, 0.01);      // 콘크리트 포장
     // 선 — 바깥 가장자리 · 나뉘는 선 · 하이패스 유도 띠
-    const im = -(hp + O) / 2, hR = -hp - 1.85;      // 부스 섬 가운데 · 하이패스 차로들의 오른쪽 끝
+    const im = -O / 2, hR = -1.85;      // 부스 섬 가운데 · 하이패스 차로들의 오른쪽 끝
     if (near) {
       for (let i = 0; i + 1 < N.length; i++) { const p = N[i], q = N[i + 1]; if (p.f + q.f > 0.03 && !(p.cut || q.cut)) line(edge(p) + 0.22, p.s, edge(q) + 0.22, q.s, 0.18, WH); }
       for (let i = 0; i + 1 < N.length; i++) {
         const p = N[i], q = N[i + 1]; if (Math.abs(p.s) > H + T - 6) continue; const core = p.f > 0.98 && Math.abs(p.s) < H + 3, m = (r) => Math.min(-1.75, im * r.f);
-        if (hp && p.f > 0.45 && q.f > 0.45) { if (p.f > 0.9 || i % 2) line(-Math.max(1.75, hp / 2 * p.f), p.s, -Math.max(1.75, hp / 2 * q.f), q.s, 0.15, WH); }
         if (core) continue;
-        if (p.f < 0.62 || q.f < 0.62) { if (i % 2) line(m(p), p.s, m(q), q.s, 0.15, WH); } else { line(-hp * p.f - 1.85, p.s, -hp * q.f - 1.85, q.s, 0.15, WH); line(-(O * p.f - 1.75), p.s, -(O * q.f - 1.75), q.s, 0.15, WH); }
+        if (p.f < 0.62 || q.f < 0.62) { if (i % 2) line(m(p), p.s, m(q), q.s, 0.15, WH); } else { line(-1.85, p.s, -1.85, q.s, 0.15, WH); line(-(O * p.f - 1.75), p.s, -(O * q.f - 1.75), q.s, 0.15, WH); }
       }
-      const f = (s) => this.gateFan(s, GT); this.hpRibbon(F, () => 0, -H - T, H + 16, 1, d); if (hp) this.hpRibbon(F, (s) => -hp * f(s), -H - T * 0.62, H + T * 0.5, 1, d);
+      const f = (s) => this.gateFan(s, GT); this.hpRibbon(F, () => 0, -H - T, H + 16, 1, d);
       // 갈라지는 자리의 노란 빗금
-      for (const e of [-1, 1]) for (let s = H + 5; s < H + 16; s += 2.2) { const k = f(e * s), a = -hp * k - 1.95, b = -(O * k - 1.85); if (a - b > 0.5) line(a, e * s, b, e * (s + 0.9), 0.4, YE); }
+      for (const e of [-1, 1]) for (let s = H + 5; s < H + 16; s += 2.2) { const k = f(e * s), a = -1.95, b = -(O * k - 1.85); if (a - b > 0.5) line(a, e * s, b, e * (s + 0.9), 0.4, YE); }
     }
     // 섬 — 왼쪽 · 가운데 · 오른쪽
     const isl = [[2.75, 1.2], [im, 1.7], [-O - 2.6, 1.3]];
     isl.forEach(([c, w], i) => this.tollIsland(K, c, w, H * 2 - 2, d, i === 1 ? 1 : 0));
     if (d < 420) {      // 붉고 흰 방호벽 · 빨간 시선유도봉
       for (let k = 0; k < 7; k++) { box(2.95, -H - 2.4 - k * 2, 0, 0.45, 1.96, 0.8, k % 2 ? '#e9e9e4' : '#cf3a2c', d); box(-O - 2.75, -H - 2.4 - k * 2, 0, 0.45, 1.96, 0.8, k % 2 ? '#cf3a2c' : '#e9e9e4', d); }
-      for (let k = 0; k < 6; k++) { box(hR - 0.1 - 0.02 * k + hp * (1 - this.gateFan(-H - 6 - k * 2.4, GT)), -H - 6 - k * 2.4, 0, 0.12, 0.12, 0.75, '#d8432f', d); }
+      for (let k = 0; k < 6; k++) { box(hR - 0.1 - 0.02 * k, -H - 6 - k * 2.4, 0, 0.12, 0.12, 0.75, '#d8432f', d); }
     }
-    const cx = (x0 + x1) / 2; this.canopy(K, st, x0, x1, st === 'castle' ? 8 : 9.5, isl.map((q) => q[0]), d);
-    // 차로 표지 — 하이패스는 흰 문틀, 일반은 지붕 앞 전광판
-    this.hpArch(K, isl[0][0], im, hp ? [0, -hp] : [0], -6.6, d); if (d < 420) this.hpArch(K, isl[0][0], im, hp ? [0, -hp] : [0], 6.4, d, 0, 1);
-    this.laneBoard(K, -O, this.gateY(st), d);
-    this.nameBoard(K, st, cx, g.D.site, 9.6, d);
-    if (d < 420) for (const x of [isl[0][0] + 0.1, im]) this.tollPosts(K, x, -H - (x > 0 ? 1.6 : 1.9), d, hp ? 50 : 30);
+    const cx = (x0 + x1) / 2, bm = st === 'beam', dep = bm ? this.BEAM.dep[0] : st === 'castle' ? 8 : 9.5; this.canopy(K, st, x0, x1, dep, isl.map((q) => q[0]), d);
+    // 차로 표지 — 문틀형은 앞판에 바로 달고, 다른 지붕은 하이패스에 흰 문틀을 세우고 일반은 지붕 앞 전광판
+    if (bm) this.beamFront(K, [0], [-O], dep, d);
+    else { this.hpArch(K, isl[0][0], im, [0], -6.6, d); if (d < 420) this.hpArch(K, isl[0][0], im, [0], 6.4, d, 0, 1); this.laneBoard(K, -O, this.gateY(st), d); }
+    this.nameBoard(K, st, cx, g.D.site, bm ? 8.4 : 9.6, d);
+    if (d < 420) for (const x of [isl[0][0] + 0.1, im]) this.tollPosts(K, x, -H - (x > 0 ? 1.6 : 1.9), d, 30);
     // 들어서기 전 — 어느 차로가 하이패스인지 알리는 판
-    { const q = N[2], a = out(q) - 0.9; if (!q.cut) this.hpMapSign(this.tollK(F, a, q.s), 0, 0, hp ? 2 : 1, 1, d); }
+    { const q = N[2], a = out(q) - 0.9; if (!q.cut) this.hpMapSign(this.tollK(F, a, q.s), 0, 0, 1, 1, d); }
   },
 
   /* ---------- 하이패스 안내 ---------- */
@@ -175,6 +161,15 @@ Object.assign(HwyFx, {
     // 꼭대기의 큰 전광판 — 문틀 위에 서고, 뒤로 점검 난간이 선다
     const w = 5.8, zb = z + 0.24; this.ledBoard(K, m, y - e * 0.2, zb, w, 'hp', d, back);
     if (d < 420) { for (const s of [-0.36, 0.36]) K.box(m + s * w, y - e * 0.02, z, 0.12, 0.2, 0.3, '#8b9298', d); const a = x0 + R + 0.1, b = x1 - R - 0.1; for (const k of [0.5, 0.95]) K.box((a + b) / 2, y + e * 0.36, z + k, b - a, 0.05, 0.05, col, d); for (let i = 0; i <= 4; i++) K.box(lerp(a, b, i / 4), y + e * 0.36, z + 0.1, 0.05, 0.05, 0.87, col, d); }
+  },
+  /** 문틀형 지붕 — dep: 앞뒤 길이(연결로 · 광장) · z0: 기둥 자리의 앞판 아래 · z1: 칸 가운데의 아래 · top: 위. zl: 전광판 · zh: 하이패스 화살 · zn: 일반 화살 */
+  BEAM: { dep: [6, 8.4], z0: 5.2, z1: 5.84, top: 7.4, zl: 6.0, zh: 6.86, zn: 6.02 },
+  beamY(dep) { return -dep / 2 - 0.32; },
+  /** 앞판에 다는 것 — 하이패스 차로 위에 전광판과 그 위의 화살, 일반 차로 위에 화살 하나. 뒤로는 안테나와 단속 카메라 */
+  beamFront(K, hs, ns, dep, d, back) {
+    const e = back ? -1 : 1, Z = this.BEAM, y = this.beamY(dep) * e, m = hs.reduce((a, b) => a + b, 0) / hs.length; this.ledBoard(K, m, y, Z.zl, hs.length > 1 ? 4.3 : 3.9, 'hp', d, back);
+    for (const c of hs) this.lampBox(K, c, y, d, back, 0, Z.zh); for (const c of ns) this.lampBox(K, c, y, d, back, 0, Z.zn);
+    if (d < 420) for (const c of hs) { K.box(c, -e * dep * 0.2, 5.36, 0.5, 0.34, 0.2, '#f4f5f3', d); for (const s of [-0.9, 0.9]) K.box(c + s, e * dep * 0.24, 5.4, 0.16, 0.4, 0.17, '#c9ced1', d); K.box(c, -e * dep * 0.2, 5.5, 0.07, 0.07, 0.45, '#c9ced1', d); }
   },
   /** 검은 바탕 전광판 — kind: 'hp' 초록 "하이패스 전용" · 'nm' 주황 "현금/카드". z 는 아래 끝 */
   LED: { hp: ['하이패스 전용', '#2bf06a', 0.19], nm: ['현금/카드', '#ffb02e', 0.27] },
@@ -234,8 +229,9 @@ Object.assign(HwyFx, {
   /* ---------- 이름판 ---------- */
   /** 지붕 위 이름판 — 갈래마다 꼴이 다르다. 양쪽에서 읽힌다. top: 아래 끝 — ★ 문틀 꼭대기 전광판(위 끝 7.4) 뒤에 숨지 않을 만큼 높아야 한다 */
   nameBoard(K, st, xc, site, w, d, z) {
-    const top = z || { boat: 9.6, ridge: 9.5, curl: 9.5, pipe: 9.3, castle: 8.35 }[st], round = { boat: 0.5, ridge: 0.5, curl: 0.16, pipe: 1, castle: 0 }[st], h = st === 'pipe' ? w * 0.26 : st === 'castle' ? 1.35 : w * 0.17, n = round ? 16 : 1, T = (i) => !round ? i / n : round === 1 ? (1 - Math.cos(Math.PI * i / n)) / 2 : i < 6 ? (1 - Math.cos(Math.PI / 2 * i / 6)) * round * h / w : i > n - 6 ? 1 - (1 - Math.cos(Math.PI / 2 * (n - i) / 6)) * round * h / w : lerp(round * h / w, 1 - round * h / w, (i - 6) / (n - 12)), key = `tolln:${st}:${site.name}`, mk = () => this.texGateName(site, st), y = st !== 'castle' ? 0.5 : w > 12 ? 6.4 : 4.2;
-    if (st !== 'castle') for (const x of [-w * 0.32, w * 0.32]) K.box(xc + x, 0, 5.8, 0.24, 0.24, top - 5.6, '#8b9298', d);
+    const bm = st === 'beam', top = z || { beam: 9.5, boat: 9.6, ridge: 9.5, curl: 9.5, pipe: 9.3, castle: 8.35 }[st], round = { beam: 1, boat: 0.5, ridge: 0.5, curl: 0.16, pipe: 1, castle: 0 }[st], h = bm ? w * 0.215 : st === 'pipe' ? w * 0.26 : st === 'castle' ? 1.35 : w * 0.17, n = round ? 16 : 1, T = (i) => !round ? i / n : round === 1 ? (1 - Math.cos(Math.PI * i / n)) / 2 : i < 6 ? (1 - Math.cos(Math.PI / 2 * i / 6)) * round * h / w : i > n - 6 ? 1 - (1 - Math.cos(Math.PI / 2 * (n - i) / 6)) * round * h / w : lerp(round * h / w, 1 - round * h / w, (i - 6) / (n - 12)), key = `tolln:${st}:${site.name}`, mk = () => this.texGateName(site, st), y = bm ? 0.13 : st !== 'castle' ? 0.5 : w > 12 ? 6.4 : 4.2;
+    if (bm) for (const x of [-0.36, -0.12, 0.12, 0.36]) K.box(xc + x * w, 0, this.BEAM.top - 0.1, 0.24, 0.22, top - this.BEAM.top + h * 0.4, '#f1f3f1', d);
+    else if (st !== 'castle') for (const x of [-w * 0.32, w * 0.32]) K.box(xc + x, 0, 5.8, 0.24, 0.24, top - 5.6, '#8b9298', d);
     // 모서리를 둥글린 판 — 세로로 썰어 높이를 준다
     const hh = (t) => { if (!round) return 1; const u = Math.abs(t * 2 - 1); if (round === 1) return Math.sqrt(Math.max(0, 1 - u * u)); const r = round * h / w * 2, e = Math.max(0, u - (1 - r)) / r; return 1 - round * 2 * (1 - Math.sqrt(Math.max(0, 1 - e * e))); };
     for (const e of [-1, 1]) for (let i = 0; i < n; i++) {
@@ -245,8 +241,9 @@ Object.assign(HwyFx, {
     }
   },
   texGateName(site, st) {
-    const [bg, fg] = { boat: ['#f4f5f2', '#1c2c50'], ridge: ['#1553a6', '#fff'], curl: [SIGN.green, '#fff'], pipe: ['#1746a0', '#fff'], castle: ['#3a3835', '#dfe3e6'] }[st], H = st === 'pipe' ? 266 : 174, { cv, g } = this.tcv(1024, H, bg), nm = site.inf.base, en = this.roman(nm);
-    g.fillStyle = fg; if (st === 'pipe') { this.fit(g, nm, 512, 142, 118, 560, 800, 'center'); this.fit(g, en, 512, 206, 52, 420, 700, 'center'); } else { const F = (s, px, w) => { g.font = `${w} ${px}px ${SIGN.font}`; return g.measureText(s).width; }, a = F(nm, 116, 800), b = F(en, 74, 700), k = Math.min(1, 860 / (a + b + 44)), x = 512 - (a + b + 44) * k / 2; this.text(g, nm, x, 87 + 41 * k, 116 * k, 800); this.text(g, en, x + (a + 44) * k, 87 + 38 * k, 74 * k, 700); }
+    const [bg, fg] = { beam: ['#1d3f8c', '#fff'], boat: ['#f4f5f2', '#1c2c50'], ridge: ['#1553a6', '#fff'], curl: [SIGN.green, '#fff'], pipe: ['#1746a0', '#fff'], castle: ['#3a3835', '#dfe3e6'] }[st], H = st === 'beam' ? 220 : st === 'pipe' ? 266 : 174, { cv, g } = this.tcv(1024, H, bg), nm = site.inf.base, en = this.roman(nm);
+    if (st === 'beam') { g.strokeStyle = '#8ec6ec'; g.lineWidth = 13; g.beginPath(); g.ellipse(512, H / 2, 503, H / 2 - 8, 0, 0, TAU); g.stroke(); }
+    g.fillStyle = fg; if (st === 'pipe') { this.fit(g, nm, 512, 142, 118, 560, 800, 'center'); this.fit(g, en, 512, 206, 52, 420, 700, 'center'); } else { const F = (s, px, w) => { g.font = `${w} ${px}px ${SIGN.font}`; return g.measureText(s).width; }, a = F(nm, 116, 800), b = F(en, 74, 700), k = Math.min(1, (st === 'beam' ? 770 : 860) / (a + b + 44)), y = H / 2, x = 512 - (a + b + 44) * k / 2; this.text(g, nm, x, y + 41 * k, 116 * k, 800); this.text(g, en, x + (a + 44) * k, y + 38 * k, 74 * k, 700); }
     return cv;
   },
 
@@ -263,13 +260,18 @@ Object.assign(HwyFx, {
       Scene.quad(B(...a), B(...b), B(...c), B(...e), sh(col, k)); };
     const legs = (r, z, col, y) => { for (const c of cols) for (const e of y || [-dep * 0.3, dep * 0.3]) box(c, e, 0.2, r, r, z - 0.2, col, d); };
     /** 앞뒤로 같은 단면 — 위 zt(t) · 아래 zb(t), 앞면은 띠 [비율, 색] */
-    const sweep = (n, zb, zt, bands, yf, top, under) => { for (let i = 0; i < n; i++) {
-      const a = i / n, b = (i + 1) / n, X = (t) => x0 + w * t, Y = (t, e) => e * dep / 2 * (yf ? yf(t) : 1);
+    const sweep = (n, zb, zt, bands, yf, top, under) => { const S = n.length ? n : Array.from({ length: n + 1 }, (_, i) => i / n); for (let i = 0; i + 1 < S.length; i++) {
+      const a = S[i], b = S[i + 1], X = (t) => x0 + w * t, Y = (t, e) => e * dep / 2 * (yf ? yf(t) : 1);
       for (const e of [-1, 1]) { let p = [0, 0]; for (const [f, col] of bands) { const r = typeof f === 'function' ? [f(a), f(b)] : [f, f], z = (t, k) => lerp(zb(t), zt(t), k); q([X(a), Y(a, e), z(a, p[0])], [X(b), Y(b, e), z(b, p[1])], [X(b), Y(b, e), z(b, r[1])], [X(a), Y(a, e), z(a, r[0])], col, e < 0 ? 1 : 0.92); p = r; } }
       q([X(a), Y(a, -1), zt(a)], [X(b), Y(b, -1), zt(b)], [X(b), Y(b, 1), zt(b)], [X(a), Y(a, 1), zt(a)], top || '#e6e8e6', 1.02); q([X(a), Y(a, -1), zb(a)], [X(b), Y(b, -1), zb(b)], [X(b), Y(b, 1), zb(b)], [X(a), Y(a, 1), zb(a)], under || '#cfd3d4', 0.86);
     }
       for (const t of [0, 1]) q([x0 + w * t, y0 * (yf ? yf(t) : 1), zb(t)], [x0 + w * t, y1 * (yf ? yf(t) : 1), zb(t)], [x0 + w * t, y1 * (yf ? yf(t) : 1), zt(t)], [x0 + w * t, y0 * (yf ? yf(t) : 1), zt(t)], bands[0][1], 0.9); };
-    if (st === 'boat') {      // 배 모양 — 가운데가 두껍고 양 끝이 들린다. 붉은 줄과 푸른 줄이 태극처럼 엇갈려 흐른다
+    if (st === 'beam') {      // 문틀형 — 하늘색 앞판의 아랫선이 기둥마다 내려와 완만한 홍예를 잇고, 위아래로 흰 테를 둘렀다
+      const Z = this.BEAM, C = cols.slice().sort((a, b) => a - b), k = near ? 6 : 3, X = [x0]; for (let i = 0; i + 1 < C.length; i++) for (let j = 0; j < k; j++) X.push(lerp(C[i], C[i + 1], (1 - Math.cos(Math.PI * j / k)) / 2)); X.push(C[C.length - 1], x1);
+      const zb = (t) => { const x = x0 + w * t; for (let i = 0; i + 1 < C.length; i++) if (x >= C[i] && x <= C[i + 1]) { const u = (x - C[i]) / (C[i + 1] - C[i]); return lerp(Z.z0, Z.z1, Math.sqrt(Math.max(0, 4 * u * (1 - u)))); } return Z.z0 + 0.26 * Math.min(1, Math.min(Math.abs(x - C[0]), Math.abs(x - C[C.length - 1]))); };
+      for (const c of C) for (const e of [-1, 1]) { box(c, e * (dep / 2 - 0.36), 0.2, 0.5, 0.5, Z.z0 + 0.1, '#f1f3f1', d); if (near) box(c, e * (dep / 2 - 0.36), 0.2, 0.62, 0.62, 0.9, '#dfe2e0', d); }
+      sweep(X.map((x) => (x - x0) / w), zb, () => Z.top, [[(t) => 0.13 / (Z.top - zb(t)), '#f6f8f7'], [(t) => 1 - 0.24 / (Z.top - zb(t)), '#84c3da'], [1, '#f8faf9']], null, '#e3e7e7', '#eef1f0');
+    } else if (st === 'boat') {      // 배 모양 — 가운데가 두껍고 양 끝이 들린다. 붉은 줄과 푸른 줄이 태극처럼 엇갈려 흐른다
       const s = (t) => Math.sin(Math.PI * t), wv = (t) => 0.5 + 0.16 * Math.sin((t - 0.5) * TAU * 0.9), zb = (t) => 5.95 + 0.55 * (1 - s(t)) ** 1.5, zt = (t) => zb(t) + 0.42 + (w > 20 ? 2.5 : 1.55) * s(t) ** 0.9;
       legs(0.42, 6.2, '#9ba1a6'); sweep(near ? 18 : 8, zb, zt, [[(t) => wv(t) - 0.12, '#f3f4f1'], [(t) => wv(t), '#2459b8'], [(t) => wv(t) + 0.06, '#f3f4f1'], [(t) => wv(t) + 0.18, '#d23a30'], [1, '#f7f8f5']], (t) => 0.72 + 0.28 * s(t));
     } else if (st === 'ridge') {      // 접힌 능선 — 하얀 판을 산줄기처럼 접었다. 접힌 면마다 빛이 다르다

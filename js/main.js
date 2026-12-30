@@ -714,7 +714,7 @@ const App = {
     const tl = pose ? { z: pose.z - Math.tan(pose.pitch || 0) * p.len / 2, pitch: pose.pitch || 0, roll: 0 } : Scene.tilt(p, c, 0, p.len), cp = Math.cos(tl.pitch), sp = Math.sin(tl.pitch);
     let tz = tl.z - sp * (back - p.len / 2) + cp * up;
     if (pose) { tx = pose.x - Math.cos(pose.hdg) * back; ty = pose.y - Math.sin(pose.hdg) * back; }
-    { const h = pose ? pose.hdg : g.hdg + (c.dir > 0 ? 0 : Math.PI); tx -= Math.cos(h) * sp * up; ty -= Math.sin(h) * sp * up; }
+    { const h = pose ? pose.hdg : g.hdg + (c.dir > 0 ? 0 : Math.PI); const r = Math.sin(tl.roll) * up; tx += -Math.cos(h) * sp * up + Math.sin(h) * r; ty += -Math.sin(h) * sp * up - Math.cos(h) * r; }
     /* 상공·추적 시점 카메라가 산속에 묻히지 않게 한다. 굴 안이면 천장 아래로, 땅 위면 지면 위로.
        ★ 그대로 두면 터널 출구 근처에서 카메라가 산 안에 들어가 화면이 지형 면으로 뒤덮였다. */
     if (view !== 'cockpit') {
@@ -725,12 +725,10 @@ const App = {
     const look = (view === 'cockpit' ? 0.85 : 0.35) * p.eps + (view === 'high' ? 0 : 0.10 * (p.steer || 0));
     const yawT = pose ? pose.hdg : g.hdg + (c.dir > 0 ? 0 : Math.PI) + look + (p.rampT > 0 ? -(p.yawRel || 0) : 0);
     const pitchT = tl.pitch - (view === 'high' ? 0.30 : 0.028);      // 차가 기운 각 + 시점마다 정해진 내려다보는 각
-    // 편경사에 더해, 횡가속만큼 차체가 기운다
-    const aLat = p.v * p.v * Math.abs(g.kap) * sgn(g.kap) * c.dir;
-    // 편경사 + 횡가속 + 조향입력. 조향에 직접 묶인 롤이 꺾는 감각을 만든다.
-    const rollT = pose ? 0 : tl.roll * (view === 'high' ? 0.5 : 1)
-      + clamp(aLat * 0.020, -0.13, 0.13)
-      - (p.steer || 0) * (view === 'high' ? 0.010 : 0.055) * clamp(p.v / 22, 0, 1);
+    /* 노면이 옆으로 기운 만큼 차와 같은 각으로 눕는다.
+       ★ 부호를 뒤집어 넘긴다 — 차는 왼쪽이 들리면 +, 카메라(Render.setup)는 오른쪽이 들리면 + 다.
+       그대로 넘기던 때는 카메라가 반대로 누워 도로가 두 배로 기울어 보였다. 꺾는 맛은 조향에서 조금만 얹는다 */
+    const rollT = -tl.roll - (view === 'high' ? 0 : (p.steer || 0) * 0.02 * clamp(p.v / 22, 0, 1));
 
     const cam = this.cam;
     if (!this.camInit) { cam.x = tx; cam.y = ty; cam.z = tz; cam.yaw = yawT; cam.pitch = pitchT; cam.roll = rollT; this.camInit = true; }
