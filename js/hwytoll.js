@@ -101,9 +101,9 @@ Object.assign(HwyFx, {
       for (let k = 0; k < 6; k++) { box(hR - 0.1 - 0.02 * k, -H - 6 - k * 2.4, 0, 0.12, 0.12, 0.75, '#d8432f', d); }
     }
     const cx = (x0 + x1) / 2, bm = st === 'beam', dep = bm ? this.BEAM.dep[0] : st === 'castle' ? 8 : 9.5; this.canopy(K, st, x0, x1, dep, isl.map((q) => q[0]), d);
-    // 차로 표지 — 문틀형은 앞판에 바로 달고, 다른 지붕은 하이패스에 흰 문틀을 세우고 일반은 지붕 앞 전광판
-    if (bm) this.beamFront(K, [0], [-O], dep, d);
-    else { this.hpArch(K, isl[0][0], im, [0], -6.6, d); if (d < 420) this.hpArch(K, isl[0][0], im, [0], 6.4, d, 0, 1); this.laneBoard(K, -O, this.gateY(st), d); }
+    // 차로 표지 — ★ 하이패스는 지붕 갈래와 상관없이 흰 문틀이 덮고 전광판 · 화살을 거기 단다. 일반 차로는 지붕 앞(문틀형은 앞판의 화살 하나)
+    const ya = bm ? this.BEAM.arch[0] : 6.6; this.hpArch(K, isl[0][0], im, [0], -ya, d); if (d < 420) this.hpArch(K, isl[0][0], im, [0], bm ? ya : 6.4, d, 0, 1);
+    if (bm) this.lampBox(K, -O, this.beamY(dep), d, 0, 0, this.BEAM.zn); else this.laneBoard(K, -O, this.gateY(st), d);
     this.nameBoard(K, st, cx, g.D.site, bm ? 8.4 : 9.6, d);
     if (d < 420) for (const x of [isl[0][0] + 0.1, im]) this.tollPosts(K, x, -H - (x > 0 ? 1.6 : 1.9), d, 30);
     // 들어서기 전 — 어느 차로가 하이패스인지 알리는 판
@@ -162,15 +162,9 @@ Object.assign(HwyFx, {
     const w = 5.8, zb = z + 0.24; this.ledBoard(K, m, y - e * 0.2, zb, w, 'hp', d, back);
     if (d < 420) { for (const s of [-0.36, 0.36]) K.box(m + s * w, y - e * 0.02, z, 0.12, 0.2, 0.3, '#8b9298', d); const a = x0 + R + 0.1, b = x1 - R - 0.1; for (const k of [0.5, 0.95]) K.box((a + b) / 2, y + e * 0.36, z + k, b - a, 0.05, 0.05, col, d); for (let i = 0; i <= 4; i++) K.box(lerp(a, b, i / 4), y + e * 0.36, z + 0.1, 0.05, 0.05, 0.87, col, d); }
   },
-  /** 문틀형 지붕 — dep: 앞뒤 길이(연결로 · 광장) · z0: 기둥 자리의 앞판 아래 · z1: 칸 가운데의 아래 · top: 위. zl: 전광판 · zh: 하이패스 화살 · zn: 일반 화살 */
-  BEAM: { dep: [6, 8.4], z0: 5.2, z1: 5.84, top: 7.4, zl: 6.0, zh: 6.86, zn: 6.02 },
+  /** 문틀형 지붕 — dep: 앞뒤 길이(연결로 · 광장) · arch: 하이패스 흰 문틀이 서는 자리 · z0: 기둥 자리의 앞판 아래 · z1: 칸 가운데의 아래 · top: 위 · zn: 일반 차로 화살 · zx: 가위표 */
+  BEAM: { dep: [6, 8.4], arch: [4.7, 6.1], z0: 5.2, z1: 5.84, top: 7.4, zn: 6.02, zx: 6.2 },
   beamY(dep) { return -dep / 2 - 0.32; },
-  /** 앞판에 다는 것 — 하이패스 차로 위에 전광판과 그 위의 화살, 일반 차로 위에 화살 하나. 뒤로는 안테나와 단속 카메라 */
-  beamFront(K, hs, ns, dep, d, back) {
-    const e = back ? -1 : 1, Z = this.BEAM, y = this.beamY(dep) * e, m = hs.reduce((a, b) => a + b, 0) / hs.length; this.ledBoard(K, m, y, Z.zl, hs.length > 1 ? 4.3 : 3.9, 'hp', d, back);
-    for (const c of hs) this.lampBox(K, c, y, d, back, 0, Z.zh); for (const c of ns) this.lampBox(K, c, y, d, back, 0, Z.zn);
-    if (d < 420) for (const c of hs) { K.box(c, -e * dep * 0.2, 5.36, 0.5, 0.34, 0.2, '#f4f5f3', d); for (const s of [-0.9, 0.9]) K.box(c + s, e * dep * 0.24, 5.4, 0.16, 0.4, 0.17, '#c9ced1', d); K.box(c, -e * dep * 0.2, 5.5, 0.07, 0.07, 0.45, '#c9ced1', d); }
-  },
   /** 검은 바탕 전광판 — kind: 'hp' 초록 "하이패스 전용" · 'nm' 주황 "현금/카드". z 는 아래 끝 */
   LED: { hp: ['하이패스 전용', '#2bf06a', 0.19], nm: ['현금/카드', '#ffb02e', 0.27] },
   ledBoard(K, x, y, z, w, kind, d, back) {

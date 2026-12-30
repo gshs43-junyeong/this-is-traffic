@@ -484,10 +484,10 @@ Object.assign(HwyFx, {
     for (const c of isl) this.tollIsland(K, c, c === 0 ? T.med * 2 : T.isl, 31, d, c === 0 ? 0 : 1);
     const x0 = -L.wOut - 0.8, x1 = L.wIn + 0.8, yf = this.TOLLY[1], bm = st === 'beam', dep = bm ? this.BEAM.dep[1] : 12.4; this.canopy(K, st, x0, x1, dep, isl, d);
     for (const [cs, hp, e] of [[L.out, T.hp[0], false], [L.inn, T.hp[1], true]]) {
-      const s = e ? 1 : -1, xb = G.isl(s)[0] * s, y = e ? this.TOLLY[0] : -this.TOLLY[0];      // 문틀 다리는 가운데 섬과 첫 부스 섬에 선다
-      if (bm) { this.beamFront(K, cs.slice(0, hp), cs.slice(hp), dep, d, e); if (d < 700) for (const c of cs) this.lampBox(K, c, this.beamY(dep) * (e ? 1 : -1), d, !e, 1, this.BEAM.zn); }
+      const s = e ? 1 : -1, xb = G.isl(s)[0] * s, y = (e ? 1 : -1) * (bm ? this.BEAM.arch[1] : this.TOLLY[0]);      // 문틀 다리는 가운데 섬과 첫 부스 섬에 선다
+      if (bm) { const by = this.beamY(dep) * (e ? -1 : 1); for (const c of cs.slice(hp)) this.lampBox(K, c, by, d, e, 0, this.BEAM.zn); if (d < 700) for (const c of cs) this.lampBox(K, c, -by, d, !e, 1, this.BEAM.zx); }
       else cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, d, e); if (d < 700) this.lampBox(K, c, e ? -yf : yf, d, !e, 1); });
-      if (!bm) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700 && !bm) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y / 1.5, d, e, 1);      // ★ 전광판은 맨 앞 문틀에 — 뒤 문틀에 올리면 앞 문틀 보가 글씨를 가린다
+      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), bm ? -y : y / 1.5, d, e, 1);      // ★ 전광판은 맨 앞 문틀에 — 뒤 문틀에 올리면 앞 문틀 보가 글씨를 가린다
       if (d < 420) this.tollPosts(K, xb, e ? 17.9 : -17.9, d, 50, e);
       // 다가오는 길 — 파란 차로 안내판, 넓어지는 자리의 문형 차로 표지
       const v = T.v0 + s * 88, w = T.v0 + s * 58, H = (q, sd) => G.half(q, sd); this.hpMapSign(this.tollK(F, s * (H(v, s) + 1.6), v), 0, 0, hp, cs.length - hp, d, e);

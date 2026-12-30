@@ -68,8 +68,8 @@ const HwyIts = {
   /** 신호 묶음 — 연결로 요금소마다 하나, 광장은 나가는 쪽과 들어오는 쪽. L: [x, y] · e: 1 이면 −y 쪽을 본다 */
   gateGroups(G) {
     if (G.lcs) return G.lcs; const X = HwyFx, L = G.lcs = [], dy = X.LAMP.dy, Z = X.BEAM, bm = G.tstyle === 'beam';
-    for (const g of G.gates || []) if (g.fr) L.push({ K: X.rigid(g.fr, 0, 0), e: 1, on: g.on, corrs: [g.D.corr], L: bm ? [[0, X.beamY(Z.dep[0]), Z.zh], [-g.T.off, X.beamY(Z.dep[0]), Z.zn]] : [[0, -6.6 - dy, X.LAMP.z1], [-g.T.off, X.gateY(G.tstyle)]] });
-    if (G.toll && G.tsite && G.tsite.fr) { const T = X.TOLL, N = X.tollGeom().L, K = X.rigid(G.tsite.fr, 0, T.v0), [a, b] = X.TOLLY; for (const [cs, hp, e] of [[N.out, T.hp[0], 1], [N.inn, T.hp[1], -1]]) L.push({ K, e, on: e < 0, corrs: G.dirs.map((D) => D.corr), L: cs.map((c, i) => bm ? [c, e * X.beamY(Z.dep[1]), i < hp ? Z.zh : Z.zn] : [c, -e * (i < hp ? a + dy : b)]) }); }
+    for (const g of G.gates || []) if (g.fr) L.push({ K: X.rigid(g.fr, 0, 0), e: 1, on: g.on, corrs: [g.D.corr], L: [[0, -(bm ? Z.arch[0] : 6.6) - dy, X.LAMP.z1], bm ? [-g.T.off, X.beamY(Z.dep[0]), Z.zn] : [-g.T.off, X.gateY(G.tstyle)]] });
+    if (G.toll && G.tsite && G.tsite.fr) { const T = X.TOLL, N = X.tollGeom().L, K = X.rigid(G.tsite.fr, 0, T.v0), [a, b] = X.TOLLY; for (const [cs, hp, e] of [[N.out, T.hp[0], 1], [N.inn, T.hp[1], -1]]) L.push({ K, e, on: e < 0, corrs: G.dirs.map((D) => D.corr), L: cs.map((c, i) => bm && i >= hp ? [c, e * X.beamY(Z.dep[1]), Z.zn] : [c, -e * (i < hp ? (bm ? Z.arch[1] : a) + dy : b)]) }); }
     return L;
   },
   /** 요금소 앞 60 m 에 차가 늘어섰나 */
