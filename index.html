@@ -240,6 +240,10 @@
             <input type="range" min="-10" max="100" step="10" data-cfg="bridgeShare" data-num="1">
             <div class="hint">구조물 길이 중 교량이 차지하는 비율. 맨 왼쪽은 지형대로 정한다. 0 이면 교량 없이 골짜기를
               높은 성토로, 100 이면 터널 없이 산을 깊게 깎아 지난다. 실제 비율은 노선 생성 알림에 나온다.</div></div>
+          <div class="fld"><label>도시 비율 <span class="val"></span></label>
+            <input type="range" min="-5" max="100" step="5" data-cfg="cityShare" data-num="1">
+            <div class="hint">노선 길이 중 도시 곁을 지나는 비율. 맨 왼쪽은 자동(20 ~ 35% 안팎), 0 이면 도시 없이 산과 들만 지난다.
+              높이면 큰 도시부터 채우고 도시 사이가 좁아진다. 산과 물이 많으면 덜 채워진다.</div></div>
         </div>
 
         <div class="sect">노선 <small>새 노선을 만들어야 반영</small></div>

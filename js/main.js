@@ -30,6 +30,7 @@ const CFG_DEFAULT = {
   ruggedness: 50,      // 험준도(사면이 날선 정도) 0~100
   tunnelSep: 26,       // 쌍굴 이격 (m)
   bridgeShare: -10,    // 구조물 중 교량 비율 % (음수 = 지형대로)
+  cityShare: -5,       // 노선에서 도시가 차지하는 비율 % (음수 = 자동)
   view: 'cockpit',     // cockpit | chase | high
   gfx: false,          // 그래픽 향상 (셰이더 후처리 · 표면 잔결) — WebGL 일 때만
 };
@@ -120,7 +121,7 @@ const App = {
       seed: c.seed | 0, length: c.length,
       terrain: { relief: c.relief, density: c.density, ruggedness: c.ruggedness },
       tunnelSep: c.tunnelSep, icSpacing: c.icSpacing,
-      bridgeShare: c.bridgeShare >= 0 ? c.bridgeShare / 100 : null,
+      bridgeShare: c.bridgeShare >= 0 ? c.bridgeShare / 100 : null, cityShare: c.cityShare >= 0 ? c.cityShare / 100 : null,
     });
     this.corrA = new Corridor(this.road, 1, c, (c.seed | 0) * 7 + 1);
     this.corrB = c.twoWay ? new Corridor(this.road, -1, c, (c.seed | 0) * 7 + 2) : null;
@@ -147,7 +148,8 @@ const App = {
     const br = r.structs.filter(s => s.type === 'bridge').length;
     const tu = r.structs.filter(s => s.type === 'tunnel').length;
     let lb = 0, lt = 0; for (const st of r.structs) if (st.type === 'bridge') lb += st.len; else lt += st.len;
-    return `${fmt1(r.len / 1000)}km 노선 · 다리 ${br}곳 ${fmt1(lb / 1000)}km · 터널 ${tu}곳 ${fmt1(lt / 1000)}km`;
+    if (r.ics) HwyFx.sync({ road: r, corrA: this.corrA, corrB: this.corrB });      // 도시는 나들목 자리를 보고 정한다 — 첫 그림에서 할 일을 당겨 한다
+    return `${fmt1(r.len / 1000)}km 노선 · 다리 ${br}곳 ${fmt1(lb / 1000)}km · 터널 ${tu}곳 ${fmt1(lt / 1000)}km · 도시 ${r.cities && r.cities.length ? Math.round(HwyCity.share(r) * 100) + '%' : '없음'}`;
   },
   warm(sec) {
     const n = Math.round(sec / DT);

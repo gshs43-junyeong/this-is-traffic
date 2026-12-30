@@ -17,7 +17,10 @@ const HwyCity = {
 
   /** 도시 자리 고르기 — 큰 것부터. 나들목 곁과 평평한 들을 먼저 쓴다. hwyfx.js levelPads 가 부른다 */
   plan(rd, sites, T) {
-    const C = [], ic = [], any = [], H = (k) => ihash(rd.seed * 7 + k * 977);
+    const C = rd.cities = [], ic = [], any = [], H = (k) => ihash(rd.seed * 7 + k * 977), want = rd.cityShare;      // want: 노선에서 시가지 곁을 지날 몫(0 ~ 1) · null 이면 자동
+    if (want === 0) return rd.cities = C;
+    // 많이 채울수록 도시 사이를 좁히고 굽이진 땅도 고른다
+    const dense = want == null ? 0 : smoothstep((want - 0.25) / 0.6), GAP = lerp(1500, 120, dense), slack = 46 * dense, memo = new Map();
     for (const s of sites) if (s.inf.type === 'ic' && (!s.G.three || s.corr.dir === s.G.sd)) ic.push([s.corr.roadS(s.s + ON_GORE / 2), s.corr.dir, s.G.three ? 2 : 1]);
     for (let s = 1500; s < rd.len - 1200; s += 700) for (const d of [1, -1]) any.push([s, d, 0]);
     // 땅의 기울기를 뺀 기복 · 물에 잠기는 몫
@@ -36,9 +39,10 @@ const HwyCity = {
         const [s, d, near] = L[i], r = ihash(Math.round(s) * 13 + d * 7 + rd.seed), R = lv === 2 ? 2300 + 300 * r : lv === 1 ? 1050 + 450 * r : near ? 480 + 340 * r : 360 + 380 * r;
         for (let off of lv === 2 ? [R * 0.62 + 120, R * 0.78] : near ? [R * 0.7 + 330, R * 0.7 + 420] : [R * 0.72 + 150]) {
           if (near === 2) { const q = this.BY * (lv ? this.AY : 1); off = 570 + Math.max(1, Math.round((off - 570) / q)) * q; }      // 요금소 앞 국도(본선에서 570 m)가 넓은 길 한 줄과 겹치게
-          const q = score(s, d, off, R), w = q.sd * (lv === 2 ? 0.7 : 1) + q.wet * 60 + Math.abs(q.z - q.rz) * 0.35 - (near ? 22 : 0); if (w > (lv === 2 ? 40 : 34) || best && w > best.w) continue;
-          if (C.some((c) => Math.hypot(c.x - q.x, c.y - q.y) < c.R + R + 1500) || clear(q.x, q.y) < R * (lv === 2 ? 0.5 : 0.62)) continue;
-          best = Object.assign(q, { R, lv, w, near });
+          const key = `${lv}:${i}:${off}`; let q = memo.get(key); if (!q) { q = score(s, d, off, R); q.w = q.sd * (lv === 2 ? 0.7 : 1) + q.wet * 60 + Math.abs(q.z - q.rz) * 0.35 - (near ? 22 : 0); q.R = R; q.lv = lv; q.near = near; memo.set(key, q); }
+          if (q.w > (lv === 2 ? 40 : 34) + slack || best && q.w > best.w) continue;
+          if (C.some((c) => Math.hypot(c.x - q.x, c.y - q.y) < c.R + R + GAP) || (q.cl || (q.cl = clear(q.x, q.y))) < R * (lv === 2 ? 0.5 : 0.62)) continue;
+          best = q;
         }
       }
       if (!best) return false; const q = best, a = q.hdg + (q.near ? 0 : (ihash(Math.round(q.x)) - 0.5) * 0.5 * (lv === 2 ? 0.5 : 1));      // ★ 나들목 도시는 본선과 나란히 — 건너는 길이 도시 한가운데 넓은 길(u = 0)로 이어진다
@@ -46,11 +50,17 @@ const HwyCity = {
       const g = rd.at(q.s), t = this.uv(c, g.x, g.y), l = Math.hypot(t[0], t[1]) || 1; c.to = [t[0] / l, t[1] / l]; c.near = l;      // 본선 쪽
       c.hub = this.hubs(c); C.push(c); void k; return true;
     };
+    if (want != null) {      // 모자란 길이에 맞는 규모부터 놓는다 — 안 맞으면 한 단계 작은 것
+      for (let i = 0; i < 60; i++) { const need = (want - this.share(rd)) * rd.len; if (need < 500) break; let lv = need > 5200 && H(40 + i) < 0.75 ? 2 : need > 1900 ? 1 : 0; while (lv >= 0 && !put(lv, i)) lv--; if (lv < 0) break; }
+      return C;
+    }
     if (rd.len > 18000 && H(3) < 0.8) put(2, 0);
     for (let i = 0; i < Math.max(1, Math.round(rd.len / 16000)); i++) put(H(20 + i) < 0.8 ? 1 : 0, i);
     const max = Math.max(3, Math.round(rd.len / 6500)); for (let i = 0; C.length < max && i < max; i++) put(0, i);
     return rd.cities = C;
   },
+  /** 노선에서 시가지 곁을 지나는 몫 0 ~ 1 */
+  share(rd) { let n = 0, m = 0; for (let i = 0; i < rd.n; i += 24) { m++; if ((rd.cities || []).some((c) => this.dist(c, rd.X[i], rd.Y[i]) < c.R + 250)) n++; } return n / m; },
   /** 도심 · 부도심 [u, v, 세기, 반지름] — 하나는 고속도로에서 잘 보이는 쪽에 */
   hubs(c) {
     const h = (k) => ihash(c.k + k * 331), R = c.R, L = [[0, 0, 1, c.lv === 2 ? 640 : R * 0.31]];

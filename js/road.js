@@ -166,6 +166,7 @@ class Road {
     this.tunnelSep = opt.tunnelSep != null ? opt.tunnelSep : 26;  // 쌍굴 이격 (m)
     this.icSpacing = opt.icSpacing != null ? opt.icSpacing : 6000; // 인터체인지 평균 간격 (m)
     // 구조물 중 교량이 차지할 길이 비율 0~1 (null 이면 지형대로)
+    this.cityShare = opt.cityShare != null && opt.cityShare >= 0 ? clamp(opt.cityShare, 0, 1) : null;      // 노선에서 도시 곁을 지날 몫 (skyline.js)
     this.bridgeShare = opt.bridgeShare != null && opt.bridgeShare >= 0 ? clamp(opt.bridgeShare, 0, 1) : null;
     this.terrain = makeTerrain(this.seed, this.tcfg);
 

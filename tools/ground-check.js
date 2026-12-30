@@ -1,4 +1,4 @@
-// 고속도로 땅 검사 — 그려지는 격자(4 · 8 · 16 m) 높이가 노면을 덮는 자리를 센다.  node tools/ground-check.js [씨앗 ...]   (정적 서버 8765)
+// 고속도로 땅 검사 — 그려지는 격자(4 · 8 · 16 m) 높이가 노면을 덮는 자리를 센다.  node tools/ground-check.js [씨앗 ...]   (정적 서버 8765 · CITY=100 으로 도시 비율 지정)
 const { chromium } = require('playwright');
 (async () => {
   const seeds = process.argv.slice(2).map(Number); if (!seeds.length) seeds.push(1, 2, 3, 4, 5, 6);
@@ -8,8 +8,8 @@ const { chromium } = require('playwright');
     const p = await b.newPage({ viewport: { width: 300, height: 200 } });
     p.on('pageerror', (e) => { console.log('ERR', e.message); bad++; });
     await p.goto((process.env.URL || 'http://localhost:8765') + '/index.html'); await p.waitForTimeout(1200);
-    const r = await p.evaluate(async (seed) => {
-      App.cfg.seed = seed; App.rebuild(); await new Promise((r) => setTimeout(r, 1200));
+    const r = await p.evaluate(async ([seed, city]) => {
+      App.cfg.seed = seed; if (city) App.cfg.cityShare = +city; App.rebuild(); await new Promise((r) => setTimeout(r, 1200));
       const rd = App.road, hg = rd.hg, out = {};
       for (const h of [4, 8, 16]) {
         const berm = Math.max(3, h * 0.95), M = new Map(), g = (i, j) => { const k = i + ',' + j; let v = M.get(k); if (v === undefined) M.set(k, v = hg.zr(i * h, j * h, berm)); return v; };
@@ -30,7 +30,7 @@ const { chromium } = require('playwright');
         out[h] = Object.entries(N).map(([k, v]) => k + ' ' + v[1] + '/' + v[0] + (W[k] ? ' max+' + W[k].join('@') : '')).join('  ');
       }
       return out;
-    }, seed);
+    }, [seed, process.env.CITY]);
     for (const h of [4, 8, 16]) { console.log('seed', seed, 'h' + h, r[h]); if (h === 4) for (const m of r[h].matchAll(/ (\d+)\/(\d+)/g)) if (m[1] / m[2] > 0.005) bad++; }
     await p.close();
   }));
