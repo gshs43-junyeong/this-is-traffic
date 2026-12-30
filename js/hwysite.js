@@ -433,7 +433,7 @@ Object.assign(HwyFx, {
       const mid2 = (v) => sd * (0.5 + G.wOf(v, sd) / 2); const hc = (i) => { const m = G.mid(sd, i), l = this.LANE2[i]; return (v) => sd * (l + (m(v) - l) * G.fan(v)); }, h0 = hc(0), h1 = hc(1), hb = (v) => (h0(v) + h1(v)) / 2, q = T.v0 + sd * (nose + 24);
       // 다가오는 쪽 두 하이패스 차로 사이 — ★ 반으로 가른 선(mid2)을 그으면 넓어지는 자리에서 유도 띠를 가로지른다
       if (sd < 0) { path(hb, vS + 8, q, 0.15, WH, 4); path(mid2, vOut, vX - 20, 0.15, WH, 4); path(mid2, vX - 20, vX, 0.15, WH); } else { path(mid2, vS + 8, vIn, 0.15, WH, 4); path(hb, q, vX - 20, 0.15, WH, 4); path(hb, vX - 20, vX, 0.15, WH); }
-      // 하이패스 — 차로 가운데의 초록 유도 띠
+      // 하이패스 — 차로 가운데의 하늘빛 유도 띠
       if (near) for (let i = 0; i < T.hp[sd < 0 ? 0 : 1]; i++) {
         const c = hc(i);
         if (sd < 0) this.hpRibbon(F, c, vS + 16, T.v0 + 40, 1, d); else this.hpRibbon(F, c, T.v0 - 40, vX - 16, -1, d);

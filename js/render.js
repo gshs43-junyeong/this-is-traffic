@@ -1358,7 +1358,7 @@ const Scene = {
         const sl1 = corr.dir > 0 ? b.sRoad : corr.L - b.sRoad;
         const lo = Math.min(sl0, sl1), hi = Math.max(sl0, sl1);
         const ax = corr.auxAt((lo + hi) / 2);
-        if (!ax || ax.type !== 'decel') continue;
+        if (!ax || ax.type !== 'decel' || !corr.icLocal.some((c) => c.rest && Math.abs(c.s - ax.s1) < 5)) continue;      // 나들목 · 분기점은 분홍 유도선(hwytoll.js)이 대신한다
         let k = Math.floor(lo / 70);
         while (k * 70 < hi) {
           const ss = k * 70; k++;

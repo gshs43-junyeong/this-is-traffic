@@ -238,6 +238,7 @@ const HwyFx = {
     for (const site of this.sites) {
       const corr = site.corr, t = site.inf.type, id = `${corr.dir}:${Math.round(site.s)}`;
       this.signList(site, t).forEach(([s, fn], i) => { const p = this.P(corr, s, 6, 5); out.push({ key: `sg${id}:${i}`, c: p, r: 16, far: t === 'rest' ? 1500 : 1500, lod: [[1e9, 150]], build: fn }); });
+      if (t !== 'rest') this.guideItems(site, out);
       if (t !== 'rest' && !site.toll) continue;
       const o = this.outer(corr, site.s), c = site.toll ? site.fr.P(0, 230, 0) : this.P(corr, o.s, o.u + 40, 0);
       out.push({ key: 'st' + id, c, r: t === 'rest' ? 300 : 560, lod: [[520, 200], [1e9, 1000]], build: (D) => { if (D < 700) this.yardLights(site, t, 1); if (t === 'rest') this.restArea(site); else this.tollPlaza(site); } });

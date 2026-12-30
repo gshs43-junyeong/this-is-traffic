@@ -125,15 +125,31 @@ Object.assign(HwyFx, {
   },
 
   /* ---------- 하이패스 안내 ---------- */
-  /** 차로 가운데를 따라 까는 초록 띠 — 12 m 마다 띠 폭을 꽉 채운 흰 갈매기가 달리는 쪽을 가리킨다. c(v): 차로 가운데 · dir: +v 로 달리면 1.
+  /* ---------- 노면색깔유도선 ---------- */
+  /** 하이패스는 하늘색, 출구 · 분기점은 분홍 — [밤, 낮] */
+  GUIDE: { hp: ['#245f8a', '#3f9fe0'], exit: ['#8a3350', '#ee5c84'] },
+  /** 차로 가운데를 따라 까는 색 띠 — 12 m 마다 띠 폭을 꽉 채운 흰 갈매기가 달리는 쪽을 가리킨다. c(v): 차로 가운데 · dir: +v 로 달리면 1.
       ★ 테두리 선이나 글씨를 더하지 않는다 — 실제 유도선처럼 띠와 갈매기만 둔다 */
-  hpRibbon(F, c, v0, v1, dir, d) {
-    const GR = this.tone('#1f5d52', '#3f9f8e'), WH = this.tone('#c9ccc6', '#eef0ea'), st = 3, w = 0.32, L = 0.42, R = 0.5;
+  hpRibbon(F, c, v0, v1, dir, d, kind) {
+    const GR = this.tone(...this.GUIDE[kind || 'hp']), WH = this.tone('#c9ccc6', '#eef0ea'), st = d < 420 ? 3 : 12, w = 0.32, L = 0.42, R = 0.5, gr = Render.grain; Render.grain = !!Render.gpuFog;      // 차선처럼 잔결 · 물기를 입는다 — 끄면 비 오는 날 띠만 형광으로 뜬다
     for (let v = v0; v < v1 - 0.01; v += st) { const u = Math.min(v1, v + st); this.stroke(F, c(v), v, c(u), u, w * 2, GR, d); }
     if (d < 420) for (let v = v0 + 6; v < v1 - 1; v += 12) {
       const P = (e, y) => F.P(c(v + y * dir) + e * w, v + y * dir, 0.034); Render.layer = 2;
       for (const e of [-dir, dir]) { const q = [P(0, R - L), P(e, -R - L), P(e, -R + L), P(0, R + L)]; if (e > 0) q.reverse(); Scene.quad(q[0], q[1], q[2], q[3], Scene.haze(WH, d)); } Render.layer = 0;
     }
+    Render.grain = gr;
+  },
+  /** 본선에서 나가는 분홍 유도선의 길 — t: 갈림 코에서의 거리(감속차로는 음수). 끝 차로에서 감속차로로 옮겨 타고 연결로를 따라 하이패스 띠가 시작하는 곳까지.
+      분기점은 두 갈래가 나뉘기 전에 끝난다 — 둘 다 분홍이면 어느 쪽인지 알려 주지 못한다 */
+  exitGuide(site) {
+    if (site.guide !== undefined) return site.guide; const G = site.G, D = G && G.dirs.find((q) => q.site === site), corr = site.corr, ax = corr.auxAt(site.s - 5), Q = D && (D.offs || [])[0]; if (!Q || !ax || ax.type !== 'decel') return (site.guide = null);
+    const T0 = G.T0, n = corr.nLane, a0 = ax.s0 - site.s, u0 = corr.laneU(n - 1), u1 = corr.laneU(n), H = Q.gT, end = Q.gate != null ? Q.gate - H.half - H.taper : Q.tg != null ? Q.tg - this.TOLL.v0 + this.TV + 16 : Math.min(Q.L, D.offs.length > 1 ? this.split(D.offs) - 4 : 180);
+    const at = (t) => { if (t < T0) { const p = t < 0 ? this.P(corr, site.s + t, lerp(u0, u1, smoothstep((t - a0) / 70)), 0) : this.P(corr, site.s + t, corr.rampLat(t), corr.rampDz(t)), h = this.road.at(corr.roadS(clamp(site.s + t, 0, corr.L))).hdg + (corr.dir > 0 ? 0 : Math.PI); return [p[0], p[1], p[2], h]; } const q = this.pathAt(Q, t - T0); return [q.x, q.y, q.z, q.hdg]; };
+    return (site.guide = { t0: a0 - 60, t1: T0 + end, P: (a, t, z) => { const p = at(t); return [p[0] - Math.sin(p[3]) * a, p[1] + Math.cos(p[3]) * a, p[2] + (z || 0)]; } });
+  },
+  guideItems(site, out) {
+    const g = this.exitGuide(site); if (!g) return; const W = 156, n = Math.max(1, Math.round((g.t1 - g.t0) / W));      // 156 = 12 의 배수 — 조각 이음매에서도 갈매기 간격이 고르다
+    for (let i = 0; i < n; i++) { const a = g.t0 + W * i, b = i < n - 1 ? a + W : g.t1, w = b - a; out.push({ key: `gl${site.corr.dir}:${Math.round(site.s)}:${i}`, c: g.P(0, (a + b) / 2, 0), r: w / 2 + 6, far: 1300, lod: [[330, 200], [1e9, 700]], build: (D) => this.hpRibbon(g, () => 0, a, b, 1, D, 'exit') }); }
   },
   /** 하이패스 차로를 덮는 흰 강관 문틀 — 두 줄 보 · 밑에 안테나 · 앞에 차로마다 화살 신호함과 글판. cs: 덮는 차로 · bare: 신호 없이 단속 카메라만 */
   hpArch(K, xa, xb, cs, y, d, back, bare) {
