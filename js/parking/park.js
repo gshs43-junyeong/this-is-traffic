@@ -35,7 +35,7 @@ class PCar {
     this.cls = c; this.role = role;
     this.len = c.len; this.wid = c.wid; this.hei = c.hei;
     this.wb = this.len * 0.6; this.ohF = this.len * 0.2; this.ohR = this.len * 0.2;
-    this.color = rng.weighted(CAR_COLORS);
+    this.color = rng.weighted(CAR_COLORS); this.al = 1; this.tj = 0;
     this.mode = 'drive';
     this.edge = null; this.s = 0; this.v = 0; this.acc = 0;
     this.route = []; this.ri = 0; this.path = null;
@@ -232,9 +232,9 @@ class ParkSim {
   }
   spawn(ed, role) {
     const last = ed.cars[0];
-    if (last && last.s - last.len < 14) return false;
+    if (last && last.s - last.len + PK.run < 14) return false;
     const v = new PCar(this, role);
-    v.edge = ed; v.s = 2; v.v = ed.vmax * 0.85; v.route = [ed]; v.ri = 0;
+    v.edge = ed; v.s = 2 - PK.run; v.v = ed.vmax * 0.85; v.route = [ed]; v.ri = 0;
     if (role === 'park') {
       const G = this.G;
       v.pref = G.B === 0 ? 1 : G.U === 0 ? -1 : (this.rng.chance(G.B / (G.U + G.B)) ? -1 : 1);
@@ -377,7 +377,7 @@ class ParkSim {
     while (v.edge && v.s > v.edge.len) {
       const nx = v.route[v.ri + 1];
       if (!nx) {
-        if (this.G.sinks.has(v.edge.to.id)) { this.finish(v); return; }
+        if (this.G.sinks.has(v.edge.to.id)) { if (v.s > v.edge.len + PK.run) { this.finish(v); return; } break; }      // 보이는 길을 따라 더 달리며 옅어진다
         v.s = v.edge.len; v.v = 0; break;
       }
       v.s -= v.edge.len;
@@ -1164,6 +1164,7 @@ class ParkSim {
     const o = this.poseAt(v, v.s, this._po || (this._po = {}));
     v.c = o.c; v.sn = o.s; v.h = Math.atan2(o.s, o.c);
     v.x = o.x; v.y = o.y; v.z = o.z; v.p = Math.atan2(o.dz, o.l);
+    const e = v.edge; v.al = !e || v.mode !== 'drive' ? 1 : v.s < 0 ? clamp((v.s + PK.run) / 50, 0, 1) : v.s > e.len && this.G.sinks.has(e.to.id) ? clamp((e.len + PK.run - v.s) / 50, 0, 1) : 1; if (v.tj) v.al *= clamp((this.time - v.tj) / 1.2, 0, 1);
     v.steer = clamp(wrapPi(o.fh - v.h), -0.65, 0.65);
   }
   /** 경로 위 s 지점 (지금 간선의 시작에서 잰 거리 — 음수면 지나온 간선, 길이를 넘으면 앞 간선) */
@@ -1189,7 +1190,7 @@ class ParkSim {
       this.poseAt(v, v.s + d, q);
       const hit = this.act.some((c) => c !== v && c.mode !== 'done' && Math.abs(c.z - q.z) < 1.5 && ((c.mode !== 'parked' && Math.hypot(c.x - q.x, c.y - q.y) < 9 && boxPen(q.x, q.y, q.c, q.s, v.len / 2 + 1, v.wid / 2 + 0.1, c.x, c.y, c.c, c.sn, c.len / 2, c.wid / 2) > 0) || (c.fp && this.fpHit(c.fp, q.x, q.y, q.c, q.s, v.len / 2 + 0.5, v.wid / 2 + 0.1))));
       if (hit) continue;
-      this.dropRes(v);
+      this.dropRes(v); v.tj = this.time; (this.fades || (this.fades = [])).push(Object.assign({}, v));      // 옮기는 순간이 튀지 않게 — 옛 자리에서 옅어지는 동안 새 자리에서 짙어진다
       v.s += d; v.v = 0.3; v.stopT = 0;
       while (v.s > v.edge.len) { v.s -= v.edge.len; this.moveTo(v, v.route[v.ri + 1]); }
       this.st.unjam = (this.st.unjam || 0) + 1;

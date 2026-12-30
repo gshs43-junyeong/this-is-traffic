@@ -16,7 +16,7 @@ Object.assign(HwyFx, {
   LANE2: [2.15, 5.45],      // 접속로 두 차로의 가운데 — 차 · 유도 띠가 같이 쓴다
   TOLL: { nOut: 4, nIn: 3, hp: [2, 2], lane: 3.6, isl: 2.0, med: 1.0, v0: 165, vRoad: 335, hw: 7.5, half: 8.9, edge: 1.8, c: 3.8, turn: 12 },
   /* 휴게소 — 앞 통로 · 승용차 칸 줄 · 둘째 통로 · 건물 앞 줄 · 걷는 마당 · 건물 · 뒤 끝 */
-  REST: { A: 125, V0: 11, V1: 78, aisle: 15.5, aS: 118, r1: 19.5, med: 24.5, r2: 26.5, aisle2: 31.5, r3: 38, walk: 43, b0: 51, b1: 73, car: [-52, 58], gap: [1.5, 9], big: [-116, -64], gas: [86, 38] },
+  REST: { A: 125, V0: 11, V1: 78, aisle: 15.5, aS: 118, r1: 19.5, med: 24.5, r2: 26.5, aisle2: 31.5, r3: 38, walk: 43, b0: 51, b1: 73, car: [-51, 59], gap: [1.5, 9], big: [-115.6, -64], bigW: 4.3, t0: 22, t1: 40, t2: 51.5, t3: 69.5, gas: [86, 38] },
 
   /* ---------- 길 ---------- */
   /** 진출 · 진입 길을 만들고 모의 램프에 길이 · 속도 · 자리를 알려 준다 */
@@ -25,8 +25,8 @@ Object.assign(HwyFx, {
       if (site.inf.type !== 'rest') { this.icRamps(site); continue; }
       const corr = site.corr, on = corr.onRamps.find((r) => Math.abs(r.s - site.s - ON_GORE) < 1), off = corr.offRamps.find((r) => Math.abs(r.s - site.s) < 1);
       const F = site.fx = this.restPaths(site);
-      if (off) { off.fx = F; off.len = F.T0 + F.off.L; off.vmax = (t, v) => this.vZone(F.zOff, t, 1, v); off.assign = F.pick; off.done = F.park; }
-      if (on) { on.fx = F; on.len = Math.max(RAMP_LEN, Math.min(F.T0 + F.on.L, site.s + ON_GORE - 20)); on.vmax = (t) => this.vZone(F.zOn, t, -1); }
+      if (off) { off.fx = F; off.len = F.T0 + F.x; off.vmax = (t, v) => Math.min(this.vZone(F.zOff, t, 1, v), v ? F.lot.cap(v, t - F.T0) : 99); off.assign = F.lot.pick; off.done = F.lot.done; }
+      if (on) { on.fx = F; on.len = Math.max(RAMP_LEN, F.T0 + F.thru.L - F.x); on.vmax = (t, v) => Math.min(this.vZone(F.zOn, t, -1), v ? F.lot.cap(v, F.thru.L - (t - F.T0)) : 99); on.lot = F.lot; }
     }
   },
   /** 심은 나무 — 자리만 적어 두면 땅(terrain.js trees)이 숲 나무와 같은 솜씨로 그린다. z 가 null 이면 땅 위 */
@@ -40,7 +40,7 @@ Object.assign(HwyFx, {
         const [c0, c1] = X.car, [g0, g1] = X.gap;
         for (let a = c0 + 4; a < c1 - 2; a += 10) if (a < g0 - 2 || a > g1 + 2) add(a, 25.5, 4.6, 0.15);
         for (const a of [c0 - 2, c1 + 2]) for (const v of [22, 29, 40.5]) add(a, v, 4.6, 0.15);
-        for (const v of [30, 52]) add(X.big[1] + 2.4, v, 4.6, 0.15);
+        for (const v of [30, 60]) add(X.big[1] + 2.4, v, 4.6, 0.15);
         for (let a = -92; a <= 92; a += 11.5) add(a, 4 + 3 * Math.sin(a * 0.7), 5 + 1.4 * ihash(Math.round(a) + 400));
         for (let a = -118; a <= 118; a += 8.5) add(a, X.V1 + 6 + 2 * Math.sin(a), 6.5 + 2.5 * ihash(Math.round(a) + 77));
       } else {
@@ -95,39 +95,69 @@ Object.assign(HwyFx, {
     const inn = [], n = 22; for (let k = 0; k <= n; k++) inn.push(pt(-a0 + Lx * k / n, herm(k / n)));
     const outS = []; for (let k = n; k >= 0; k--) outS.push(pt(a0 - Lx * k / n, herm(k / n)));
     const main = inn.slice(); for (let a = -X.aS + 6; a <= X.aS; a += 6) main.push(pt(a, X.aisle));
-    const off = this.mkPath(main), gas = [], [ga, gv] = X.gas;
-    for (let k = 0; k <= 12; k++) { const f = k / 12; gas.push(pt(ga - 8 + (X.aS - ga + 8) * f, gv - 4 + (X.aisle - gv + 4) * smoothstep(clamp((f - 0.18) / 0.82, 0, 1)))); }
-    const on = this.mkPath(gas.concat(outS.slice(1)));
-    /* 차마다 세울 칸 — 앞줄에서 띄엄띄엄 비워 둔 자리를 차례로. 다음 차가 배정되면 서 있던 차는 떠난 것으로 친다 */
-    const dA = (a) => off.len[n] + (a + X.aS), mk = (a, r, vE) => ({ a, r, vE, d0: dA(a - r), E: dA(a - r) + r * Math.PI / 2 + (vE - X.aisle - r), ghost: null });
-    const car = this.restStalls().filter((q) => q.row === 0 && q.live).map((q) => mk(q.a, 5.5, X.med - 0.5)), big = [];
-    for (let k = 1; k < 12; k += 2) big.push(mk(X.big[0] + 4.3 * (k + 0.5), 8.5, 37));
-    let ic = 0, ib = 0;
-    const pick = (v) => { const L = v.p.heavy ? big : car, q = L[(v.p.heavy ? ib++ : ic++) % L.length]; q.ghost = null; v.stall = q; v.rampEnd = T0 + q.E; };
-    const park = (v) => { const q = v.stall; if (!q) return; const g = Object.assign(Object.create(Object.getPrototypeOf(v)), v); g.hs = g.hv = null; g.v = g.a = g.brake = 0; g.rampT = 0; g.pose = this.stallPose(site, q, 1e9); q.ghost = g; };
-    return { T0, off, on, inn, stalls: car.concat(big), pick, park, zOff: [[T0 - 20, T0 + off.len[n], 11], [T0 + off.len[n], 1e9, 7]], zOn: [[T0 + on.L - off.len[n], 1e9, 7]], ent: this.mkPath(inn), ext: this.mkPath(outS) };
+    const thru = this.mkPath(main.concat(outS.slice(1))), P0 = thru.pts, dA = (a) => { let i = 1; while (i < P0.length - 1 && P0[i].a < a) i++; return lerp(thru.len[i - 1], thru.len[i], clamp((a - P0[i - 1].a) / (P0[i].a - P0[i - 1].a), 0, 1)); };
+    const F = { T0, thru, x: dA(X.aS), ent: this.mkPath(inn), ext: this.mkPath(outS) }, z0 = dA(-X.aS), L = thru.L;
+    F.stalls = this.restStalls().filter((q) => q.live).map((q) => ({ a: q.a, r: 5.5, v: q.v, d0: dA(q.a - 5.5) }));
+    for (let k = 1; k < 12; k++) { const a = X.big[0] + X.bigW * (k + 0.5); F.stalls.push({ a, r: 8.5, v: (X.t0 + X.t1) / 2, d0: dA(a - 8.5), big: true }); }
+    F.stalls.forEach((q) => { q.car = q.res = null; }); F.stalls[24].mine = true;      // 내 차가 들를 때를 위해 늘 비워 두는 칸
+    F.zOff = [[T0 - 20, T0 + z0, 11], [T0 + z0, 1e9, 7]]; F.zOn = [[T0 + L - F.x, 1e9, 7]]; F.lot = this.restLot(site, F); return F;
   },
-  /** 통로에서 칸으로 도는 자리 (d: 도는 자리에서의 거리) */
-  stallPose(site, q, d) {
-    const F = site.fr || (site.fr = this.frame(site)), X = this.REST, arc = q.r * Math.PI / 2, h = Math.min(d, arc) / q.r;
-    const a = q.a - q.r + q.r * Math.sin(h), v = Math.min(q.vE, X.aisle + q.r * (1 - Math.cos(h)) + Math.max(0, d - arc)), p = F.P(a, v, 0.03);
-    return { x: p[0], y: p[1], z: p[2], hdg: F.H(a) - h };
+  /** 칸으로 도는 길 위의 점 — e: 통로를 벗어난 거리 (0 아래는 통로) */
+  stallAt(site, q, e) {
+    if (e < 0) return this.pathAt(site.fx.thru, q.d0 + e); const F = site.fr || (site.fr = this.frame(site)), arc = q.r * Math.PI / 2, h = Math.min(e, arc) / q.r;
+    const a = q.a - q.r + q.r * Math.sin(h), p = F.P(a, this.REST.aisle + q.r * (1 - Math.cos(h)) + Math.max(0, e - arc), 0.03); return { x: p[0], y: p[1], z: p[2], hdg: F.H(a) - h };
+  },
+  /** 다 들어간 거리 — 차 길이에 맞춰 칸 한가운데 선다 */
+  stallE(q, v) { return q.r * Math.PI / 2 + q.v + v.len / 2 - this.REST.aisle - q.r; },
+  /** 길 위에 앞 범퍼와 뒷바퀴를 따로 놓아 세운 몸. 트레일러는 연결핀에서 꺾인다 */
+  bodyOn(at, d, v) {
+    const to = (p, e) => { const q = at(e), l = Math.hypot(p.x - q.x, p.y - q.y); p.hdg = Math.atan2(p.y - q.y, p.x - q.x); p.pitch = Math.atan2(p.z - q.z, Math.max(0.5, l)); return p; };
+    if (v.cls !== 'truck') return to(at(d), d - Math.max(2, v.len * 0.78)); const p = to(at(d), d - 4.7); p.tr = to(at(d - 4.7), d - 14.3); p.tr.off = 4.7; return p;
+  },
+  /** 휴게소에 드나드는 차 — 들어온 차는 빈 칸을 골라 서고, 한참 쉬다가 뒤로 빠져나와 진입 램프로 떠난다. 빈 칸이 없으면 그대로 지나간다.
+      ★ 예전에는 다음 차가 배정되면 서 있던 차를 지우고, 떠나는 차는 주유소 앞에서 새로 만들었다 — 둘 다 눈앞에서 순간이동으로 보였다 */
+  restLot(site, F) {
+    const corr = site.corr, T0 = F.T0, L = F.thru.L, S = F.stalls, rng = new RNG(Math.round(site.s) * 13 + corr.dir + 5), revs = []; let M = [], wait = 0;
+    const off = corr.offRamps.find((r) => Math.abs(r.s - site.s) < 1), hold = (v, q) => { q.car = v; q.res = null; v.pose = this.bodyOn((e) => this.stallAt(site, q, e), this.stallE(q, v), v); v.v = v.a = v.brake = v.blink = 0; v.hazard = v.rev = false; v.rampT = 0; v.offRamp = v.onRamp = v.stall = null; v.lane = -1; };
+    for (const q of S) if (!q.mine && rng.chance(0.56)) { const v = new Vehicle().init(q.big ? (rng.chance(0.62) ? 'truck' : 'bus') : 'car', rng, corr.cfg); hold(v, q); v.s = site.s + RAMP_LEN; q.t = corr.time - rng.range(0, 200); q.dw = rng.range(60, 200); }
+    return {
+      pick: (v) => { const L = S.filter((q) => !q.car && !q.res && !!q.big === !!v.p.heavy && (v.isPlayer ? q.mine : !q.mine)), q = L.length ? L[Math.floor(rng.next() * L.length)] : null; v.stall = q; if (q) { q.res = v; v.rampEnd = T0 + q.d0 + this.stallE(q, v); } else v.rampEnd = T0 + F.x; },
+      done: (v) => { const q = v.stall; if (q) { hold(v, q); q.t = corr.time; q.dw = rng.range(60, 200); return true; } const on = corr.onRamps.find((r) => r.fx === F); if (!on) return false; corr.enterRamp(on, v, T0 + L - (v.rampT - T0), v.v, 0); return true; },
+      drop: (v) => { for (const q of S) { if (q.car === v) q.car = null; if (q.res === v) q.res = null; } const i = revs.findIndex((e) => e.v === v); if (i >= 0) revs.splice(i, 1); },
+      /** 통로의 앞차에 맞춘 속도 — 들어오는 차 · 떠나는 차 · 뒤로 빠지는 차가 한 통로를 쓴다 */
+      cap: (v, d) => { let m = 99; for (const o of M) if (o.v !== v && (o.d > d || (o.d === d && o.v.id < v.id)) && o.b > d - 8) m = Math.min(m, o.b - d < 2 ? 0.2 : Math.sqrt(o.w * o.w + 2.8 * (o.b - d - 2))); return m; },
+      step: (dt, on) => {
+        M = []; for (const v of off ? off.out : []) { const d = v.rampT - T0, q = v.stall; if (d < -120 || (q && d > q.d0 + v.len + 1)) continue; if (q && d > q.d0 - 35) v.blink = 1; M.push({ v, d, b: d - v.len, w: v.v }); }
+        for (const v of on.queue) { const d = L - (v.rampT - T0); if (d < L) M.push({ v, d, b: d - v.len, w: v.v }); } for (const e of revs) M.push({ v: e.v, d: e.q.d0 + 1, b: e.q.d0 - e.v.len - 1, w: 0 });
+        for (let i = revs.length - 1; i >= 0; i--) {
+          const e = revs[i], v = e.v; e.t += dt; if (e.t < 1.1) continue; const top = v.p.heavy ? 1.8 : 2.2; v.v = Math.min(top, v.v + 0.9 * dt, Math.sqrt(0.02 + 1.6 * e.e)); e.e -= v.v * dt;
+          if (e.e > 0) v.pose = this.bodyOn((k) => this.stallAt(site, e.q, k), e.e, v); else { revs.splice(i, 1); e.q.car = null; corr.enterRamp(on, v, T0 + L - e.q.d0, 0, 0); v.v0lim = corr.cfg.limit * KMH * v.comp; }
+        }
+        on.hold = Math.min(on.hold, 5); wait -= dt; let q = null; const g = on.guest; if (g) { q = S.find((k) => k.car === g); if (!q) { if (corr.enterRamp(on, g, T0 + L - F.x, 3, 10)) on.guest = null; return; } }
+        if (!g) { if (wait > 0) return; wait = 0.5; const busy = S.filter((k) => k.car).length > S.length * 0.86; if (on.hold <= 0 && !busy) return; }
+        const old = g ? [q] : S.filter((k) => k.car && !k.car.isPlayer && corr.time - k.t > k.dw && !revs.some((e) => e.q === k)).sort((a, b) => a.t - b.t);
+        for (const k of old) {
+          const v = k.car, b = k.d0 - v.len - 6, f = k.d0 + 4; if ((off && off.out.some((o) => o.stall && o.stall !== k && Math.abs(o.stall.d0 - k.d0) < 14 && o.rampT - T0 > o.stall.d0 - 2)) || M.some((o) => o.d > b ? o.b < f : b - o.d < 3 + o.w * o.w / 2.6 && !(o.v.stall && o.v.stall.d0 < b - 2))) continue;
+          v.rev = true; v.v = 0; revs.push({ v, q: k, e: this.stallE(k, v), t: 0 }); if (g) on.guest = null; else if (on.hold > 0) on.hold--; break;
+        }
+      },
+    };
   },
   /** 모의 램프 차의 자리 — 이 길 위가 아니면 null (기본 램프 그대로) */
   sitePose(v, corr) {
     const r = v.onRamp || v.offRamp, F = r && r.fx; if (!F || v.rampT <= F.T0) return null;
-    const d = v.onRamp ? F.on.L - (v.rampT - F.T0) : v.rampT - F.T0, Q = v.onRamp ? F.on : F.off;
-    if (d < 0 || d > Q.L + 1) return { hide: true };
-    if (v.stall && !v.onRamp && d > v.stall.d0) { const site = this.sites.find((s) => s.fx === F); return this.stallPose(site, v.stall, d - v.stall.d0); }
-    const p = this.pathAt(Q, d), l = Math.max(2, v.len * 0.78), q = this.pathAt(Q, Math.max(0, d - l)); p.pitch = Math.atan2(p.z - q.z, l);
+    const d = v.onRamp ? F.thru.L - (v.rampT - F.T0) : v.rampT - F.T0, q = v.onRamp ? null : v.stall, site = q && this.sites.find((s) => s.fx === F); if (d < 0 || d > F.thru.L) return { hide: true };
+    const p = this.bodyOn((e) => (q && e > q.d0 ? this.stallAt(site, q, e - q.d0) : this.pathAt(F.thru, e)), d, v), m = v.onRamp ? F.thru.L - d : d;
+    if (m < 30) { const g = this.pathAt(F.thru, d), g0 = this.pathAt(F.thru, d - 1), g1 = this.pathAt(F.thru, d + 1), k = 1 - smoothstep(m / 30), pt = Math.atan2(g1.z - g0.z, 2), o = p.tr;      // 기본 램프의 자세(접선)와 이어지게 — 버스가 이음매에서 4도 홱 돌았다
+      p.hdg += wrapPi(g.hdg - p.hdg) * k; p.pitch += (pt - p.pitch) * k; if (o) { o.hdg += wrapPi(g.hdg - o.hdg) * k; o.pitch += (pt - o.pitch) * k; } }
     return p;
   },
   /** 칸에 서 있는 차 */
   drawParked() {
     for (const site of this.sites) {
       const F = site.fx; if (!F || !F.stalls) continue;
-      const c = F.off.pts[F.off.pts.length >> 1]; if (Math.hypot(c.x - Render.cx, c.y - Render.cy) > 900) continue;
-      for (const q of F.stalls) if (q.ghost) Scene.vehicle(this.ctx, q.ghost, site.corr, this.sc);
+      const c = F.thru.pts[F.thru.pts.length >> 1]; if (Math.hypot(c.x - Render.cx, c.y - Render.cy) > 900) continue;
+      for (const q of F.stalls) if (q.car) Scene.vehicle(this.ctx, q.car, site.corr, this.sc);
     }
   },
 
@@ -207,19 +237,17 @@ Object.assign(HwyFx, {
   /** 등 자리 — [a, v] */
   yardSpots(t) {
     const T = this.TOLL;
-    if (t === 'rest') return [[-40, 25.5], [-12, 25.5], [22, 25.5], [50, 25.5], [-90, 41], [-120, 41], [-58.6, 57], [60.1, 27], [112, 24], [71, 64]];
+    if (t === 'rest') return [[-40, 25.5], [-12, 25.5], [22, 25.5], [50, 25.5], [-90, 45.7], [-120.5, 45.7], [-58.6, 57], [60.1, 27], [112, 24], [71, 64]];
     return [[-29, T.v0 - 34], [-29, T.v0 + 34], [23.5, T.v0 - 34], [23.5, T.v0 + 34], [12.5, T.v0 - 78], [-12.5, T.v0 + 78], [16, T.vRoad - 20], [-16, T.vRoad - 20]];
   },
 
   /* ---------- 휴게소 ---------- */
-  /** 승용차 칸 — { row 0~2, a, v 가운데, up 앞이 건물 쪽, live 모의 차가 쓰는 칸, ev 충전 } */
+  /** 승용차 칸 — { row 0~2, a, v 가운데, up 앞이 건물 쪽, live 모의 차가 드나드는 칸(앞줄), ev 충전 } */
   restStalls() {
     if (this._stalls) return this._stalls;
     const X = this.REST, out = [];
-    for (let row = 0; row < 3; row++) for (let a = X.car[0] + 1.25, k = 0; a < X.car[1]; a += 2.5, k++) {
-      if (a > X.gap[0] - 1.2 && a < X.gap[1] + 1.2) continue;
-      out.push({ row, a, v: [X.r1, X.r2, X.r3][row] + 2.5, up: row !== 1, live: row === 0 && k % 4 === 2, ev: row === 2 && a > 40 });
-    }
+    // ★ 흰 선과 같은 식으로 센다 — 두 무리를 이어 세던 때는 건널목 뒤 칸의 차가 모두 1.5 m 어긋나 선을 밟고 섰다
+    for (let row = 0; row < 3; row++) for (const [p, q] of [[X.car[0], X.gap[0]], [X.gap[1], X.car[1]]]) for (let a = p + 1.25; a < q; a += 2.5) out.push({ row, a, v: [X.r1, X.r2, X.r3][row] + 2.5, up: row !== 1, live: row === 0, ev: row === 2 && a > 39 });
     return this._stalls = out;
   },
   restArea(site) {
@@ -241,11 +269,11 @@ Object.assign(HwyFx, {
     // 칸 — 바닥색을 달리하고 흰 선
     const [c0, c1] = X.car, [g0, g1] = X.gap;
     for (const [v0, v1] of [[X.r1, X.med], [X.r2, X.aisle2], [X.r3, X.walk]]) for (const [p, q] of [[c0, g0], [g1, c1]]) this.slab(F, p, q, v0, v1, bay, d, 1, 0.01);
-    this.slab(F, 40, c1, X.r3, X.walk, this.tone('#24503f', '#3f8f6c'), d, 1, 0.012);      // 전기차 충전 칸
-    this.slab(F, X.big[0], X.big[1], 24, 38, bay, d, 1, 0.01); this.slab(F, X.big[0], X.big[1], 46, 60, bay, d, 1, 0.01);
+    this.slab(F, 39, c1, X.r3, X.walk, this.tone('#24503f', '#3f8f6c'), d, 1, 0.012);      // 전기차 충전 칸
+    this.slab(F, X.big[0], X.big[1], X.t0, X.t1, bay, d, 1, 0.01); this.slab(F, X.big[0], X.big[1], X.t2, X.t3, bay, d, 1, 0.01);      // 트레일러(16.7 m)가 다 들어가는 길이
     if (near) {
       for (const [v0, v1] of [[X.r1, X.med], [X.r2, X.aisle2], [X.r3, X.walk]]) for (const [p, q] of [[c0, g0], [g1, c1]]) for (let a = p; a <= q + 0.1; a += 2.5) this.stroke(F, a, v0, a, v1, 0.11, WH, d);
-      for (const v of [24, 46]) { for (let a = X.big[0]; a <= X.big[1] + 0.1; a += 4.3) this.stroke(F, a, v, a, v + 14, 0.13, WH, d); }
+      for (const v of [X.t0, X.t2]) for (let a = X.big[0]; a <= X.big[1] + 0.1; a += X.bigW) this.stroke(F, a, v, a, v + X.t1 - X.t0, 0.13, WH, d);
       for (const a of [-105, -70, -30, 30, 66]) this.arrowMark(F, a, X.aisle, 0, d); for (const a of [-40, 34]) this.arrowMark(F, a, 34.7, Math.PI, d);
       // 가운데 건널목 — 얼룩 줄
       for (const [v0, v1] of [[12.2, 19], [32, 37.5]]) for (let v = v0; v < v1; v += 1) this.stroke(F, g0 + 1, v, g1 - 1, v, 0.5, WH, d);
@@ -254,17 +282,17 @@ Object.assign(HwyFx, {
     // 화단 — 두 줄 사이 · 줄 끝
     for (const [p, q] of [[c0, g0], [g1, c1]]) this.bed(F, p, q, X.med + 0.1, X.r2 - 0.1, d);
     for (const a of [c0 - 3.6, c1 + 0.6]) for (const [v0, v1] of [[X.r1, X.aisle2], [X.r3, X.walk]]) this.bed(F, a, a + 3, v0, v1, d);
-    this.bed(F, X.big[1] + 1.2, X.big[1] + 3.6, 24, 60, d);
+    this.bed(F, X.big[1] + 1.2, X.big[1] + 3.6, X.t0, X.t3, d);
     // 걷는 마당 — 한 단 높게
     this.bedWalk(F, c0 - 8, c1 + 8, X.walk, X.b1, pave, d);
     this.restBuilding(site, F, d, night);
     this.gasStation(site, F, d, night);
     if (near) {
-      // 세워 둔 차 — 칸마다 절반 남짓. 모의 차가 쓰는 칸은 비운다
+      // 세워 둔 차 — 뒷줄만. 앞줄은 드나드는 차가 채운다
       const cols = ['#e8eaeb', '#1f2124', '#8f959b', '#8e2c2c', '#2b4a7f', '#d8d5cd', '#5c6166', '#f2f2ef'], hh = (n) => ihash(Math.round(site.s) * 31 + n);
       this.restStalls().forEach((q, k) => { if (q.live || hh(k) < 0.36 + (q.row === 0 ? 0.12 : 0)) return; const p = F.P(q.a, q.v, 0), r = hh(k + 900); this.parkCar(p[0], p[1], p[2], F.H(q.a) + (q.up ? -1 : 1) * Math.PI / 2, r < 0.25 ? 'van' : 'car', cols[Math.floor(hh(k + 500) * cols.length)], d); });
-      for (let k = 0; k < 12; k++) for (const [row, v] of [[0, 31], [1, 53]]) { if ((row === 0 && k % 2) || hh(k * 2 + row + 70) < 0.35) continue; const a = X.big[0] + 4.3 * (k + 0.5), p = F.P(a, v, 0); this.parkCar(p[0], p[1], p[2], F.H(a) - Math.PI / 2, hh(k + row * 40 + 30) < 0.4 ? 'bus' : 'truck', ['#d9dee2', '#3a6ea5', '#c9b98f', '#8a3b34', '#e9e9e4'][Math.floor(hh(k + row * 9 + 11) * 5)], d); }
-      for (let a = 42.5; a < c1; a += 5) { const p = F.P(a, X.walk - 0.25, 0.1); Scene.box(ctx, p[0], p[1], p[2], F.H(a), 0.5, 0.35, 1.5, 0, '#eef1f0', 1, d, false); Scene.box(ctx, p[0], p[1], p[2] + 1.1, F.H(a), 0.52, 0.37, 0.22, 0, '#2aa36b', 1, d, false); }
+      for (let k = 0; k < 12; k++) { const row = 1, v = (X.t2 + X.t3) / 2; if (hh(k * 2 + row + 70) < 0.35) continue; const a = X.big[0] + X.bigW * (k + 0.5), p = F.P(a, v, 0); this.parkCar(p[0], p[1], p[2], F.H(a) - Math.PI / 2, hh(k + row * 40 + 30) < 0.4 ? 'bus' : 'truck', ['#d9dee2', '#3a6ea5', '#c9b98f', '#8a3b34', '#e9e9e4'][Math.floor(hh(k + row * 9 + 11) * 5)], d); }
+      for (let a = 41.5; a < c1; a += 5) { const p = F.P(a, X.walk - 0.25, 0.1); Scene.box(ctx, p[0], p[1], p[2], F.H(a), 0.5, 0.35, 1.5, 0, '#eef1f0', 1, d, false); Scene.box(ctx, p[0], p[1], p[2] + 1.1, F.H(a), 0.52, 0.37, 0.22, 0, '#2aa36b', 1, d, false); }
       for (let k = 0; k < 12; k++) this.person(F, c0 + 6 + hh(k + 300) * 96, X.walk + 1.5 + hh(k + 340) * 4, ['#c8503c', '#3b6fb0', '#e0b04a', '#e9e9e6', '#4c8a5a', '#6a5a94'][k % 6], d, 0.18);
       ['#d9543f', '#3f7fb8', '#e0a63a', '#3f9a6a'].forEach((c, k) => { this.parasol(F, c0 - 1 + k * 4.6, 46.6, c, d, 0.18); this.parasol(F, 38 + k * 4.6, 46.6, c, d, 0.18); });
     }

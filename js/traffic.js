@@ -132,7 +132,9 @@ class Vehicle {
     this.hn = 0; this.hs.fill(0); this.hv.fill(0);
     this.wreck = this.hazard = false; this.missed = false; this.onRamp = this.offRamp = this.stall = null; this.rampEnd = 0; this.rs = 0;
     this.courteous = rng.chance(0.72);      // 양보하는 운전자 비율
-    this.exitSeen = -1;
+    this.exitSeen = -1; this.al = 1; this.offU = 0; this.pose = null; this.rev = false;
+    // ★ 차가 갖는 칸은 여기서 다 만든다 — 나중에 붙이면 만든 순서마다 모양이 갈라져 계산이 1.5 배 느려졌다
+    this.idx = 0; this.ruleBreaker = false; this.eps = 0; this.why = null; this.jx = null;
     this.yieldStamp = -1; this.yieldTo = null; this.yieldUrg = 0;
     this.stuck = 0;
     return this;
@@ -518,7 +520,7 @@ class Corridor {
   /** 내 차를 어디에 있든(차로 · 램프) 빼낸다 */
   dropPlayer(p) {
     const cut = (a) => { const k = a.indexOf(p); if (k >= 0) a.splice(k, 1); };
-    this.lanes.forEach(cut); for (const r of this.onRamps) { cut(r.queue); if (r.guest === p) r.guest = null; } for (const o of this.offRamps) cut(o.out);
+    this.lanes.forEach(cut); for (const r of this.onRamps) { cut(r.queue); if (r.guest === p) r.guest = null; } for (const o of this.offRamps) cut(o.out); for (const r of this.onRamps) if (r.lot) r.lot.drop(p); p.pose = null; p.rev = false;
     p.onRamp = p.offRamp = p.stall = null; p.rampEnd = 0; this.playerAt = null;
   }
   /** 받힌 차 — 급히 서서 비상등을 켜고, 다 서면 돌발상황이 된다 (updateWrecks) */
@@ -529,8 +531,8 @@ class Corridor {
       if (v.v > 0.1 && v.alive && v.lane >= 0) continue;
       this.wrecks.splice(i, 1); v.wreck = false;
       if (!v.alive || v.lane < 0) { v.hazard = false; continue; }      // 멈추기 전에 램프로 빠져나갔다
-      v.obstacle = true; v.v = v.a = 0; const t = this.rng.range(70, 120);
-      this.incidents.push({ s: v.s, lane: v.lane, t, total: t, veh: v, cls: v.cls, kind: '추돌 사고' });
+      v.obstacle = true; v.v = v.a = 0; const w = v.why, t = w ? w.t : this.rng.range(70, 120); v.why = null;
+      this.incidents.push({ s: v.s, lane: v.lane, t, total: t, veh: v, cls: v.cls, kind: w ? w.kind : '추돌 사고' });
     }
   }
 
@@ -804,7 +806,7 @@ class Corridor {
     } else {
       v.u += (v.uT - v.u) * U_LERP;      // 차로 중심으로 지수 접근 (tau = 0.62 s) — 램프·작은 보정
     }
-    v.yawRel = v.v > 1 ? Math.atan2((v.u - uPrev) / dt, v.v) : 0;
+    v.yawRel += clamp(((v.v > 1 ? clamp(Math.atan2((v.u - uPrev) / dt, v.v), -0.35, 0.35) : v.yawRel) - v.yawRel) * 0.3, -0.03, 0.03);      // 서 있다 움직이는 순간 몸이 홱 돌지 않게
     // 지시 시간은 지시등이 실제로 켜져 있을 때만 흐른다 — 틈을 기다리며 꺼 둔 동안은 멈춰 있다
     if (v.pendingLane >= 0 && v.blink) v.signalT = Math.max(0, v.signalT - dt);
     if (v.pendingLane < 0 && Math.abs(v.u - v.uT) < 0.06) v.blink = 0;
@@ -1364,16 +1366,11 @@ class Corridor {
       // 램프 도착 — 램프가 꽉 차면 어귀에서 기다린다 (같은 자리에 겹쳐 놓지 않는다)
       const qr = this.rampDemand(r);
       if (qr > 0) { r.wait -= dt; if (r.wait <= 0) { r.wait = Math.max(0, r.wait + this.rng.exp(3600 / qr)); r.hold++; } }
-      const tail = r.queue[r.queue.length - 1];
-      if ((r.hold > 0 || r.guest) && (!tail || tail.s - tail.len - (r.s - r.len) > 12)) {
-        const v = r.guest || this.newVehicle(this.pickClass());      // guest: 나들목 · 휴게소에서 돌아오는 내 차
-        if (r.guest) { r.guest = null; v.lcDur = v.eps = 0; v.pendingLane = -1; v.exitS = Infinity; } else r.hold--;
-        v.rs = 0; v.v = Math.min(52 * KMH, r.vmax ? r.vmax(r.len, v) : 99, tail ? tail.v + 4 : 99); v.t0 = this.time; v.onRamp = r;
-        v.s = r.s - r.len; v.lane = this.nLane; v.laneT = this.nLane;
-        v.rampT = r.len;
-        v.u = v.uT = this.rampLat(r.len); v.dz = this.rampDz(r.len);
-        for (let h = 0; h < HIST; h++) { v.hs[h] = v.s; v.hv[h] = v.v; }
-        r.queue.push(v);
+      if (r.lot) r.lot.step(dt, r, this);      // 휴게소 — 서 있던 차가 칸에서 빠져나와 떠난다 (hwysite.js)
+      else {
+        const tail = r.queue[r.queue.length - 1];
+        if (r.guest) { if (this.enterRamp(r, r.guest, r.gate || r.len, null, 12)) r.guest = null; }      // 나들목에서 돌아오는 내 차
+        else if (r.hold > 0 && (!tail || tail.s - tail.len - (r.s - r.len) > 12)) { this.enterRamp(r, this.newVehicle(this.pickClass()), r.len, null, 0); r.hold--; }
       }
       // 램프 위 주행 (자체 IDM)
       /* queue[0] 이 가장 앞선 차다(먼저 들어온 차가 더 멀리 갔다).
@@ -1438,12 +1435,23 @@ class Corridor {
         const vn = v.v + v.a * dt;
         if (vn < 0) v.v = 0; else { v.s += (v.v + 0.5 * v.a * dt) * dt; v.v = vn; }
         const t = Math.max(0, v.s - o.s);
-        v.u = this.rampLat(t); v.dz = this.rampDz(t); v.rampT = t;
+        v.u = this.rampLat(t) + v.offU * (1 - smoothstep(t / 75)); v.dz = this.rampDz(t); v.rampT = t; if (!v.isPlayer) v.yawRel *= 0.96;
         v.pushHist();
         if (t > (v.rampEnd || o.len) && v.isPlayer) { if (o.done) o.done(v); o.out.splice(i, 1); v.offRamp = v.stall = null; v.rampEnd = 0; v.v = v.a = 0; this.playerAt = o; continue; }
-        if (t > (v.rampEnd || o.len)) { if (o.done) o.done(v); o.out.splice(i, 1); v.alive = false; v.offRamp = v.stall = null; v.rampEnd = 0; if (this.pool.length < 2500) this.pool.push(v); }
+        // done 이 참이면 그 차는 남는다 — 휴게소 칸에 섰거나 그대로 지나간다
+        if (t > (v.rampEnd || o.len)) { o.out.splice(i, 1); if (o.done && o.done(v)) continue; v.alive = false; v.offRamp = v.stall = null; v.rampEnd = 0; if (this.pool.length < 2500) this.pool.push(v); }
       }
     }
+  }
+
+  /** 진입 램프 노즈에서 t m 앞에 차를 세운다. gap: 앞뒤로 비어 있어야 할 거리 — 자리가 없으면 false */
+  enterRamp(r, v, t, v0, gap) {
+    const s = r.s - t, Q = r.queue; let k = 0; while (k < Q.length && Q[k].s > s) k++; const f = Q[k - 1], b = Q[k];
+    if (gap && ((f && f.s - f.len - s < gap) || (b && s - v.len - b.s < gap + b.v * 1.2))) return false;
+    v.lcDur = v.eps = v.rs = v.stuck = v.blink = 0; v.pendingLane = -1; v.exitS = Infinity; v.exitSeen = -1; v.pose = null; v.rev = false; v.offRamp = v.stall = null; v.rampEnd = 0;
+    v.v = v0 != null ? v0 : Math.min(52 * KMH, r.vmax ? r.vmax(t, v) : 99, f ? f.v + 4 : 99); v.t0 = this.time; v.onRamp = r; v.s = s; v.lane = v.laneT = this.nLane; v.rampT = t;
+    v.u = v.uT = this.rampLat(t); v.dz = this.rampDz(t); for (let h = 0; h < HIST; h++) { v.hs[h] = s; v.hv[h] = v.v; }
+    Q.splice(k, 0, v); return true;
   }
 
   /* ---------- 이탈 ---------- */
@@ -1467,7 +1475,8 @@ class Corridor {
           arr.splice(j, 1);
           // 인터체인지로 빠지는 차는 램프 위에서 계속 달리게 넘긴다 (내 차도 같은 길로)
           if (exitedHere) {
-            v.lane = -1; v.dz = 0; v.rampT = 0; v.offRamp = exitedHere; v.rampEnd = exitedHere.end ? exitedHere.end(v) : 0; v.stall = null; if (exitedHere.assign) exitedHere.assign(v);
+            v.lane = -1; v.dz = 0; v.rampT = 0; v.offRamp = exitedHere; v.offU = v.u - this.rampLat(0); v.lcDur = 0;      // ★ 차로를 다 옮기기 전에 노즈를 지나면 남은 옆 거리를 램프 위에서 마저 좁힌다 — 버리면 한 차로만큼 튄다
+            v.rampEnd = exitedHere.end ? exitedHere.end(v) : 0; v.stall = null; if (exitedHere.assign) exitedHere.assign(v);
             exitedHere.out.push(v);
             exitedHere.out.sort((a, b) => a.s - b.s);
             continue;
@@ -1500,8 +1509,9 @@ class Corridor {
     }
     for (let i = this.incidents.length - 1; i >= 0; i--) {
       const inc = this.incidents[i];
-      inc.t -= dt;
-      if (inc.t <= 0) this.removeIncident(i);
+      if (inc.lane < 0 && inc.veh) this.shoulder(inc, i, dt);
+      else { inc.t -= dt; if (inc.t <= 0) this.removeIncident(i); }
+      if (inc.veh && inc.veh.al < 1) inc.veh.al = Math.min(1, inc.veh.al + dt);
     }
   }
 
@@ -1554,10 +1564,12 @@ class Corridor {
     return n;
   }
 
+  /** opt: { laneBlock, s, lane, real } — real 이거나 저절로 난 것은 달리던 차가 멈춰 선다. 검사 도구는 자리를 못박아 놓는다 */
   addIncident(opt) {
     const laneBlock = opt ? opt.laneBlock : this.rng.chance(0.32);
     let s = opt ? opt.s : this.rng.range(this.L * 0.15, this.L * 0.85);
     const lane = laneBlock ? (opt && opt.lane != null ? opt.lane : this.rng.int(0, this.nLane - 1)) : -1;
+    if (!opt || opt.real) { const q = this.strike(s, lane, laneBlock ? this.rng.range(500, 1500) : this.rng.range(360, 1100), laneBlock ? '차로 차단 사고' : '갓길 고장차'); if (q) return q; }
     // 달리던 차 코앞에 불쑥 놓지 않는다 — 하류 400 m 안에서 뒤차가 멈출 거리가 넉넉한 첫 자리, 없으면 가장 넉넉한 자리
     if (laneBlock) {
       const arr = this.lanes[lane]; let best = s, slack = -1e9;
@@ -1574,32 +1586,52 @@ class Corridor {
       total: 0, veh: null, cls: this.rng.weighted([['car', 6], ['truck', 3], ['bus', 1]]),
       kind: laneBlock ? '차로 차단 사고' : '갓길 고장차',
     };
-    inc.total = inc.t;
+    inc.total = inc.t; const near = (o) => { if (!opt || opt.real) o.al = 0; };      // 곁에 달리던 차가 없을 때만 새로 놓는다 — 서서히 드러난다
     if (laneBlock) {
       const o = this.newVehicle(inc.cls);
       o.obstacle = o.hazard = true; o.v = 0; o.a = 0; o.s = s; o.lane = lane;
-      o.u = o.uT = this.laneU(lane); o.yawRel = this.rng.range(-0.35, 0.35);
+      o.u = o.uT = this.laneU(lane); o.yawRel = this.rng.range(-0.35, 0.35); near(o);
       inc.veh = o;
       const arr = this.lanes[lane];
       arr.splice(this.seek(arr, s), 0, o);
     } else {
       const o = this.newVehicle(inc.cls);
       o.obstacle = o.hazard = true; o.v = 0; o.a = 0; o.s = s; o.lane = -1;
-      o.u = o.uT = this.laneU(this.nLane - 1) + RoadStd.laneW * 0.5 + RoadStd.shR * 0.55;
+      o.u = o.uT = this.laneU(this.nLane - 1) + RoadStd.laneW * 0.5 + RoadStd.shR * 0.55; near(o);
       inc.veh = o;      // 갓길 차량은 차로 배열에 넣지 않는다
     }
     this.incidents.push(inc);
     return inc;
   }
 
+  /** 처리가 끝나면 막고 섰던 차가 다시 움직인다 — ★ 지우면 눈앞의 차가 사라진다 */
   removeIncident(i) {
-    const inc = this.incidents[i];
-    if (inc.veh && inc.lane >= 0) {
-      const arr = this.lanes[inc.lane];
-      const k = arr.indexOf(inc.veh);
-      if (k >= 0) arr.splice(k, 1);
-    }
-    this.incidents.splice(i, 1);
+    const inc = this.incidents[i], v = inc.veh; this.incidents.splice(i, 1);
+    if (v && inc.lane >= 0 && this.lanes[inc.lane].includes(v)) this.revive(v);
+  }
+  revive(v) {
+    v.obstacle = v.hazard = v.wreck = false; v.a = v.stuck = v.brake = 0; v.uT = this.laneU(v.lane); v.lcCool = 6; v.relax = 1; v.exitS = Infinity; if (!v.s0enter) { v.s0enter = v.s; v.t0 = this.time; }
+    for (let h = 0; h < HIST; h++) { v.hs[h] = v.s; v.hv[h] = v.v; }
+  }
+  /** 달리던 차를 고장 · 사고차로 — lane: 막을 차로(−1 갓길). 알맞은 차가 없으면 null */
+  strike(s, lane, t, kind) {
+    const arr = this.lanes[lane < 0 ? this.nLane - 1 : lane]; let best = null, bd = lane < 0 ? 500 : 260;
+    for (const v of arr) { const d = Math.abs(v.s - s); if (d < bd && !v.isPlayer && !v.obstacle && !v.wreck && !(v.lcDur > 0) && v.v > 3 && !(lane < 0 && (this.auxAt(v.s) || this.auxAt(v.s + 250)))) { bd = d; best = v; } }
+    const v = best; if (!v) return null; v.exitS = Infinity;
+    if (lane >= 0) { this.wreck(v); v.why = { t, kind }; return { s: v.s + v.v * v.v / 14, lane, t, total: t, veh: v, cls: v.cls, kind }; }
+    arr.splice(arr.indexOf(v), 1); v.lane = -1; v.hazard = true; v.blink = 0; v.pendingLane = -1; v.lcFrom = v.u; v.lcT = 0; v.uT = this.laneU(this.nLane - 1) + RoadStd.laneW * 0.5 + RoadStd.shR * 0.55;
+    const inc = { s: v.s, lane: -1, t, total: t, veh: v, cls: v.cls, kind, st: 'in', at: this.time }; this.incidents.push(inc); return inc;
+  }
+  /** 갓길 고장차 — 비상등을 켜고 갓길로 붙어 서고(in), 고친 뒤에는 갓길에서 속도를 붙여 틈에 끼어든다(out) */
+  shoulder(inc, i, dt) {
+    const v = inc.veh, move = (T) => { const u0 = v.u; v.lcT += dt; v.u = lerp(v.lcFrom, v.uT, smoothstep(v.lcT / T)); v.yawRel += ((v.v > 1 ? Math.atan2((v.u - u0) / dt, v.v) : 0) - v.yawRel) * 0.3; v.s += v.v * dt; inc.s = v.s; };
+    if (inc.at === this.time) return;      // 이번 걸음은 차로에서 이미 움직였다
+    if (inc.st === 'in') { v.a = v.lcT < 2.4 ? -0.6 : -2.4; v.brake = 1; v.v = Math.max(0, v.v + v.a * dt); move(3.6); if (v.v <= 0) { inc.st = null; v.obstacle = true; v.brake = 0; } return; }
+    if (inc.st !== 'out') { inc.t -= dt; if (inc.t > 0) return; inc.st = 'out'; inc.s1 = v.s + 220; v.obstacle = v.hazard = false; v.blink = -1; v.lcFrom = v.uT = v.u; v.lcT = 0; }
+    v.v = Math.min(v.v + 1.3 * dt, 17, Math.sqrt(2.4 * Math.max(0, inc.s1 - v.s))); v.a = 0; move(1);
+    const li = this.nLane - 1, arr = this.lanes[li], k = this.seek(arr, v.s), f = arr[k], b = arr[k - 1];
+    if ((v.v < 9 && inc.s1 - v.s > 60) || (f && f.s - f.len - v.s < 6 + v.v * 0.6) || (b && v.s - v.len - b.s < 5 + b.v * 0.8 + Math.max(0, b.v * b.v - v.v * v.v) / 5)) return;
+    this.incidents.splice(i, 1); v.lane = v.laneT = li; arr.splice(k, 0, v); this.revive(v); v.lcFrom = v.u; v.lcT = 0; v.lcDur = 4.2;
   }
 
   /* ---------- 검지기 / 시공간 속도장 ---------- */

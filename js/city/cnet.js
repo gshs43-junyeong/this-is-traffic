@@ -457,6 +457,14 @@ function compileNet(map, opt) {
     const w = (R.cl.fast && R.cls === 'highway' ? 15 : R.cl.score) * Math.max(1, R.n[0] + R.n[1]) / 2 * (+N.m.w || 1);
     net.gates.push({ N, inL: gin, outL: gout, w, road: R });
   }
+  // 도시 밖으로 더 뻗는 길이 — 차가 이만큼 더 달리며 옅어진다. 다른 도로 · 건물에 닿기 전까지만
+  for (const g of net.gates) {
+    const L = g.outL || g.inL, p = L.center(g.outL ? L.len : 0, {}), h = p.h + (g.outL ? 0 : Math.PI), cx = Math.cos(h), sy = Math.sin(h); let ext = 170;
+    const see = (x, y, r) => { const a = (x - p.x) * cx + (y - p.y) * sy, w = Math.abs((y - p.y) * cx - (x - p.x) * sy); if (a > 20 && a - r - 12 < ext && w < r + 22) ext = a - r - 12; };
+    for (const K of net.links) if (K.road !== g.road) for (let t = 0, q = {}; t <= K.len; t += 12) { K.center(t, q); see(q.x, q.y, 8); }
+    for (const b of map.blds || []) see(b.x, b.y, Math.hypot(b.w, b.d) / 2);
+    g.N.ext = Math.max(70, ext);
+  }
   // 서로 오갈 수 있는 가장 큰 구간 묶음 — 건물은 여기에만 붙인다 (출입로에 매달린 길은 한 출입구로만 오간다)
   net.main = mainComponent(net.links);
   // 건물 출입

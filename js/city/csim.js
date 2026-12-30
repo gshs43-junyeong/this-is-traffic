@@ -192,10 +192,11 @@ class CitySim {
       B.queue--; B.occ--; B.nOut++; this.st.bOut++;
     } else {
       const want = this.wantLanes(v, L).filter((ln) => ln.t0 <= 0.01);
+      const run = t.o.gate.N.ext - 6;      // 출입구 밖에서부터 달려 들어온다 — 출입구에서 만들면 길 한복판에서 불쑥 나타났다
       let best = null, bs = -1;
-      for (const ln of want.length ? want : L.startLanes) { const r0 = ln.cars[0], sp = r0 ? r0.s - r0.len : 1e9; if (sp > bs) { bs = sp; best = ln; } }
+      for (const ln of want.length ? want : L.startLanes) { const r0 = ln.cars[0], sp = r0 ? r0.s - r0.len + run : 1e9; if (sp > bs) { bs = sp; best = ln; } }
       if (!best || bs < v.len + 8) return false;
-      v.edge = best; v.s = 0; v.v = Math.min(L.vLim * 0.75, best.cars[0] ? best.cars[0].v + 2 : L.vLim);
+      v.edge = best; v.s = -run; v.ff += run / L.vLim; v.v = Math.min(L.vLim * 0.75, best.cars[0] ? best.cars[0].v + 2 : L.vLim);
       this.insertSorted(best, v);
       this.pickConn(v);
     }
@@ -273,7 +274,7 @@ class CitySim {
       if (e.kind === 'lane' && (e.link.to.ctl === 'signal' || e.link.to.ctl === 'stop')) v.dAp += dt * (1 - Math.min(1, v.v / e.link.vLim));
       if (v.lc) v.lc = Math.sign(v.lc) * Math.max(0, Math.abs(v.lc) - dt * 1.3);
       v.lcT -= dt;
-      if (v.teleport || this.advance(v)) fin.push(v);
+      if (v.teleport ? (v.tf = (v.tf || 0) + dt) > 1.2 : this.advance(v)) fin.push(v);
     }
     for (const v of fin) this.finish(v);
     if (this.ped) this.ped.step(dt);
@@ -515,7 +516,7 @@ class CitySim {
     if (e.kind === 'lane' && v.dest.bld && v.dest.bld.link === e.link && (v.ri === v.route.length - 1 || v.route[v.ri] !== e.link)) {
       const B = v.dest.bld;
       if (e === B.lane && v.s >= B.sIn - 0.3 && (!this.ped || this.ped.claim(B, v))) {
-        this.remove(e, v); v.edge = B.din; v.s = 0; v.v = Math.min(v.v, 5); B.din.cars.unshift(v);
+        this.remove(e, v); v.edge = B.din; v.s -= B.sIn; v.v = Math.min(v.v, 5); B.din.cars.unshift(v);
         return false;
       }
       if (e.cAt(v.s) > B.lane.cAt(B.sIn) + 3 && !v.looped) {     // 지나쳤다 — 한 바퀴 돌아 다시 온다
@@ -526,7 +527,7 @@ class CitySim {
     while (v.s >= v.edge.len) {
       const cur = v.edge;
       if (cur.kind === 'lane') {
-        if (cur.link.to.gate) return true;
+        if (cur.link.to.gate) return v.s > cur.len + cur.link.to.ext - 6;
         if (!v.conn) { v.s = cur.len; v.v = 0; return false; }
         this.remove(cur, v); v.s -= cur.len; v.edge = v.conn; v.conn.cars.unshift(v);
         const N = cur.link.to;
@@ -545,7 +546,7 @@ class CitySim {
         }
         this.pickConn(v);
       } else if (cur.kind === 'din') {
-        return true;
+        return v.s > cur.len + v.len + 0.4;      // 꽁무니까지 문 안으로 들어간 뒤에
       } else if (cur.kind === 'dout') {
         const B = cur.bld;
         this.remove(cur, v); v.edge = B.lane; v.s = B.sOut + (v.s - cur.len); v.prevE = cur; this.insertSorted(B.lane, v);
@@ -585,6 +586,8 @@ class CitySim {
       b.at(sb, q);
       if (Math.hypot(px - q.x, py - q.y) > 0.5) h = Math.atan2(py - q.y, px - q.x);
     }
+    let al = 1; if (e.kind === 'lane') { if (e.link.from.gate && v.s < 0) al = (v.s + e.link.from.ext - 6) / 45; else if (e.link.to.gate && v.s > e.len) al = (e.len + e.link.to.ext - 6 - v.s) / 45; }
+    v.al = clamp(v.tf ? Math.min(al, 1 - v.tf / 1.2) : al, 0, 1);      // 도시 밖 길 끝에서 옅어지며 드나든다
     let x = px, y = py;
     if (v.lc) {      // 옆 거리는 도로 방향에 수직으로 — 넓어지는 차로(테이퍼)의 비스듬한 방향으로 재면 바꾸는 순간 0.8 m 앞뒤로 튄다
       const hr = e.kind === 'lane' ? e.link.center(e.cAt(v.s), this._pc || (this._pc = {})).h : h;

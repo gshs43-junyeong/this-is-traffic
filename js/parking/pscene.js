@@ -563,9 +563,10 @@ const PScene = {
       if (pk && v.stall ? lv > opt.cut : v.z > zCut - 0.6) continue;
       const dist = Render.depth(v.x, v.y, v.z); if (dist < -6 || dist > 1500) continue;
       const cover = G.levels[lv].under ? 2 : lv < G.NL - 1 ? 1 : 0, go = !pk || v.leaving, b = go ? v.blink || (v.mode === 'drive' ? v.tblink : 0) : 0, L = CarGL.LAMP;
-      addCar(v, dist, cover, go && (this.dark || cover > 0), b && (Math.floor((opt.time + v.blinkPhase) * 1.7) & 1) ? (b === 2 ? L.bl | L.br : b > 0 ? L.bl : L.br) : 0, roof && cover ? 0.3 : 1);
+      addCar(v, dist, cover, go && (this.dark || cover > 0), b && (Math.floor((opt.time + v.blinkPhase) * 1.7) & 1) ? (b === 2 ? L.bl | L.br : b > 0 ? L.bl : L.br) : 0, roof && cover ? 0.3 : 1, v.al);
       if (v === opt.sel && !opt.follow) this.selMark(v);
     }
+    if (sim.fades && sim.fades.length) { sim.fades = sim.fades.filter((v) => sim.time - v.tj < 1.2); for (const v of sim.fades) if (v.z <= zCut - 0.6) addCar(v, Render.depth(v.x, v.y, v.z), G.levels[this.lvAt(v.z)].under ? 2 : 0, this.dark, 0, 1, 1 - (sim.time - v.tj) / 1.2); }
     if (G.mech) this.mechLifts(em, opt.dt);
     // 선택한 차의 앞으로 갈 길 (80 m) — 바닥에 가는 하늘색 띠
     const sv = opt.sel;

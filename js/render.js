@@ -1886,12 +1886,14 @@ const Scene = {
     const nx = Math.sin(g.hdg), ny = -Math.cos(g.hdg);
     let bx = g.x + nx * u, by = g.y + ny * u, bz = g.z + rd.crossZ(g, u) + (v.dz || 0);
     if (pose) { bx = pose.x; by = pose.y; bz = pose.z; hdg = pose.hdg; }
+    // ★ 노선 양 끝 · 연결로 끝에서는 옅어지며 드나든다 — 그대로 두면 달리던 차가 길 위에서 생기고 사라진다
+    const al = (v.al == null ? 1 : v.al) * (pose ? (pose.al == null ? 1 : pose.al) : v.isPlayer || v.rampT > 0 ? 1 : clamp(Math.min(v.s, corr.L - 5 - v.s) / 60, 0, 1));
     const dist = Render.depth(bx, by, bz);
     if (dist < (Render.gl ? -v.len : 0.08) || dist > Render.drawDist + 60) return;
     const tn = !(v.rampT > 0) && this.G && rd.struct[rd.idxOf(sRoad)] === 2 ? HwyTunnel.structAt(rd, sRoad) : null;
     Render.dimK = tn ? Math.min(1, HwyTunnel.lux(tn, corr.dir > 0 ? 0 : 1, sRoad, this.pal.amb) * 1.12) : 0;
 
-    if (Render.gl) { const dim = Render.dimK; Render.dimK = 0; return this.vehicleGL(ctx, v, corr, sc, { pose, sRoad, u, gLocal, bx, by, bz, hdg, dim, dist: Math.max(0.5, Math.hypot(bx - Render.cx, by - Render.cy, bz - Render.cz)) }); }
+    if (Render.gl) { const dim = Render.dimK; Render.dimK = 0; return this.vehicleGL(ctx, v, corr, sc, { pose, sRoad, u, gLocal, al, bx, by, bz, hdg, dim, dist: Math.max(0.5, Math.hypot(bx - Render.cx, by - Render.cy, bz - Render.cz)) }); }
     // 아래는 WebGL 이 없을 때 — 면을 하나씩 칠한다
     const p = v.p;
     const ch = Math.cos(hdg), sh = Math.sin(hdg);
@@ -1992,7 +1994,7 @@ const Scene = {
   vehicleGL(ctx, v, corr, sc, e) {
     const rd = this.road, K = this.look(v), L = CarGL.LAMP, tun = e.dim > 0, night = sc.timeOfDay !== 'day' || tun, bk = Math.floor((sc.time + v.blinkPhase) * 1.6) & 1;
     // v.blink > 0 은 차로 번호가 커지는 쪽 = 진행방향 오른쪽
-    let lamp = (night ? L.tail | L.head : 0) | (v.brake ? L.brake : 0); if (bk && v.hazard) lamp |= L.bl | L.br; else if (bk && v.blink) lamp |= v.blink > 0 ? L.br : L.bl;
+    let lamp = (night ? L.tail | L.head : 0) | (v.brake ? L.brake : 0) | (v.rev ? L.rev : 0); if (bk && v.hazard) lamp |= L.bl | L.br; else if (bk && v.blink) lamp |= v.blink > 0 ? L.br : L.bl;
     const steer = v.isPlayer ? -(v.steer || 0) * 0.42 : clamp((v.yawRel || 0) * 1.8, -0.35, 0.35);
     // 앞에서 뒤로 [a, b] m 사이에 놓이는 몸 하나의 자리
     const place = (a, b, first) => {
@@ -2001,13 +2003,13 @@ const Scene = {
       const c = first ? { x: e.bx, y: e.by } : K.pin, l = first ? m : m - K.pd;
       return { x: c.x - Math.cos(h) * l, y: c.y - Math.sin(h) * l, z: t.z, hdg: h, pitch: t.pitch, roll: t.roll };
     };
-    const put = (type, q, col, st) => { q.type = type; CarGL.add(type, q.x, q.y, q.z, q.hdg, q.pitch, q.roll, col, lamp, st, e.dim, 0, e.dist); return q; };
+    const put = (type, q, col, st) => { q.type = type; CarGL.add(type, q.x, q.y, q.z, q.hdg, q.pitch, q.roll, col, lamp, st, e.dim, 0, e.dist, 1, e.al); return q; };
     let F, R;
     if (v.cls === 'truck') {
       F = put('tractor', place(0, 6, true), K.col, steer); const ch = Math.cos(F.hdg), sh = Math.sin(F.hdg); K.pd = 4.7; K.pin = { x: F.x - ch * 1.7, y: F.y - sh * 1.7 };
       R = put(K.tr, place(2.95, 16.65, false), K.trCol, 0);
     } else F = R = put(K.type, place(0, v.p.len, true), K.col, steer);
-    if (e.dist < 900) this.lampsGL(v, F, R, e.dist, sc, lamp, night, tun);
+    if (e.dist < 900 && e.al > 0.5) this.lampsGL(v, F, R, e.dist, sc, lamp, night, tun);
   },
   /** 등 번짐 — 켜진 등은 셰이더가 칠하고, 여기서는 빛 번짐과 멀리서도 보이는 점만 얹는다 */
   lampsGL(v, F, R, dist, sc, lamp, night, tun) {

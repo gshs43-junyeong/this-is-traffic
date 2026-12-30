@@ -414,19 +414,20 @@ const CarGL = {
     this.tx = R.W / 2 / R.focal; this.ty = R.H / 2 / R.focal; this.rx = 9 * Math.hypot(1, this.tx); this.ry = 9 * Math.hypot(1, this.ty);
   },
   col(c) { let v = this.rgb.get(c); if (v === undefined) { const [r, g, b] = c[0] === '#' ? hexRgb(c) : c.match(/\d+/g).slice(0, 3).map(Number); this.rgb.set(c, v = (r | g << 8 | b << 16 | 255 << 24) >>> 0); } return v; },
-  /** 차 한 대. pitch: 앞이 들리면 +, roll: 왼쪽이 들리면 +. lamp: LAMP 비트. dim: 굴 조도(0 이면 바깥), cover: 0 열림 · 1 지붕 아래 · 2 지하 */
-  add(type, x, y, z, hdg, pitch, roll, color, lamp, steer, dim, cover, dist, kk = 1) {
+  /** 차 한 대. al: 짙기(1 온전 — 길 끝에서 옅어지며 드나든다). pitch: 앞이 들리면 +, roll: 왼쪽이 들리면 +. lamp: LAMP 비트. dim: 굴 조도(0 이면 바깥), cover: 0 열림 · 1 지붕 아래 · 2 지하 */
+  add(type, x, y, z, hdg, pitch, roll, color, lamp, steer, dim, cover, dist, kk = 1, al = 1) {
+    if (al < 0.02) return;
     if (!CAR_TYPES[type] || !color) return oops('차', new Error('모르는 차 ' + type + ' ' + color));      // 줄에 섞이면 그 장의 차가 모두 안 그려진다
     const R = Render, X = x - R.cx, Y = y - R.cy, Z = z - R.cz, w = X * R.fx + Y * R.fy + Z * R.fz; if (w < -9) return;
     if (Math.abs(X * R.rx + Y * R.ry + Z * R.rz) > w * this.tx + this.rx || Math.abs(X * R.ux + Y * R.uy + Z * R.uz) > w * this.ty + this.ry) return;      // 화면 밖
     const ec = this.ec * kk, lod = dist < Math.max(this.near * ec, 14 * kk) ? 2 : dist < Math.max(this.mid * ec, this.fl * kk) ? 1 :      // 느린 기기에서도 눈앞의 차는 바퀴가 온전하다
-      dist < this.nr * kk ? 0 : dist < this.sil ? -1 : dist < this.dots ? -2 : -3, k = type + lod;
-    let b = this.q.get(k); if (!b) this.q.set(k, b = { type, lod, n: 0, f: new Float32Array(this.N * 16), u: null }); if (!b.u) b.u = new Uint32Array(b.f.buffer);
+      dist < this.nr * kk ? 0 : dist < this.sil ? -1 : dist < this.dots ? -2 : -3, k = type + lod + (al < 1 ? '~' : '');
+    let b = this.q.get(k); if (!b) this.q.set(k, b = { type, lod, al: al < 1, n: 0, f: new Float32Array(this.N * 16), u: null }); if (!b.u) b.u = new Uint32Array(b.f.buffer);
     if ((b.n + 1) * this.N > b.f.length) { const f = new Float32Array(b.f.length * 2); f.set(b.f); b.f = f; b.u = new Uint32Array(f.buffer); }
     const ch = Math.cos(hdg), sh = Math.sin(hdg), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll), f = b.f; let o = b.n++ * this.N;
     const ux = -ch * sp, uy = -sh * sp;
     f[o++] = x - R.cx; f[o++] = y - R.cy; f[o++] = z - R.cz; f[o++] = ch * cp; f[o++] = sh * cp; f[o++] = sp; f[o++] = -sh * cr + ux * sr; f[o++] = ch * cr + uy * sr; f[o++] = cp * sr;
-    f[o++] = dim; f[o++] = lamp; f[o++] = steer; f[o++] = cover; b.u[o] = this.col(color);
+    f[o++] = dim; f[o++] = lamp; f[o++] = steer; f[o++] = cover; b.u[o] = al < 1 ? (this.col(color) & 0xffffff | Math.round(al * 255) << 24) >>> 0 : this.col(color);
   },
   /** 문맥을 잃었다 — GPU 에 둔 것을 잊고 다음 장에 다시 올린다 */
   forget() { this.P = {}; this.M = {}; this.X = undefined; this.sb = null; this.q.clear(); },
@@ -443,7 +444,7 @@ const CarGL = {
     const fog = H ? HW_GLSL.sky : 'uniform vec4 fog;';
     const fogOut = H ? 'fogged(lit2(col,c0),c0)' : 'mix(col,fog.rgb,clamp((c0.z-120.0)/fog.w,0.0,0.88))';
     let VS = 'attribute vec3 p;attribute vec4 n;attribute vec4 c;attribute vec3 iO;attribute vec3 iF;attribute vec3 iL;attribute vec4 iC;attribute vec4 iS;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec2 ax;' +
-      'varying vec3 nw;varying vec3 vw;varying vec4 kc;varying vec3 c0;varying vec4 em;varying float gl;\n#ifdef ECO\n' + (E ? shade : '') + '\n#endif\n' +
+      'varying vec3 nw;varying vec3 vw;varying vec4 kc;varying vec3 c0;varying vec4 em;varying float gl;varying float fa;\n#ifdef ECO\n' + (E ? shade : '') + '\n#endif\n' +
       'float bit(float s,float b){return mod(floor(s/b+0.001),2.0);}' +
       'void main(){float m=floor(c.a*255.0+0.5);vec3 q=p,nn=n.xyz;if(m>15.5){m-=16.0;vec2 o=vec2(ax.x,p.y>0.0?ax.y:-ax.y),e=q.xy-o;float a=cos(iS.z),b=sin(iS.z);q.xy=o+vec2(a*e.x-b*e.y,b*e.x+a*e.y);nn.xy=vec2(a*nn.x-b*nn.y,b*nn.x+a*nn.y);}' +
       'vec3 iU=cross(iF,iL),r=iO+iF*q.x+iL*q.y+iU*q.z;nw=normalize(iF*nn.x+iL*nn.y+iU*nn.z);vw=r;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF));' +
@@ -452,19 +453,19 @@ const CarGL = {
       'if(m>2.5){if(m<3.5){b=vec3(0.80,0.84,0.88);if(bit(s,16.0)>0.5)em=vec4(1.0,0.97,0.88,1.0);}else if(m<4.5){b=vec3(0.50,0.05,0.045);if(bit(s,2.0)>0.5)em=vec4(1.0,0.17,0.10,1.0);else if(bit(s,1.0)>0.5)em=vec4(0.95,0.13,0.09,1.0);}' +
       'else if(m<5.5){b=vec3(0.22,0.03,0.03);if(bit(s,2.0)>0.5)em=vec4(1.0,0.20,0.12,1.0);}else if(m<7.5){b=q.x>0.0?vec3(0.60,0.57,0.52):vec3(0.46,0.16,0.05);if(bit(s,m<6.5?4.0:8.0)>0.5)em=vec4(1.0,0.66,0.12,1.0);}' +
       'else if(m<8.5){b=vec3(0.66,0.64,0.64);if(bit(s,32.0)>0.5)em=vec4(1.0);}else em=vec4(c.rgb,1.0);}' +
-      'kc=vec4(b*ao,iS.x);gl+=iS.w*4.0;' +
+      'kc=vec4(b*ao,iS.x);gl+=iS.w*4.0;fa=iC.a;' +
       '\n#ifdef ECO\nfloat cv=floor(gl/4.0+0.01),g=gl-cv*4.0;kc.rgb=mix(body(nw,normalize(vw),kc.rgb,g,kc.a,cv),em.rgb,em.a);\n#endif\n' +
       'vec3 w=c0*(1.0-0.0056*n.w);gl_Position=vec4(w.x*f.x,w.y*f.y,d.x*w.z+d.y,w.z);}';
-    const FS = head + 'varying vec3 nw;varying vec3 vw;varying vec4 kc;varying vec3 c0;varying vec4 em;varying float gl;' + (L ? '\n#define LITEF\n' : '') + fog + (E ? '' : shade) +
-      'void main(){\n#ifdef ECO\nvec3 col=kc.rgb;\n#else\nfloat cv=floor(gl/4.0+0.01),g=gl-cv*4.0;vec3 col=mix(body(normalize(nw),normalize(vw),kc.rgb,g,kc.a,cv),em.rgb,em.a);\n#endif\ngl_FragColor=vec4(' + fogOut + ',1.0);}';
+    const FS = head + 'varying vec3 nw;varying vec3 vw;varying vec4 kc;varying vec3 c0;varying vec4 em;varying float gl;varying float fa;' + (L ? '\n#define LITEF\n' : '') + fog + (E ? '' : shade) +
+      'void main(){\n#ifdef ECO\nvec3 col=kc.rgb;\n#else\nfloat cv=floor(gl/4.0+0.01),g=gl-cv*4.0;vec3 col=mix(body(normalize(nw),normalize(vw),kc.rgb,g,kc.a,cv),em.rgb,em.a);\n#endif\ngl_FragColor=vec4(' + fogOut + ',fa);}';
     if (E) VS = '#define ECO\n' + VS;      // ★ 꼭짓점 쪽에도 정의한다 — 빠지면 먼 차가 음영 없이 제 색 그대로 떠 보인다
     if (L) VS = HwyTerra.fogVS(VS, 'c0');
     const mk = (v, f, names) => { const P = Render._prog(v, f), A = {}; for (const a of names) A[a] = gl.getAttribLocation(P, a); P.A = A; return P; };
     const main = mk(VS, FS, ['p', 'n', 'c', 'iO', 'iF', 'iL', 'iC', 'iS']);
     // 바닥 그림자 — 가장자리가 옅어지는 판. 해가 있으면 반대쪽으로 조금 밀린다
-    const shd = mk('attribute vec3 p;attribute vec3 iO;attribute vec3 iF;attribute vec3 iL;attribute vec4 iS;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec2 sz;uniform vec3 S;uniform float k;uniform float e;varying float a;' +
-      'void main(){vec2 q=sign(p.xy)*sz+(p.xy-sign(p.xy))*0.9;if(abs(p.x)<0.5)q=vec2(0.0);vec3 r=iO+iF*q.x+iL*q.y+cross(iF,iL)*0.02;float o=iS.x>0.0||iS.w>0.5?0.0:1.0;r.xy-=S.xy*o*0.35;vec3 w=vec3(dot(r,cR),dot(r,cU),dot(r,cF));a=p.z*k*clamp(2.0-w.z/e*2.0,0.0,1.0);w*=0.9925;gl_Position=vec4(w.x*f.x,w.y*f.y,d.x*w.z+d.y,w.z);}',
-      'precision mediump float;varying float a;void main(){gl_FragColor=vec4(0.0,0.0,0.0,a);}', ['p', 'iO', 'iF', 'iL', 'iS']);
+    const shd = mk('attribute vec3 p;attribute vec3 iO;attribute vec3 iF;attribute vec3 iL;attribute vec4 iS;attribute vec4 iC;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec2 sz;uniform vec3 S;uniform float k;uniform float e;varying float a;' +
+      'void main(){vec2 q=sign(p.xy)*sz+(p.xy-sign(p.xy))*0.9;if(abs(p.x)<0.5)q=vec2(0.0);vec3 r=iO+iF*q.x+iL*q.y+cross(iF,iL)*0.02;float o=iS.x>0.0||iS.w>0.5?0.0:1.0;r.xy-=S.xy*o*0.35;vec3 w=vec3(dot(r,cR),dot(r,cU),dot(r,cF));a=p.z*k*iC.a*clamp(2.0-w.z/e*2.0,0.0,1.0);w*=0.9925;gl_Position=vec4(w.x*f.x,w.y*f.y,d.x*w.z+d.y,w.z);}',
+      'precision mediump float;varying float a;void main(){gl_FragColor=vec4(0.0,0.0,0.0,a);}', ['p', 'iO', 'iF', 'iL', 'iS', 'iC']);
     return (this.P[key] = { main, shd });
   },
   mesh(gl, b) {
@@ -485,7 +486,7 @@ const CarGL = {
       draw(b.n); for (const [k] of D) X.vertexAttribDivisorANGLE(A[k], 0);
     } else {
       const u8 = new Uint8Array(b.f.buffer); for (const [k] of D) gl.disableVertexAttribArray(A[k]);
-      for (let i = 0; i < b.n; i++) { for (const [k, s, o] of D) { const e = i * N + o; if (k === 'iC') gl.vertexAttrib4f(A[k], u8[e * 4] / 255, u8[e * 4 + 1] / 255, u8[e * 4 + 2] / 255, 1); else if (s === 3) gl.vertexAttrib3f(A[k], b.f[e], b.f[e + 1], b.f[e + 2]); else gl.vertexAttrib4f(A[k], b.f[e], b.f[e + 1], b.f[e + 2], b.f[e + 3]); } draw(0); }
+      for (let i = 0; i < b.n; i++) { for (const [k, s, o] of D) { const e = i * N + o; if (k === 'iC') gl.vertexAttrib4f(A[k], u8[e * 4] / 255, u8[e * 4 + 1] / 255, u8[e * 4 + 2] / 255, u8[e * 4 + 3] / 255); else if (s === 3) gl.vertexAttrib3f(A[k], b.f[e], b.f[e + 1], b.f[e + 2]); else gl.vertexAttrib4f(A[k], b.f[e], b.f[e + 1], b.f[e + 2], b.f[e + 3]); } draw(0); }
     }
   },
   off(gl) { for (let a = 0; a < 8; a++) gl.disableVertexAttribArray(a); },
@@ -494,17 +495,20 @@ const CarGL = {
     if (this.X === undefined) this.X = gl.getExtension('ANGLE_instanced_arrays'); this.fr = (this.fr || 0) + 1; this.env = env;
     let any = 0; for (const b of this.q.values()) any += b.n; if (!any) return;
     const H = Render.gpuFog; gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.frontFace(gl.CCW); let tri = 0;
-    for (const near of [true, false]) {
+    let fade = 0; for (const b of this.q.values()) if (b.al) fade += b.n;
+    for (const al of fade ? [false, true] : [false]) for (const near of [true, false]) {      // 옅은 차는 온전한 차 뒤에 섞는다
+    if (al) { gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE); }
     const P = this.prog(gl, !near).main, U = this.view(gl, P, n, F); this.off(gl);
     if (H) { HwyTerra.uniEnv(P); const e = HwyTerra.E.lamp; gl.uniform4f(U('lamp'), e[0] * 0.18, e[1], e[2], 0); } else gl.uniform4f(U('fog'), ...env.fog);
     gl.uniform3f(U('S'), ...env.S); gl.uniform3f(U('eT'), ...env.top); gl.uniform3f(U('eB'), ...env.bot); gl.uniform3f(U('eG'), ...env.gnd); gl.uniform4f(U('kL'), ...env.k);
     for (const b of this.q.values()) {
-      if (!b.n || (b.lod === 2) !== near) continue; const m = this.mesh(gl, b); tri += m.n / 3 * b.n; const T = CAR_TYPES[b.type], A = P.A; gl.uniform2f(U('ax'), T.ax[0], T.ax[1]);
+      if (!b.n || b.al !== al || (b.lod === 2) !== near) continue; const m = this.mesh(gl, b); tri += m.n / 3 * b.n; const T = CAR_TYPES[b.type], A = P.A; gl.uniform2f(U('ax'), T.ax[0], T.ax[1]);
       gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.enableVertexAttribArray(A.p); gl.vertexAttribPointer(A.p, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(A.n); gl.vertexAttribPointer(A.n, 4, gl.BYTE, true, 20, 12); gl.enableVertexAttribArray(A.c); gl.vertexAttribPointer(A.c, 4, gl.UNSIGNED_BYTE, true, 20, 16);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i);
       this.inst(gl, P, b, (k) => { if (k) this.X.drawElementsInstancedANGLE(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0, k); else gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0); });
     }
     }
+    if (fade) { gl.disable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
     gl.disable(gl.CULL_FACE); this.off(gl); this.tris = tri;
   },
   /** 반투명 단계에서 — 섞기가 켜져 있고 깊이는 읽기만 한다 */
@@ -524,10 +528,10 @@ const CarGL = {
 };
 
 /** 도시 · 주차장의 차 한 대 — 차체는 CarGL, 여기서는 빛 번짐과 멀리서도 보이는 등만 얹는다. bl: LAMP.bl · br 비트(깜빡여서 켜진 순간만) */
-function addCar(v, dist, cover, dark, bl, kk) {
+function addCar(v, dist, cover, dark, bl, kk, al = 1) {
   const L = CarGL.LAMP, key = v.cls.key, lamp = (dark ? L.tail | L.head : 0) | (v.brake ? L.brake : 0) | (v.rev ? L.rev : 0) | bl;
-  CarGL.add(key, v.x, v.y, v.z, v.h, v.p || 0, 0, v.color, lamp, v.mode === 'parked' ? 0 : clamp(v.steer || 0, -0.6, 0.6), 0, cover, Math.max(0.5, dist), kk);
-  if (!lamp || dist > 420 || dist < -6) return;
+  CarGL.add(key, v.x, v.y, v.z, v.h, v.p || 0, 0, v.color, lamp, v.mode === 'parked' ? 0 : clamp(v.steer || 0, -0.6, 0.6), 0, cover, Math.max(0.5, dist), kk, al);
+  if (!lamp || al < 0.5 || dist > 420 || dist < -6) return;
   const A = CAR_LAMPS[key], ch = Math.cos(v.h), sh = Math.sin(v.h), tp = Math.tan(v.p || 0), px = Render.H / 720, sz = clamp(60 / Math.max(dist, 1), 1.2, 7) * px, far = dist > 80;
   const at = (x, y, z) => [v.x + ch * x - sh * y, v.y + sh * x + ch * y, v.z + tp * x + z], front = ch * (Render.cx - v.x) + sh * (Render.cy - v.y) > 0;
   for (const e of [-1, 1]) {

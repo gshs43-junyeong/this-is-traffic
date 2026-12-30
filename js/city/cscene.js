@@ -197,7 +197,7 @@ const CScene = {
   /** 구간 하나의 노면 · 보도 (구간 방향 오른쪽 몫, 일방통행이면 양쪽) */
   linkSurface(M, L, rng) {
     const R = L.road, cl = R.cl, sh = cl.sh;
-    const ext0 = L.from.gate ? -70 : 0, ext1 = L.to.gate ? L.len + 70 : L.len;
+    const ext0 = L.from.gate ? -L.from.ext : 0, ext1 = L.to.gate ? L.len + L.to.ext : L.len;
     const inner = R.twoWay ? () => 0 : () => L.base - sh;
     const outer = (t) => L.outer(clamp(t, 0, L.len)) + sh;
     const asph = NX(cl.fast ? CCOL.asphaltH : CCOL.asphalt);
@@ -486,7 +486,7 @@ const CScene = {
   markings(M, L) {
     const R = L.road, cl = R.cl, N = L.to, z = 0.013;
     const wht = NX(CCOL.white), yel = NX(CCOL.yellow);
-    const ext0 = L.from.gate ? -70 : 0, ext1 = L.to.gate ? L.len + 70 : L.len;
+    const ext0 = L.from.gate ? -L.from.ext : 0, ext1 = L.to.gate ? L.len + L.to.ext : L.len;
     const A = {}, B = {};
     const strip = (t0, t1, fa, fb, col, step) => {
       const ts = tRange(t0, t1, step || (this.coarse ? 6 : 2));
@@ -805,7 +805,7 @@ const CScene = {
     if (sim && !opt.noCars) for (const v of sim.cars) {
       if (v === opt.hide) continue;
       const dist = Render.depth(v.x, v.y, v.z + 1); if (dist < -8 || dist > 2600) continue;
-      const b = dist < 420 ? this.blinkOf(v, t) : 0, L = CarGL.LAMP; addCar(v, dist, v.z < -4 ? 2 : 0, PNIGHT || v.z < -4, b ? (b > 0 ? L.bl : L.br) : 0);
+      const b = dist < 420 ? this.blinkOf(v, t) : 0, L = CarGL.LAMP; addCar(v, dist, v.z < -4 ? 2 : 0, PNIGHT || v.z < -4, b ? (b > 0 ? L.bl : L.br) : 0, 1, v.al);
     }
     for (const T of this.tiles.values()) if (T.still && T.still.length) { const d = Math.hypot(T.box.x - Render.cx, T.box.y - Render.cy) - T.box.hr; if (d < 260 && this.seen(T.box)) for (const c of T.still) { const e = Math.hypot(c[1] - Render.cx, c[2] - Render.cy, c[3] - Render.cz); if (e < 320) CarGL.add(...c, e); } }      // 주차빌딩 안에 세워 둔 차
     if (sim && sim.ped) safe('사람', () => this.people(sim.ped, t));
@@ -914,7 +914,7 @@ const CScene = {
     const A = {}, B = {};
     for (const L of this.net.links) {
       let n = 0, vs = 0;
-      for (const ln of L.lanes) for (const c of ln.cars) { n++; vs += c.v; }
+      for (const ln of L.lanes) for (const c of ln.cars) if (c.s >= 0 && c.s <= ln.len) { n++; vs += c.v; }
       const r = n ? vs / n / L.vLim : 1;
       const col = r > 0.55 ? '#2fbf71' : r > 0.3 ? '#e8c33f' : r > 0.12 ? '#f07a2e' : '#d0302c';
       const mid = L.base + L.road.cl.LW * L.nThru / 2, w = L.road.cl.LW * L.nThru * 0.42;

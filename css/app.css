@@ -30,6 +30,8 @@ button, select, input { font: inherit; color: inherit; }
 #view, #sky, #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #view { background: #14181a; touch-action: none; }
 body.gl #view { background: transparent; }
+/* 노선을 바꾸거나 자리가 건너뛸 때 내려오는 막 — UI 는 그대로 둔다 */
+#veil { position: absolute; inset: 0; background: #0b0d0f; opacity: 0; pointer-events: none; transition: opacity 0.55s ease; } #veil.on { opacity: 1; transition: opacity 0.34s ease; }
 #sky, #gl { display: none; }
 body.gl #sky, body.gl #gl { display: block; }
 #hud { position: absolute; inset: 0; pointer-events: none; }

@@ -281,7 +281,7 @@ const App = {
         // 관전 중이면 관전 지점 앞 250 m 에 낸다 — 정체가 눈앞에서 자라는 것을 본다
         const s = this.spec ? this.spec.s + 250 : this.player.s + 900;
         if (s < this.corrA.L - 500) {
-          const inc = this.corrA.addIncident({ laneBlock: true, s, lane: this.corrA.rng.int(0, this.corrA.nLane - 1) });
+          const inc = this.corrA.addIncident({ real: true, laneBlock: true, s, lane: this.corrA.rng.int(0, this.corrA.nLane - 1) });
           UI.toast((this.spec ? '관전 지점 앞 ' : '전방 ') + fmt0(inc.s - (this.spec ? this.spec.s : this.player.s)) + 'm ' + (inc.lane + 1) + '차로 차단 사고 발생', 4);
         }
         break;
@@ -461,14 +461,24 @@ const App = {
     if (!this.stop) return;
     const c = this.corrA, r = c.onRamps[c.offRamps.indexOf(this.stop)];
     this.stop = null; UI.arrive(null);
-    if (!r) { this.placePlayer(this.player.s, 80 * KMH); return; }
-    this.setAuto(true); this.syncButtons(); r.guest = this.player;
+    if (!r) { this.veil(() => this.placePlayer(this.player.s, 80 * KMH)); return; }
+    this.setAuto(true); this.syncButtons();
+    if (r.lot) r.guest = this.player;      // 휴게소 — 서 있던 칸에서 그대로 빠져나온다
+    else this.veil(() => { c.dropPlayer(this.player); r.guest = this.player; }, () => !r.guest);
     UI.toast('본선으로 돌아갑니다 · 합류까지 자율주행', 3);
   },
   /** 분기점에서 갈아타기 — 연결로는 저절로 달려 왔으므로 손을 놓고 있다. 새 노선에서도 자율주행이 이어 맡는다 */
   changeRoad(name) { this.auto = true; this.nextRoad(name + '에서 갈아탔습니다'); },
+  /** 자리가 건너뛰는 순간을 화면 어둡히기로 가린다 — 마지막 그림 위로 막을 내리고(그동안 멈춤) 바꾼 뒤 걷는다.
+      ready: 막 뒤에서 모의를 더 돌리며 기다릴 조건 (진입 램프에 설 자리가 날 때까지) */
+  veil(fn, ready) {
+    const el = document.getElementById('veil'); if (this.veiled) return; this.veiled = 'down'; el.classList.add('on');
+    const up = (n) => { if (ready && !ready() && n < 80) { setTimeout(() => up(n + 1), 100); return; } this.camInit = false; requestAnimationFrame(() => requestAnimationFrame(() => { this.veiled = null; el.classList.remove('on'); })); };
+    setTimeout(() => { fn(); this.veiled = 'swap'; up(0); }, 380);
+  },
+  nextRoad(why) { this.veil(() => this.newRoad(why)); },
   /** 새 시드로 다음 노선을 이어 달린다 */
-  nextRoad(why) {
+  newRoad(why) {
     this.cfg.seed = (this.cfg.seed * 1103515245 + 12345) >>> 8;
     const p = this.player, keep = { v: Math.max(p.v, 60 * KMH), dist: p.dist, t0: p.t0 };
     this.rebuild();
@@ -692,7 +702,7 @@ const App = {
     const back = (view === 'cockpit' ? 0.35 : view === 'chase' ? 8.2 : 30) + (this.surge || 0);
     const up = view === 'cockpit' ? 1.22 : view === 'chase' ? 2.3 : 16;
     const sC = p.s - back;
-    const pose = p.rampT > 0 ? HwyFx.rampPose(p, c) : null;
+    const pose = p.pose || (p.rampT > 0 ? HwyFx.rampPose(p, c) : null);      // pose: 휴게소 칸에서 뒤로 빠지는 동안
     if (this.stop || (pose && pose.hide)) return;      // 도착 화면 · 길이 끊긴 자리 — 카메라는 그 자리에서 기다린다
     const g = c.geo(sC);
     const u = c.dir > 0 ? (g.med + p.u) : -(g.med + p.u);
@@ -755,6 +765,7 @@ const App = {
   loop(ts) {
     const raw = (ts - this.last) / 1000;
     this.last = ts;
+    if (this.veiled === 'down') return;      // 막이 내려오는 동안 — 마지막 그림을 그대로 둔다
     const dt = Math.min(0.1, raw);
     this.frame++;
     if (!this.paused) this.adapt(raw);
@@ -777,6 +788,7 @@ const App = {
         this.nextRoad('새 구간');
       }
       if (this.player.offRamp || this.corrA.playerAt) this.updateRide();
+      if (this.veiled === 'down') return;      // 자리가 이미 바뀐 그림을 막보다 먼저 보이지 않게
       if (this.spec) this.updateSpecCam(dt); else this.updateCam(dt);
     }
 

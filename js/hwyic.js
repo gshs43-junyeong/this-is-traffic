@@ -406,10 +406,23 @@ Object.assign(HwyFx, {
   icRamps(site) {
     const G = site.G, D = G.dirs.find((d) => d.site === site), corr = site.corr, on = corr.onRamps.find((r) => Math.abs(r.s - site.s - ON_GORE) < 1), off = corr.offRamps.find((r) => Math.abs(r.s - site.s) < 1);
     const F = site.fx = { T0: G.T0, links: 1, G, D, offs: D.offs || [], ons: D.ons || [] }, max = (L) => Math.max(...L.map((q) => q.L));
-    const V = (Q, d) => { let lo = 0, hi = Q.len.length - 1; if (d <= 0) return Math.sqrt(Q.lim[0] ** 2 - 2.6 * d); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (Q.len[m] <= d) lo = m; else hi = m; } return Q.lim[lo]; };
+    const V = (Q, d) => { let lo = 0, hi = Q.len.length - 1; if (d <= 0) return Math.min(22, Math.sqrt(Q.lim[0] ** 2 - 2.6 * d)); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (Q.len[m] <= d) lo = m; else hi = m; } return Q.lim[lo]; };
     const cap = (Q, d, c) => { let v = Math.min(V(Q, d), this.tollCap(Q, d, c)); const w = Q.wait; if (w && d < w.d && d > w.d - 90 && this.foe(w)) v = Math.min(v, Math.max(0.2, Math.sqrt(3 * Math.max(0, w.d - d - 3)))); for (const t of Q.trail || []) if (d > t.a && d < t.b) v = Math.min(v, this.trail(Q, d, t)); return v; };
-    if (off && F.offs.length) { const sp = F.T0 + this.split(F.offs); off.end = (v) => F.T0 + this.linkOf(F.offs, v).L; off.apart = (v, q) => q.rampT > sp && this.linkOf(F.offs, v) !== this.linkOf(F.offs, q); off.fx = F; off.paveT = F.T0; off.len = F.T0 + max(F.offs); off.vmax = (t, v) => (v ? cap(this.linkOf(F.offs, v), t - F.T0, v) : 99); }
-    if (on && F.ons.length) { on.fx = F; on.paveT = F.T0; on.len = Math.max(RAMP_LEN, Math.min(F.T0 + max(F.ons), site.s + ON_GORE - 20)); on.vmax = (t, v) => { const Q = this.linkOf(F.ons, v || { id: 0 }), d = Q.L - (t - F.T0); return d < 0 ? 22 : t < F.T0 ? 99 : cap(Q, d, v); }; }
+    if (off && F.offs.length) { const sp = F.T0 + this.split(F.offs); off.end = (v) => { const Q = this.linkOf(F.offs, v); return F.T0 + Q.L + (v.isPlayer ? 0 : this.tail(Q).L); }; off.apart = (v, q) => q.rampT > sp && this.linkOf(F.offs, v) !== this.linkOf(F.offs, q); off.fx = F; off.paveT = F.T0; off.len = F.T0 + Math.max(...F.offs.map((q) => q.L + this.tail(q).L)); off.vmax = (t, v) => (v ? cap(this.linkOf(F.offs, v), t - F.T0, v) : 99); }
+    if (on && F.ons.length) { on.fx = F; on.paveT = F.T0; const lim = site.s + ON_GORE - 20; on.len = Math.max(RAMP_LEN, Math.min(F.T0 + Math.max(...F.ons.map((q) => q.L + this.tail(q).L)), lim)); on.gate = Math.max(RAMP_LEN, Math.min(F.T0 + max(F.ons), lim));      // gate: 돌아오는 내 차가 서는 자리
+      on.vmax = (t, v) => { const Q = this.linkOf(F.ons, v || { id: 0 }), d = Q.L - (t - F.T0); return t < F.T0 ? 99 : cap(Q, d, v); }; }
+  },
+  /** 연결로 바깥 끝에서 건너는 길 · 국도를 따라 더 이어 달리는 자락 — { L, at(k) } k: 끝에서 나간 거리.
+      ★ 연결로가 닿는 자리에서 바로 거두면 멀쩡한 길 한복판에서 차가 생기고 사라진다 */
+  tail(Q) {
+    if (Q.tl) return Q.tl; const G = Q.D.G, e = this.pathAt(Q, Q.on ? 0 : Q.L), h = e.hdg + (Q.on ? Math.PI : 0), cx = Math.cos(h), sy = Math.sin(h), al = cx * G.nx + sy * G.ny, [t, w] = this.TW(G, e.x, e.y);
+    const mk = (L, p) => (Q.tl = { L, at: (k) => { const [x, y, z] = p(k); return { x, y, z, hdg: h }; } });
+    if (Math.abs(al) > 0.97 && t > G.t0 && t < G.t1) { const s = Math.sign(al), dz = e.z - this.zX(G, t); return mk(clamp((s > 0 ? G.t1 - t : t - G.t0) - 6, 0, 700), (k) => { const [x, y] = this.W(G, t + s * k, w); return [x, y, this.zX(G, t + s * k) + dz * (1 - smoothstep(k / 60))]; }); }
+    if (G.nat && G.tsite) {
+      const s = G.sd, a = s * w, v = s * t - G.xO, q = G.tsite.fr.P(a + 1, v, 0), o = G.tsite.fr.P(a, v, 0), d = Math.sign((q[0] - o[0]) * cx + (q[1] - o[1]) * sy) || 1, dz = e.z - G.zp - G.nat.z(clamp(a, G.nat.a0, G.nat.a1));
+      return mk(clamp((d > 0 ? G.nat.a1 - a : a - G.nat.a0) - 6, 0, 700), (k) => { const b = a + d * k, p = G.tsite.fr.P(b, v, G.nat.z(clamp(b, G.nat.a0, G.nat.a1)) + dz * (1 - smoothstep(k / 60))); return p; });
+    }
+    return mk(0, () => [e.x, e.y, e.z]);
   },
   /** 두 갈래가 벌어지는 자리 (T0 에서의 거리) */
   split(L) { if (L.length < 2) return 1e9; const [a, b] = L; for (let i = 0; i < a.pts.length && i < b.pts.length; i++) if (Math.hypot(a.pts[i].x - b.pts[i].x, a.pts[i].y - b.pts[i].y) > 4.5) return a.len[i]; return 1e9; },
@@ -433,12 +446,13 @@ Object.assign(HwyFx, {
   rampPose(v, corr) {
     const r = v.onRamp || v.offRamp, F = r && r.fx; if (!F) return null; if (!F.links) return this.sitePose(v, corr);
     if (v.rampT <= F.T0) return null;
-    const Q = this.linkOf(v.onRamp ? F.ons : F.offs, v), d = v.onRamp ? Q.L - (v.rampT - F.T0) : v.rampT - F.T0; if (d < 0 || d > Q.L) return { hide: true };
+    const Q = this.linkOf(v.onRamp ? F.ons : F.offs, v), d = v.onRamp ? Q.L - (v.rampT - F.T0) : v.rampT - F.T0, K = this.tail(Q), out = v.onRamp ? -d : d - Q.L; if (out > K.L) return { hide: true };
     // 앞 범퍼와 뒷바퀴 자리를 따로 길 위에 놓고 잇는다 — 앞자리의 방향으로만 세우면 굽은 데서 긴 차의 뒤가 옆 차로로 돌아 나간다
-    const G = Q.D.G, sh = G.toll ? this.tollShift(Q, v) : Q.gate ? this.gateShift(Q, v) : null, at = (e) => { const p = this.pathAt(Q, e); if (e < 0) { p.x += Math.cos(p.hdg) * e; p.y += Math.sin(p.hdg) * e; } if (sh) { const o = sh(e); p.x += Math.sin(p.hdg) * o; p.y -= Math.cos(p.hdg) * o; } return p; };
+    const G = Q.D.G, sh = G.toll ? this.tollShift(Q, v) : Q.gate ? this.gateShift(Q, v) : null, at = (e) => { const k = Q.on ? -e : e - Q.L; if (k > 0) return K.at(k); const p = this.pathAt(Q, e); if (e < 0) { p.x += Math.cos(p.hdg) * e; p.y += Math.sin(p.hdg) * e; } if (sh) { const o = sh(e); p.x += Math.sin(p.hdg) * o; p.y -= Math.cos(p.hdg) * o; } return p; };
     const to = (p, e) => { const q = at(e), l = Math.hypot(p.x - q.x, p.y - q.y); p.hdg = Math.atan2(p.y - q.y, p.x - q.x); p.pitch = Math.atan2(p.z - q.z, Math.max(0.5, l)); return p; };
-    if (v.cls !== 'truck') return to(at(d), d - Math.max(2, v.len * 0.78));
-    const p = to(at(d), d - 4.7); p.tr = to(at(d - 4.7), d - 14.3); p.tr.off = 4.7; return p;      // 트레일러는 연결핀에서 꺾여 제 길을 따라온다
+    const al = v.isPlayer ? 1 : clamp((v.onRamp ? Math.min(K.L - out, r.len - v.rampT) : K.L - out) / 50, 0, 1);
+    if (v.cls !== 'truck') { const p = to(at(d), d - Math.max(2, v.len * 0.78)); p.al = al; return p; }
+    const p = to(at(d), d - 4.7); p.tr = to(at(d - 4.7), d - 14.3); p.tr.off = 4.7; p.al = al; return p;      // 트레일러는 연결핀에서 꺾여 제 길을 따라온다
   },
   /** 요금소 — 차마다 고른 차로로 벌어졌다 모인다 (칠한 차로와 같은 식). 두 방향의 차가 차로를 나눠 써서 엇갈리지 않는다 */
   tollShift(Q, v) {
@@ -463,8 +477,8 @@ Object.assign(HwyFx, {
   drawCross(G) {
     if (!G.cars.length) return; const T = this.sc.time || performance.now() / 1000, span = G.t1 - G.t0;
     for (const v of G.cars) {
-      const q = v.jx, s = ((q.ph + q.v0 * T) % span + span) % span, t = q.side > 0 ? G.t1 - s : G.t0 + s, p = this.W(G, t, q.w), z = this.zX(G, t) + 0.03, dep = Render.depth(p[0], p[1], z); if (dep < 1 || dep > Render.drawDist) continue;
-      v.pose = { x: p[0], y: p[1], z, hdg: Math.atan2(G.ny, G.nx) + (q.side > 0 ? Math.PI : 0), pitch: Math.atan((this.zX(G, t) - this.zX(G, t + q.side * v.len * 0.8)) / (v.len * 0.8)) }; v.v = q.v0; v.a = 0; Scene.vehicle(this.ctx, v, this.sc.corrA, this.sc);
+      const q = v.jx, s = ((q.ph + q.v0 * T) % span + span) % span, t = q.side > 0 ? G.t1 - s : G.t0 + s, al = clamp(Math.min(s, span - s) / 60, 0, 1), p = this.W(G, t, q.w), z = this.zX(G, t) + 0.03, dep = Render.depth(p[0], p[1], z); if (dep < 1 || dep > Render.drawDist) continue;
+      v.pose = { x: p[0], y: p[1], z, hdg: Math.atan2(G.ny, G.nx) + (q.side > 0 ? Math.PI : 0), pitch: Math.atan((this.zX(G, t) - this.zX(G, t + q.side * v.len * 0.8)) / (v.len * 0.8)) }; v.pose.al = al; v.v = q.v0; v.a = 0; Scene.vehicle(this.ctx, v, this.sc.corrA, this.sc);
     }
   },
 
