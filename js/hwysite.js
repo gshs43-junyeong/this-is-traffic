@@ -421,7 +421,9 @@ Object.assign(HwyFx, {
     // 노면 표시
     const path = (fq, v0, v1, w, col, dash, step) => { step = step || 2; for (let v = v0; v < v1 - 0.01; v += step) { const b = Math.min(v1, v + step); if (dash && ((v - v0) % (dash * 2)) >= dash) continue; line(fq(v), v, fq(b), b, w, col); } };
     const nose = 16.4, vX = vE - 8.5;                 // 섬 코 · 정지선 앞
-    for (const sd of [-1, 1]) { path(() => sd * 0.25, vS + 3, T.v0 - nose, 0.15, YE, 0, 12); path(() => sd * 0.25, T.v0 + nose, vX, 0.15, YE, 0, 12); }
+    // 중앙분리대 — 접속로에서 이어져 가운데 섬에 닿고, 국도 앞 정지선에서 끝난다. 노란 선은 그 양옆
+    for (const sd of [-1, 1]) { const f = G.bnd(sd, 0), y = (v) => sd * (f(v) - 0.08); path(y, vS, T.v0 - nose, 0.15, YE, 0, 4); path(y, T.v0 + nose, vX, 0.15, YE, 0, 4); }
+    { const M = (v, w, z) => F.P(w, v, z), e = vX - 1.4, st = near ? 10 : 40; for (const [a, b] of [[vS, T.v0 - nose], [T.v0 + nose, e]]) for (let v = a; v < b - 0.01; v += st) this.medWall(M, v, Math.min(b, v + st), d); this.medNose(M, e, 1, d); }
     for (const sd of [-1, 1]) {
       const n = sd < 0 ? T.nOut : T.nIn, B = (k) => { const f = G.bnd(sd, k); return (v) => sd * f(v); }, ok = (v) => G.wOf(v, sd) / n >= 2.9;
       path((v) => sd * (G.half(v, sd) - T.edge), vS, vE - 12, 0.18, WH, 0, 3);
@@ -507,7 +509,8 @@ Object.assign(HwyFx, {
     // 노면 표시 — 교차로 안은 비운다
     const J = h + R + 9;
     for (const sd of [-1, 1]) for (let a = J, E = sd < 0 ? E0 : E1; a < E - 1; a += 20) {
-      const b = Math.min(E, a + 20); for (const y of [-0.22, 0.22]) line(sd * a, vr + y, sd * b, vr + y, 0.15, YE);
+      const b = Math.min(E, a + 20); for (const y of [-0.42, 0.42]) line(sd * a, vr + y, sd * b, vr + y, 0.15, YE);
+      const M = (u, w, z) => F.P(sd * u, vr + w, z), a0 = a === J ? a + 1.5 : a; this.medWall(M, a0, b, d); if (a === J) this.medNose(M, a0, -1, d);
       for (const e of [-1, 1]) { if (a < J + 25) line(sd * a, vr + e * 3.7, sd * b, vr + e * 3.7, 0.15, WH); else line(sd * a, vr + e * 3.7, sd * (a + 9), vr + e * 3.7, 0.15, WH); }
       for (const v of [vE + 0.45, vr + hw - 0.45]) { const m = (a + b) / 2; line(sd * a, v, sd * m, v, 0.16, WH); line(sd * m, v, sd * b, v, 0.16, WH); }
     }

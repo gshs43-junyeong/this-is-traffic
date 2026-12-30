@@ -165,9 +165,15 @@ Object.assign(HwyFx, {
       for (const c of cs) { K.box(c, y, z - 0.42, 0.5, 0.34, 0.2, '#f4f5f3', d); for (const s of [-0.9, 0.9]) K.box(c + s, y + e * 0.1, z - 0.36, 0.16, 0.4, 0.17, '#c9ced1', d); }
     }
     if (bare) return;
-    const f = y - e * this.LAMP.dy; for (const c of cs) this.lampBox(K, c, f, d, back);
+    const f = y - e * this.LAMP.dy;
+    if (cs.length < 2) {      // 한 차로 — 전광판은 보 아래에 매달고 화살 신호를 문틀 위에 세운다
+      const c = cs[0], w = 3.7, h = w * this.LED.hp[2], zb = z - 0.26 - h; this.lampBox(K, c, f, d, back, 0, this.LAMP.z1); this.ledBoard(K, m, y - e * 0.5, zb, w, 'hp', d, back);
+      if (d < 420) { for (const s of [-0.4, 0.4]) K.box(c + s, f + e * 0.3, z, 0.08, 0.34, 0.5, '#8b9298', d); for (const s of [-0.36, 0.36]) K.box(m + s * w, y - e * 0.36, zb + h, 0.1, 0.2, 0.3, '#8b9298', d); }
+      return;
+    }
+    for (const c of cs) this.lampBox(K, c, f, d, back);
     // 꼭대기의 큰 전광판 — 문틀 위에 서고, 뒤로 점검 난간이 선다
-    const w = cs.length > 1 ? 5.8 : 4.2, zb = z + 0.24; this.ledBoard(K, m, y - e * 0.2, zb, w, 'hp', d, back);
+    const w = 5.8, zb = z + 0.24; this.ledBoard(K, m, y - e * 0.2, zb, w, 'hp', d, back);
     if (d < 420) { for (const s of [-0.36, 0.36]) K.box(m + s * w, y - e * 0.02, z, 0.12, 0.2, 0.3, '#8b9298', d); const a = x0 + R + 0.1, b = x1 - R - 0.1; for (const k of [0.5, 0.95]) K.box((a + b) / 2, y + e * 0.36, z + k, b - a, 0.05, 0.05, col, d); for (let i = 0; i <= 4; i++) K.box(lerp(a, b, i / 4), y + e * 0.36, z + 0.1, 0.05, 0.05, 0.87, col, d); }
   },
   /** 검은 바탕 전광판 — kind: 'hp' 초록 "하이패스 전용" · 'nm' 주황 "현금/카드". z 는 아래 끝 */
@@ -184,9 +190,9 @@ Object.assign(HwyFx, {
   },
   /* 차로 신호 — ★ 신호함 크기와 화살 그림은 터널 차로제어신호(hwits.js)와 한 벌이다. 켜진 화살은 거기서 프레임마다 얹는다 */
   gateY(st) { return st === 'castle' ? -4.5 : -5.2; },      // 지붕 앞면보다 앞 — 안쪽에 두면 전광판이 처마에 묻힌다
-  LAMP: { z: 4.7, dy: 0.52 },
-  lampBox(K, c, y, d, back, no) {
-    const e = back ? -1 : 1, z = this.LAMP.z, b = HwyIts.B, h = HwyIts.H; K.box(c, y + e * 0.14, z, b, 0.24, b, '#17191b', d); if (d < 420) for (const x of [-0.3, 0.3]) K.box(c + x, y + e * 0.14, z + b, 0.05, 0.05, 0.2, '#6b6e70', d);
+  LAMP: { z: 4.7, dy: 0.52, z1: 6.24 },      // z1: 한 차로 하이패스 — 문틀 위
+  lampBox(K, c, y, d, back, no, z1) {
+    const e = back ? -1 : 1, z = z1 || this.LAMP.z, b = HwyIts.B, h = HwyIts.H; K.box(c, y + e * 0.14, z, b, 0.24, b, '#17191b', d); if (d < 420) for (const x of [-0.3, 0.3]) K.box(c + x, y + e * 0.14, z + b, 0.05, 0.05, 0.2, '#6b6e70', d);
     if (no) K[back ? 'back' : 'front'](c - h, c + h, y - e * 0.02, z + b / 2 - h, h * 2, 'tunLcsX', () => HwyIts.texCross(), d);
   },
   /** 차로 안내판 — 파란 바탕에 차로를 그리고 하이패스 차로에만 화살과 갈매기. 달리는 쪽에서 본다 */
