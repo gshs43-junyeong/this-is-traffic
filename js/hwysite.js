@@ -12,6 +12,7 @@
 
 Object.assign(HwyFx, {
   /* 요금소 — 차로 수 · 하이패스 · 차로 폭 · 섬 폭 · 가운데 섬 반폭 · 요금소 자리 · 국도 자리(가운데선) */
+  TOLLY: [8.6, 6.0],      // 광장 가운데에서 하이패스 문틀 · 일반 차로 신호까지
   LANE2: [2.15, 5.45],      // 접속로 두 차로의 가운데 — 차 · 유도 띠가 같이 쓴다
   TOLL: { nOut: 4, nIn: 3, hp: [2, 2], lane: 3.6, isl: 2.0, med: 1.0, v0: 165, vRoad: 335, hw: 7.5, half: 8.9, edge: 1.8, c: 3.8, turn: 12 },
   /* 휴게소 — 앞 통로 · 승용차 칸 줄 · 둘째 통로 · 건물 앞 줄 · 걷는 마당 · 건물 · 뒤 끝 */
@@ -432,11 +433,10 @@ Object.assign(HwyFx, {
       const mid2 = (v) => sd * (0.5 + G.wOf(v, sd) / 2); const hc = (i) => { const m = G.mid(sd, i), l = this.LANE2[i]; return (v) => sd * (l + (m(v) - l) * G.fan(v)); }, h0 = hc(0), h1 = hc(1), hb = (v) => (h0(v) + h1(v)) / 2, q = T.v0 + sd * (nose + 24);
       // 다가오는 쪽 두 하이패스 차로 사이 — ★ 반으로 가른 선(mid2)을 그으면 넓어지는 자리에서 유도 띠를 가로지른다
       if (sd < 0) { path(hb, vS + 8, q, 0.15, WH, 4); path(mid2, vOut, vX - 20, 0.15, WH, 4); path(mid2, vX - 20, vX, 0.15, WH); } else { path(mid2, vS + 8, vIn, 0.15, WH, 4); path(hb, q, vX - 20, 0.15, WH, 4); path(hb, vX - 20, vX, 0.15, WH); }
-      // 하이패스 — 차로 가운데의 하늘빛 띠와 노면 글씨
+      // 하이패스 — 차로 가운데의 초록 유도 띠
       if (near) for (let i = 0; i < T.hp[sd < 0 ? 0 : 1]; i++) {
-        const c = hc(i), dir = -sd, w = T.v0 + sd * 66;
+        const c = hc(i);
         if (sd < 0) this.hpRibbon(F, c, vS + 16, T.v0 + 40, 1, d); else this.hpRibbon(F, c, T.v0 - 40, vX - 16, -1, d);
-        for (const v of [w, T.v0 + sd * 26]) this.hpWord(F, c(v), v, dir);
       }
     }
     if (near) for (const l of this.LANE2) { this.arrowMark(F, -l, vX - 10, Math.PI / 2, d); this.arrowMark(F, l, vS + 24, -Math.PI / 2, d); }      // 지나온 뒤에만 — 다가오는 쪽은 띠가 길을 가리킨다
@@ -449,11 +449,11 @@ Object.assign(HwyFx, {
   tollGate(site, F, d, G, night) {
     const T = this.TOLL, L = G.L, K = this.tollK(F, 0, T.v0), st = site.G.tstyle, isl = [0].concat(G.isl(-1).map((c) => -c), G.isl(1)); void night;
     for (const c of isl) this.tollIsland(K, c, c === 0 ? T.med * 2 : T.isl, 31, d, c === 0 ? 0 : 1);
-    const x0 = -L.wOut - 0.8, x1 = L.wIn + 0.8, yf = 6.6; this.canopy(K, st, x0, x1, 12.4, isl, d);
+    const x0 = -L.wOut - 0.8, x1 = L.wIn + 0.8, yf = this.TOLLY[1]; this.canopy(K, st, x0, x1, 12.4, isl, d);
     for (const [cs, hp, e] of [[L.out, T.hp[0], false], [L.inn, T.hp[1], true]]) {
-      const s = e ? 1 : -1, xb = G.isl(s)[0] * s, y = e ? 8.6 : -8.6;      // 문틀 다리는 가운데 섬과 첫 부스 섬에 선다
-      cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, 3.2, 'nm', d, e); if (d < 700) this.laneBoard(K, c, e ? -yf : yf, 1.6, 'no', d, !e, 5.05); });
-      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e, 0, st === 'castle'); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y * 1.5, d, e, 1);
+      const s = e ? 1 : -1, xb = G.isl(s)[0] * s, y = e ? this.TOLLY[0] : -this.TOLLY[0];      // 문틀 다리는 가운데 섬과 첫 부스 섬에 선다
+      cs.forEach((c, i) => { if (i >= hp) this.laneBoard(K, c, e ? yf : -yf, d, e); if (d < 700) this.lampBox(K, c, e ? -yf : yf, d, !e, 1); });
+      this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y, d, e); if (d < 700) this.hpArch(K, s * 0.45, xb, cs.slice(0, hp), y * 1.5, d, e, 1);
       if (d < 420) this.tollPosts(K, xb, e ? 17.9 : -17.9, d, 50, e);
       // 다가오는 길 — 파란 차로 안내판, 넓어지는 자리의 문형 차로 표지
       const v = T.v0 + s * 88, w = T.v0 + s * 58, H = (q, sd) => G.half(q, sd); this.hpMapSign(this.tollK(F, s * (H(v, s) + 1.6), v), 0, 0, hp, cs.length - hp, d, e);
@@ -472,10 +472,6 @@ Object.assign(HwyFx, {
   texLaneGantry(hp, n, ar) {
     const { cv, g } = this.canvas(1024, Math.round(1024 / ar), hp ? '#1246b0' : SIGN.green), H = cv.height; g.fillStyle = SIGN.white; const px = H * 0.46;
     this.fit(g, hp ? '하이패스' : '현금 · 카드', 512, H * 0.52, px, 900, 800, 'center'); for (let k = 0; k < n; k++) this.arrow(g, 1024 * (k + 0.5) / n, H * 0.76, H * 0.32, Math.PI, H * 0.08); return cv;
-  },
-  arrowCol(g, x, y, L, col) {
-    g.fillStyle = col; g.fillRect(x - L * 0.08, y - L / 2, L * 0.16, L * 0.6);
-    g.beginPath(); g.moveTo(x, y + L / 2); g.lineTo(x - L * 0.3, y + L * 0.08); g.lineTo(x + L * 0.3, y + L * 0.08); g.closePath(); g.fill();
   },
   /** 사무동 — 나가는 쪽 바깥, 주차장 · 깃대 */
   tollOffice(site, F, d, G, night) {

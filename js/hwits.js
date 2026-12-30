@@ -1,9 +1,10 @@
 /* =============================================================================
    hwits.js — 달리는 차에게 지금 교통을 알리는 장치: 본선 도로전광표지 · 터널 차로제어신호
 
-   · 전광판: 방향마다 10 km 간격. 문형 지주에 검은 판, 주황 글씨에 상태만 색(원활 초록 · 서행 노랑 · 정체 빨강).
-     글은 모의 교통에서 바로 읽는다 — 다음 나들목까지의 시간, 앞쪽 사고, 앞쪽 정체의 거리와 길이.
-   · 차로제어신호: 터널 천장 아래, 차로마다 500 m 간격. 초록 내림 화살표, 그 차로가 막히면 깜빡이는 노란 화살표.
+   · 전광판: 방향마다 10 km 간격. 문형 지주에 검은 판, 주황 글씨에 정체만 빨강, 할 일은 노랑.
+     앞쪽 정체 · 돌발상황은 모의 교통에서 바로 읽고, 앞이 트여 있으면 교통안전 문구를 띄운다.
+   · 차로제어신호: 터널 천장 아래, 차로마다 500 m 간격. 초록 내림 화살표, 앞이 막히면 모든 차로가 함께 깜빡이는 노란 화살표.
+     요금소 차로에도 같은 신호를 단다.
    ★ 틀(지주 · 신호함)은 구워 두고(hwstatic.js) 켜진 글씨와 화살만 프레임마다 얹는다 — 구운 조각에 넣으면 바뀔 때마다 다시 구워야 한다.
    ========================================================================== */
 'use strict';
@@ -22,7 +23,7 @@ const HwyIts = {
     return out;
   },
   lanesAt(corr, s) { const a = corr.auxAt(s); return corr.nLane + (a && corr.auxWidth(s) > 0.8 ? 1 : 0); },
-  Z: 5.24, B: 1.12,
+  Z: 5.24, B: 1.12, H: 0.5,
   /** 신호함 — 차로 한가운데 위. 두 줄로 천장에 매단다 */
   boxes(st, s0, s1, D) {
     const S = Scene, z = this.Z, b = this.B, sc = HwStatic.sc; if (!sc) return;
@@ -45,19 +46,43 @@ const HwyIts = {
     v = n ? v / n * 3.6 : 99; o.on = n >= 3 && v < (o.on ? this.SLOW[1] : this.SLOW[0]); return o.on;
   },
   drawSignals(corr, px) {
-    const R = Render, blink = this.clock() % 1 < 0.56, z = this.Z, b = this.B, h = 0.5;
+    const R = Render, z = this.Z, b = this.B, h = this.H;
     for (const st of this.road.structs) {
       if (st.type !== 'tunnel') continue;
       for (const r of this.signals(st)) {
         const g = this.road.at(r); if (Math.abs(g.x - R.cx) + Math.abs(g.y - R.cy) > this.FAR * 1.5 || (g.x - R.cx) * Math.cos(g.hdg) * corr.dir + (g.y - R.cy) * Math.sin(g.hdg) * corr.dir < 0) continue;      // 지나온 신호는 뒷면이다
-        const s = corr.dir > 0 ? r : corr.L - r;
-        for (let i = 0; i < this.lanesAt(corr, s); i++) {
-          const u = corr.laneU(i), c = HwyFx.P(corr, s - 0.06, u, z + b / 2), d = R.depth(c[0], c[1], c[2]); if (d < 0.5 || d > this.FAR) continue;
-          const slow = this.jam(corr, s, i), on = !slow || blink, col = slow ? '#ffc21a' : '#22f06a', P = (x, y) => HwyFx.P(corr, s - 0.06, u + x, z + b / 2 + y);
-          if (d < 420) R.texQuad(on ? (slow ? 'tunLcsY' : 'tunLcsG') : 'tunLcs0', () => this.texArrow(on ? col : '#2a2a22'), [P(-h, -h), P(h, -h), P(h, h), P(-h, h)], 1);
-          if (on) R.glow(c[0], c[1], c[2], clamp(560 / d, 2.2, 30) * px, col, col + '55', d < 60 ? 0.28 : 0.28 + 0.5 * smoothstep((d - 60) / 200));      // 멀어도 색이 보이게
-        }
+        const s = corr.dir > 0 ? r : corr.L - r, n = this.lanesAt(corr, s); let slow = false; for (let i = 0; i < corr.nLane; i++) if (this.jam(corr, s, i)) slow = true;      // 한 차로라도 막히면 모든 차로가 함께 노랗다
+        for (let i = 0; i < n; i++) { const u = corr.laneU(i); this.lamp((x, y) => HwyFx.P(corr, s - 0.06, u + x, z + b / 2 + y), slow, px); }
       }
+    }
+  },
+  /** 켜진 화살 하나 — 터널과 요금소가 같이 쓴다. P(x, y): 신호 가운데에서 오른쪽 · 위로 */
+  lamp(P, slow, px) {
+    const R = Render, c = P(0, 0), d = R.depth(c[0], c[1], c[2]), h = this.H; if (d < 0.5 || d > this.FAR) return;
+    const on = !slow || this.clock() % 1 < 0.56, col = slow ? '#ffc21a' : '#22f06a';
+    if (d < 420) R.texQuad(on ? (slow ? 'tunLcsY' : 'tunLcsG') : 'tunLcs0', () => this.texArrow(on ? col : '#2a2a22'), [P(-h, -h), P(h, -h), P(h, h), P(-h, h)], 1);
+    if (on) R.glow(c[0], c[1], c[2], clamp(560 / d, 2.2, 30) * px, col, col + '55', d < 60 ? 0.28 : 0.28 + 0.5 * smoothstep((d - 60) / 200));      // 멀어도 색이 보이게
+  },
+
+  /* ---------- 요금소 차로신호 ---------- */
+  /** 신호 묶음 — 연결로 요금소마다 하나, 광장은 나가는 쪽과 들어오는 쪽. L: [x, y] · e: 1 이면 −y 쪽을 본다 */
+  gateGroups(G) {
+    if (G.lcs) return G.lcs; const X = HwyFx, L = G.lcs = [], dy = X.LAMP.dy;
+    for (const g of G.gates || []) if (g.fr) L.push({ K: X.rigid(g.fr, 0, 0), e: 1, on: g.on, corrs: [g.D.corr], L: [[0, -6.6 - dy], ...(g.T.hp ? [[-g.T.hp, -6.6 - dy]] : []), [-g.T.off, X.gateY(G.tstyle)]] });
+    if (G.toll && G.tsite && G.tsite.fr) { const T = X.TOLL, N = X.tollGeom().L, K = X.rigid(G.tsite.fr, 0, T.v0), [a, b] = X.TOLLY; for (const [cs, hp, e] of [[N.out, T.hp[0], 1], [N.inn, T.hp[1], -1]]) L.push({ K, e, on: e < 0, corrs: G.dirs.map((D) => D.corr), L: cs.map((c, i) => [c, -e * (i < hp ? a + dy : b)]) }); }
+    return L;
+  },
+  /** 요금소 앞 60 m 에 차가 늘어섰나 */
+  gateJam(q) {
+    const t = this.clock(); if (q.t && t - q.t < 0.6) return q.slow; q.t = t; const o = q.K.B(0, 0, 0), a = q.K.B(0, 1, 0), ux = (a[0] - o[0]) * q.e, uy = (a[1] - o[1]) * q.e; let n = 0, v = 0;
+    for (const c of new Set(q.corrs)) if (c) for (const r of q.on ? c.onRamps : c.offRamps) for (const w of q.on ? r.queue : r.out) { const p = HwyFx.rampPose(w, c); if (!p || p.hide) continue; const x = p.x - o[0], y = p.y - o[1], s = x * ux + y * uy; if (s > 5 || s < -60 || Math.abs(x * uy - y * ux) > 26) continue; n++; v += w.v; }
+    return (q.slow = n >= 4 && v / n < (q.slow ? 5 : 3.5));
+  },
+  drawGates(px) {
+    const R = Render, z = HwyFx.LAMP.z + this.B / 2;
+    for (const G of HwyFx.jx || []) if (G.kind === 'ic') for (const q of this.gateGroups(G)) {
+      const B = q.K.B, o = B(0, 0, 0), a = B(0, 1, 0), x = o[0] - R.cx, y = o[1] - R.cy; if (Math.abs(x) + Math.abs(y) > 900 || (x * (a[0] - o[0]) + y * (a[1] - o[1])) * q.e < -4) continue;
+      const slow = this.gateJam(q); for (const [c, f] of q.L) this.lamp((r, u) => B(c - r * q.e, f - q.e * 0.04, z + u), slow, px);
     }
   },
   /** 엘이디 화살 — 점을 찍어 만든다 */
@@ -65,6 +90,8 @@ const HwyIts = {
     const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#060707'; g.fillRect(0, 0, 128, 128); g.fillStyle = col;
     g.fillRect(51, 12, 26, 60); g.beginPath(); for (const [x, y] of [[64, 118], [14, 66], [30, 50], [51, 70], [77, 70], [98, 50], [114, 66]]) g.lineTo(x, y); g.closePath(); g.fill(); this.dots(g, 128, 128, 6, 0.3); return cv;
   },
+  /** 닫힌 차로의 빨간 가위표 */
+  texCross() { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d'); g.fillStyle = '#060707'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#ff3b30'; g.lineWidth = 20; g.beginPath(); g.moveTo(24, 24); g.lineTo(104, 104); g.moveTo(104, 24); g.lineTo(24, 104); g.stroke(); this.dots(g, 128, 128, 6, 0.3); return cv; },
   /** 켜진 면을 점으로 쪼개는 어두운 그물 */
   dots(g, W, H, p, k) { g.fillStyle = `rgba(4,5,5,${k || 0.5})`; for (let x = 0; x < W; x += p) g.fillRect(x, 0, 1.4, H); for (let y = 0; y < H; y += p) g.fillRect(0, y, W, 1.4); },
 
@@ -102,23 +129,22 @@ const HwyIts = {
     const R = Render, [w, h] = this.size(corr), uc = RoadStd.shL + RoadStd.laneW * corr.nLane / 2;
     for (const b of this.boards(corr)) {
       const c = HwyFx.P(corr, b.s, uc, this.ZB), d = R.depth(c[0], c[1], c[2]); if (d < 0.5 || d > 1500) continue;
-      if (this.clock() - b.t > 5 || !b.rows) { b.t = this.clock(); const rows = this.compose(corr, b.s), k = JSON.stringify(rows); if (k !== b.k) { b.k = k; b.rows = rows; this.drop(b.key); } }
+      if (this.clock() - b.t > 5 || !b.rows) { b.t = this.clock(); const rows = this.compose(corr, b.s, b.km / 10), k = JSON.stringify(rows); if (k !== b.k) { b.k = k; b.rows = rows; this.drop(b.key); } }
       const s = b.s - 0.04, P = (u, z) => HwyFx.P(corr, s, u, z); R.texQuad(b.key, () => this.texBoard(b.rows), [P(uc - w / 2, this.ZB), P(uc + w / 2, this.ZB), P(uc + w / 2, this.ZB + h), P(uc - w / 2, this.ZB + h)], 1);
     }
   },
   /** 글이 바뀐 판 — 옛 그림을 버리면 다음에 새로 그린다 */
   drop(key) { const T = Render.texCache && Render.texCache.get(key); if (!T) return; if (T.tex) Render.gl.deleteTexture(T.tex); Render.texCache.delete(key); },
-  C: { a: '#ffb02e', g: '#2bf06a', y: '#ffe04a', r: '#ff4632', w: '#f3f1e6' },
-  /** 두 줄 — [[글, 색] …] */
-  compose(corr, s) {
-    const rows = [], km = (d) => (d < 950 ? Math.max(1, Math.round(d / 100)) * 100 + 'm' : (d / 1000).toFixed(1) + 'km'), rain = Scene.sc.weather === 'rain', go = corr.icLocal.filter((c) => c.s > s + 300 && !c.rest);
-    const inc = corr.incidents.filter((c) => c.s > s && c.s - s < 12000).sort((a, b) => a.s - b.s)[0], jam = this.ahead(corr, s, 12000);
-    if (inc) rows.push([['전방 ', 'a'], [km(inc.s - s), 'w'], [' ' + (inc.kind || '돌발상황'), 'r'], [inc.lane >= 0 ? ` ${inc.lane + 1}차로` : /갓길/.test(inc.kind) ? '' : ' 갓길', 'a']]);
-    if (jam && rows.length < 2) rows.push(jam.tail > s ? [['전방 ', 'a'], [km(jam.tail - s), 'w'], [' 부터 ', 'a'], ['정체 ', 'r'], [km(jam.head - jam.tail), 'w']] : [['정체', 'r'], [' 구간 ', 'a'], [km(jam.head - s), 'w'], [' 남음', 'a']]);
-    for (const c of go) { if (rows.length > 1) break; const [t, v] = this.trip(corr, s, c.s), i = 'ABCDEF'.indexOf(losOf(v, corr.cfg.limit)); rows.push([[c.name.replace(/분기점$/, 'JC') + ' ', 'a'], [Math.max(1, Math.round(t / 60)) + '분 ', 'w'], i < 3 ? ['원활', 'g'] : i < 5 ? ['서행', 'y'] : ['정체', 'r']]); }
-    if (rows.length < 2) rows.push(rain ? [['빗길 ', 'y'], ['감속 운행', 'a']] : [['졸음운전 ', 'y'], ['쉬어 가세요', 'a']]);
-    if (rows.length < 2) rows.push([['안전거리 ', 'a'], ['확보', 'g']]);
-    return rows;
+  C: { a: '#ffb02e', y: '#ffe04a', r: '#ff4632', w: '#f3f1e6' },
+  /** 안전 문구 — 앞이 트여 있을 때 12 초마다 바뀐다. 첫 줄은 밤에 두 번에 한 번 */
+  SAY: [['졸음이 쏟아지면', '무조건 쉬어 가세요'], ['앞차와 안전거리', '꼭 지키세요'], ['전 좌석 안전띠', '꼭 매세요'], ['운전 중 휴대전화', '절대 금지']],
+  /** 두 줄 — [[글, 색] …]. 앞쪽 정체 > 돌발상황 > 비 > 안전 문구. ★ 비 올 때는 3 km 안의 일만 앞세운다 — 먼 고장차가 감속 문구를 밀어냈다 */
+  compose(corr, s, k) {
+    const km = (d) => (d < 950 ? Math.max(1, Math.round(d / 100)) * 100 + 'm' : +(d / 1000).toFixed(1) + 'km'), rain = Scene.sc.weather === 'rain', far = rain ? 3000 : this.VGAP, jam = this.ahead(corr, s, far), warn = [['추돌 주의', 'y']];
+    if (jam) return [jam.tail > s ? [['전방 ', 'a'], [km(jam.tail - s), 'w'], [' ' + km(jam.head - jam.tail) + ' 정체', 'r']] : [['정체 구간 ', 'r'], [km(jam.head - s), 'w'], [' 남음', 'a']], warn];
+    const inc = corr.incidents.filter((c) => c.s > s && c.s - s < Math.min(far, 5000)).sort((a, b) => a.s - b.s)[0]; if (inc) return [[['전방 ', 'a'], [km(inc.s - s), 'w'], [' ' + (inc.kind || '돌발상황'), 'r']], warn];
+    if (rain) return [[['비 오면', 'a']], [['무조건 감속', 'y']]];
+    const n = Math.floor(this.clock() / 12) + k, q = this.SAY[Scene.sc.timeOfDay === 'night' && n % 2 ? 0 : n % this.SAY.length]; return [[[q[0], 'a']], [[q[1], 'y']]];
   },
   /** 앞쪽 첫 정체 — 200 m 마다 평균이 40 km/h 아래인 칸을 잇는다(짧게 풀린 틈 600 m 이하는 한 덩이). 차에서 바로 재므로 기록을 남기지 않는 반대편 차도에서도 된다 */
   ahead(corr, s, R) {
@@ -128,8 +154,6 @@ const HwyIts = {
     }
     return z && z.head - z.tail >= 400 && z.head > s + 300 ? z : null;
   },
-  /** 지금 속도로 a 에서 b 까지 — [초, 평균 km/h] */
-  trip(corr, a, b) { let t = 0; for (let s = a; s < b; s += 500) { const l = Math.min(500, b - s), v = corr.localState(s + l / 2, l / 2).v; t += l / (Math.max(5, isFinite(v) ? v : 100) / 3.6); } return [t, (b - a) / t * 3.6]; },
   texBoard(rows) {
     const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const g = cv.getContext('2d'); g.fillStyle = '#070808'; g.fillRect(0, 0, 1024, 256); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     rows.slice(0, 2).forEach((r, i) => { const f = (p) => { g.font = `800 ${p}px ${SIGN.font}`; return r.map(([t]) => g.measureText(t).width); }; let p = 100, W = f(p), w = W.reduce((a, b) => a + b, 0); if (w > 970) { p *= 970 / w; W = f(p); w = W.reduce((a, b) => a + b, 0); } let x = 512 - w / 2; r.forEach(([t, c], k) => { g.fillStyle = this.C[c]; g.fillText(t, x, 66 + i * 122 + p * 0.36); x += W[k]; }); });
@@ -137,7 +161,7 @@ const HwyIts = {
   },
 
   draw(sc) {
-    if (!sc.road.ics) return; this.road = sc.road; const px = Render.H / 720;
+    if (!sc.road.ics) return; this.road = sc.road; const px = Render.H / 720; if (!sc.inTunnel) this.drawGates(px);
     for (const corr of [sc.corrA, sc.corrB]) if (corr) { this.drawSignals(corr, px); if (!sc.inTunnel) { if (!Render.gpuFog) for (const b of this.boards(corr)) { const d = HwyFx.near(corr, b.s, 900); if (d > 0) this.frame(corr, b, d); } this.drawBoards(corr); } }
   },
 };
