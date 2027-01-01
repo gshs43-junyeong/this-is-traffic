@@ -217,7 +217,7 @@ class Corridor {
          분기점도 같다 — 건너는 길은 두 노즈의 한가운데에서 본선을 넘는다(hwyic.js) */
       const sl = dir > 0 ? ic.s : L - ic.s - ON_GORE;
       if (sl < 900 || sl > L - 1400) continue;
-      this.icLocal.push({ s: sl, name: ic.name, rest: ic.rest });
+      this.icLocal.push({ s: sl, name: ic.name, rest: ic.rest, sky: ic.sky });
       raw.push({ s0: sl - 320, s1: sl, type: 'decel', ic: sl });        // 감속차로
       // 진출 램프 끝과 진입 램프 시작은 같은 바깥 접속점에서 만나며,
       // 가속차로는 합류 뒤 450 m 를 확보한다.

@@ -12,7 +12,6 @@
 
 Object.assign(HwyFx, {
   /* 요금소 — 차로 수 · 하이패스 · 차로 폭 · 섬 폭 · 가운데 섬 반폭 · 요금소 자리 · 국도 자리(가운데선) */
-  MED: 92,      // 요금소 가운데에서 중앙분리대가 끝나는 데까지 m
   TOLLY: [8.4, 6.65],      // 광장 가운데에서 하이패스 앞 문틀(전광판) · 일반 차로 신호까지 — ★ 문틀이 지붕에서 멀면 전광판이 이름판을 가린다
   LANE2: [2.15, 5.45],      // 접속로 두 차로의 가운데 — 차 · 유도 띠가 같이 쓴다
   TOLL: { nOut: 4, nIn: 3, hp: [2, 2], lane: 3.6, isl: 2.0, med: 1.0, v0: 165, vRoad: 335, hw: 7.5, half: 8.9, edge: 1.8, c: 3.8, turn: 12 },
@@ -33,16 +32,17 @@ Object.assign(HwyFx, {
   /** 심은 나무 — 자리만 적어 두면 땅(terrain.js trees)이 숲 나무와 같은 솜씨로 그린다. z 가 null 이면 땅 위 */
   siteTrees() {
     const L = this.trees = [], X = this.REST, T = this.TOLL;
-    for (const G of this.jx) for (const [t, w, H] of this.icTrees(G)) { const p = this.M(G, t, w); L.push({ x: p[0], y: p[1], z: null, H, a: 0, v: 0 }); }
+    for (const G of this.jx) for (const [t, w, H] of this.icTrees(G)) { const p = this.M(G, t, w); if (this.ground(p[0], p[1]) < this.road.waterZ + 0.4) continue; L.push({ x: p[0], y: p[1], z: null, H, a: 0, v: 0 }); }
     for (const site of this.sites) {
       if (site.inf.type !== 'rest' && !site.toll) continue;
       const F = site.fr = this.frame(site), add = (a, v, H, up) => { const p = F.P(a, v, up || 0); L.push({ x: p[0], y: p[1], z: up ? p[2] : null, H, a, v }); };
       if (site.inf.type === 'rest') {
         const [c0, c1] = X.car, [g0, g1] = X.gap;
         for (let a = c0 + 4; a < c1 - 2; a += 10) if (a < g0 - 2 || a > g1 + 2) add(a, 25.5, 4.6, 0.15);
+        if (site.sky) for (let a = -4; a < 16; a += 6) for (const v of [57, 66]) add(a, v, 5.4, 0.2);
         for (const a of [c0 - 2, c1 + 2]) for (const v of [22, 29, 40.5]) add(a, v, 4.6, 0.15);
         for (const v of [30, 60]) add(X.big[1] + 2.4, v, 4.6, 0.15);
-        for (let a = -92; a <= 92; a += 11.5) add(a, 4 + 3 * Math.sin(a * 0.7), 5 + 1.4 * ihash(Math.round(a) + 400));
+        for (let a = -92; a <= 92; a += 11.5) if (!site.sky || a < 8 || a > 76) add(a, 4 + 3 * Math.sin(a * 0.7), 5 + 1.4 * ihash(Math.round(a) + 400));
         for (let a = -118; a <= 118; a += 8.5) add(a, X.V1 + 6 + 2 * Math.sin(a), 6.5 + 2.5 * ihash(Math.round(a) + 77));
       } else {
         const vS = this.TV, x = -this.tollLanes().wOut - 42.5;
@@ -287,6 +287,7 @@ Object.assign(HwyFx, {
     // 걷는 마당 — 한 단 높게
     this.bedWalk(F, c0 - 8, c1 + 8, X.walk, X.b1, pave, d);
     this.restBuilding(site, F, d, night);
+    if (site.sky) { this.restSolar(F, d); this.bedWalk(F, 30, 62, -3, X.V0 + 0.1, pave, d); }      // 공중 건물 로비에서 마당까지
     this.gasStation(site, F, d, night);
     if (near) {
       // 세워 둔 차 — 뒷줄만. 앞줄은 드나드는 차가 채운다
@@ -298,10 +299,7 @@ Object.assign(HwyFx, {
       ['#d9543f', '#3f7fb8', '#e0a63a', '#3f9a6a'].forEach((c, k) => { this.parasol(F, c0 - 1 + k * 4.6, 46.6, c, d, 0.18); this.parasol(F, 38 + k * 4.6, 46.6, c, d, 0.18); });
     }
     this.drawTrees(F, d);
-    // 기둥 간판 — 본선에서 보이는 높은 청색 판
-    const ps = F.o.s - 262, pu = F.o.u - 5, pp = this.P(corr, ps, pu, corr.rampDz(188) - 0.6), hd = F.H(-262);
-    for (const e of [-1.6, 1.6]) { const q = this.P(corr, ps + 0.35, pu + e, corr.rampDz(188) - 0.6); Scene.box(ctx, q[0], q[1], q[2], hd, 0.35, 0.35, 12.6, 0, '#dfe2e3', 1, d, false); }
-    void pp; this.panel(corr, ps, pu, corr.rampDz(188) + 8.2, 4.8, 4.8, `restpylon:${site.name}`, () => this.texRestPylon(site), d);
+    this.restPylon(site, d);
   },
   /** 걷는 마당 — 밝은 판석, 연석 높이 */
   bedWalk(F, a0, a1, v0, v1, col, d) {
@@ -336,6 +334,7 @@ Object.assign(HwyFx, {
       }
       box(xc + sd * 9, 8, 5.76, 4.5, 2.6, 1.5, '#b9bdc0', d);
     }
+    if (site.sky) { this.bed(F, -8, 18, X.b0 + 2, X.b1 - 3, d); return; }      // 공중 휴게소 — 홀은 본선 위에 있고 여기는 화단
     // 가운데 홀 — 박공 지붕이 앞으로 나온다
     const w = 19, ze = 6.6, zr = 11.6, y0 = yF - 1, y1 = yF + 21, o0 = y0 - 3.2, o1 = y1 + 0.8, ov = 1.6, zo = ze - (zr - ze) * ov / w, C = B(0, 0, 5), t = 0.45;
     box(0, (y0 + y1) / 2, 0, w * 2, y1 - y0, ze, wall, d);
@@ -453,10 +452,10 @@ Object.assign(HwyFx, {
     // 노면 표시
     const path = (fq, v0, v1, w, col, dash, step) => { step = step || 2; for (let v = v0; v < v1 - 0.01; v += step) { const b = Math.min(v1, v + step); if (dash && ((v - v0) % (dash * 2)) >= dash) continue; line(fq(v), v, fq(b), b, w, col); } };
     const nose = 16.4, vX = vE - 8.5;                 // 섬 코 · 정지선 앞
-    /* 중앙분리대 — ★ 요금소 앞뒤(MED)에만 둔다. 일반도로와 접속로의 나머지는 노란 두 줄뿐이다. 노란 선은 분리대 앞에서 양옆으로 벌어진다 */
-    const M0 = T.v0 - this.MED, M1 = Math.min(T.v0 + this.MED, vX - 1.4), wk = (v) => smoothstep((v - M0 + 12) / 10) * (1 - smoothstep((v - M1 - 2) / 10));
+    /* 중앙분리대 — 접속로의 것(hwyic.js crossRoad)그대로 이어져 와 국도 정지선 앞에서 끝난다. ★ 국도에는 두지 않는다. 노란 선은 분리대 앞에서 양옆으로 벌어진다 */
+    const M0 = vS, M1 = vX - 1.4, wk = (v) => (1 - smoothstep((v - M1 - 2) / 10));
     for (const sd of [-1, 1]) { const f = G.bnd(sd, 0), y = (v) => sd * lerp(0.215, f(v) - 0.08, wk(v)); path(y, vS, T.v0 - nose, 0.15, YE, 0, 4); path(y, T.v0 + nose, vX, 0.15, YE, 0, 4); }
-    { const M = (v, w, z) => F.P(w, v, z), st = near ? 10 : 40; for (const [a, b] of [[M0, T.v0 - nose], [T.v0 + nose, M1]]) for (let v = a; v < b - 0.01; v += st) this.medWall(M, v, Math.min(b, v + st), d); this.medNose(M, M0, -1, d); this.medNose(M, M1, 1, d); }
+    { const M = (v, w, z) => F.P(w, v, z), st = near ? 10 : 40; for (const [a, b] of [[M0, T.v0 - nose], [T.v0 + nose, M1]]) for (let v = a; v < b - 0.01; v += st) this.medWall(M, v, Math.min(b, v + st), d); this.medNose(M, M1, 1, d); }
     for (const sd of [-1, 1]) {
       const n = sd < 0 ? T.nOut : T.nIn, B = (k) => { const f = G.bnd(sd, k); return (v) => sd * f(v); }, ok = (v) => G.wOf(v, sd) / n >= 2.9;
       path((v) => sd * (G.half(v, sd) - T.edge), vS, vE - 12, 0.18, WH, 0, 3);

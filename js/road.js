@@ -14,6 +14,7 @@
    ========================================================================== */
 'use strict';
 
+const SKY_P = 0.12;      // 공중 휴게소가 될 확률
 /* 설계속도 100 km/h 고속도로 표준 단면 */
 const RoadStd = {
   Vd: 100,           // 설계속도 km/h
@@ -720,6 +721,8 @@ class Road {
       let nm = ic.name, k = 2;
       while (seen.has(nm)) nm = ic.name.replace(/(IC|분기점|휴게소)$/, m => '제' + (k++) + m);
       ic.name = nm; seen.add(nm);
+      // 드물게 본선 위를 건너는 공중 휴게소 — 이름에도 드러난다. ★ 길을 놓는 난수(rng)를 쓰지 않는다: 같은 씨앗의 노선이 바뀐다
+      if (ic.rest && !/제\d+휴/.test(nm) && new RNG((this.seed | 0) * 53 + Math.round(ic.s)).next() < SKY_P) { ic.sky = true; ic.name = nm.replace('휴게소', '하늘휴게소'); }
     }
   }
 

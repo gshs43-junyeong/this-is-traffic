@@ -64,7 +64,7 @@ const HwyFx = {
         let nextRest = null;
         for (let j = i + 1; j < list.length; j++) if (list[j].rest) { nextRest = list[j]; break; }
         const prevEnd = i > 0 ? list[i - 1].s + ON_GORE + 200 : 0;
-        this.sites.push({ corr, s: ic.s, name: ic.name, inf, nextRest: nextRest ? Math.round((nextRest.s - ic.s) / 1000) : null, prevEnd });
+        this.sites.push({ corr, s: ic.s, name: ic.name, sky: !!ic.sky, inf, nextRest: nextRest ? Math.round((nextRest.s - ic.s) / 1000) : null, prevEnd });
       });
     }
     // 도시 자리를 정하려면 나들목이, 건너는 길의 높이를 정하려면 고른 도시 땅이 있어야 한다 — 나들목을 두 번 놓는다
@@ -120,15 +120,28 @@ const HwyFx = {
       rd.auxPts.push(x, y);
       const q = { id, x, y, z, h, dx, dy, cut, T: rd._terr0(x, y) };
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = (Math.floor(x / 64) + a) + ',' + (Math.floor(y / 64) + b); if (!H.has(k)) H.set(k, []); H.get(k).push(q); }
+      return q;
+    };
+    /* 흙쌓기냐 다리냐 — 이어진 표본 한 줄을 통째로 본다. 물 · 본선 위와 20 m 넘게 뜨는 골짜기만 다리로 남기고 나머지는 흙으로 받친다.
+       ★ 표본마다 높이로 자르지 말 것 — 맨땅 위 7 m 에도 다리가 서고, 6 ~ 8 m 사이는 반만 쌓여 무릎 높이 다리가 났다 */
+    const fill = (L, G) => {
+      const n = L.length; if (!n) return; const T = L.map((q) => Math.max(q.T, this.mainFill(G, q.x, q.y))), h = L.map((q, i) => q.z - T[i]), wet = L.map((q, i) => T[i] < rd.waterZ + 0.3 && q.z > rd.waterZ + 1.5), s = [0], up = new Uint8Array(n);
+      for (let i = 1; i < n; i++) s.push(s[i - 1] + Math.hypot(L[i].x - L[i - 1].x, L[i].y - L[i - 1].y));
+      const runs = (v, f) => { for (let i = 0, j; i < n; i = j) { for (j = i + 1; j < n && up[j] === up[i];) j++; if (up[i] === v) f(i, j, s[j - 1] - s[i]); } };
+      for (let i = 0; i < n; i++) up[i] = h[i] > 9 || wet[i] || L[i].cut ? 1 : 0;
+      runs(1, (i, j, len) => { let m = 0, keep = false; for (let k = i; k < j; k++) { m = Math.max(m, h[k]); keep = keep || wet[k] || L[k].cut; } if (!keep && m < (len < 60 ? 24 : 20)) up.fill(0, i, j); });
+      runs(0, (i, j, len) => { let m = 0; for (let k = i; k < j; k++) m = Math.max(m, h[k]); if (i > 0 && j < n && len < 45 && m > 4) up.fill(1, i, j); });      // 다리 사이의 짧은 흙섬은 잇는다
+      let d = 1e9; for (let i = 0; i < n; i++) { d = up[i] ? d + (i ? s[i] - s[i - 1] : 0) : 0; L[i].r = d / 1.5; } d = 1e9; for (let i = n - 1; i >= 0; i--) { d = up[i] ? d + (i < n - 1 ? s[i + 1] - s[i] : 0) : 0; L[i].r = Math.min(L[i].r, d / 1.5); }      // r: 다리 밑으로 흙이 내려간 깊이 — 끝 비탈 1 : 1.5
+      for (let i = 0; i < n; i++) L[i].m = Math.max(0, Math.min(h[i], 24) - L[i].r - 6) * 1.6;      // m: 높이 쌓은 비탈이 더 차지하는 폭
     };
     (this.jx || []).forEach((G) => {
-      const lim = G.form === 'diamond' ? G.c0 - 12 : G.BR + 2; for (let t = G.t0; t <= G.t1; t += 8) if (Math.abs(t) > G.c0 - 24) { const p = this.W(G, t, 0); put('x' + G.key, p[0], p[1], this.zX(G, t), Math.max(this.xW(G, t, 1), this.xW(G, t, -1)) + 0.5, G.nx, G.ny, Math.abs(t) <= lim); }      // 다리 끝 곁은 깎기만(cut) — 쌓으면 밑의 연결로가 묻힌다
+      const lim = G.form === 'diamond' ? G.c0 - 12 : G.BR + 2; for (const sg of [-1, 1]) { const A = []; for (let t = G.t0; t <= G.t1; t += 8) if (t * sg > G.c0 - 24) { const p = this.W(G, t, 0); A.push(put('x' + G.key, p[0], p[1], this.zX(G, t), Math.max(this.xW(G, t, 1), this.xW(G, t, -1)) + 0.5, G.nx, G.ny, Math.abs(t) <= lim)); } fill(A, G); }      // 다리 끝 곁은 다리로(cut) — 밑의 연결로를 비운다
       // ★ 고리는 제 위를 넘는다 — 앞뒤 반을 다른 길로 적는다. 한 길로 적으면 가장 가까운 표본 하나가 위층이 되어 아래층이 땅에 묻혔다
-      const line = (id, P, h) => { for (let i = 0; i < P.length; i++) {
+      const line = (id, P, h) => { const A = []; for (let i = 0; i < P.length; i++) {
         const p = P[i], n = P[i + 1] || p, m = Math.max(1, Math.ceil(Math.hypot(n.x - p.x, n.y - p.y) / 2.5));      // 2.5 m 마다 — 성기면 표본 사이에서 땅이 노면을 덮는다
         const cut = p.t !== undefined && this.overMain(G, p);      // 본선 위 — 쌓지 않고, 산허리가 노면보다 높으면 깎기만
-        for (let k = 0; k < (n === p ? 1 : m); k++) { const f = k / m; put(i * 2 > P.length ? id + '~' : id, lerp(p.x, n.x, f), lerp(p.y, n.y, f), lerp(p.z, n.z, f), h, p.dx, p.dy, cut); }
-      } };
+        for (let k = 0; k < (n === p ? 1 : m); k++) { const f = k / m; A.push(put(i * 2 > P.length ? id + '~' : id, lerp(p.x, n.x, f), lerp(p.y, n.y, f), lerp(p.z, n.z, f), h, p.dx, p.dy, cut)); }
+      } fill(A, G); };
       for (const s of G.strips) line(s.id, s.pts, 5);
       for (const g of G.gates || []) for (let i = 0; i + 1 < g.base.length; i++) for (const e of [0, 0.5]) { const p = g.base[i], q = g.base[i + 1], f = lerp(p.f, q.f, e) * this.GATE.off / 2 + 1, z = lerp(p.z, q.z, e); if (f > 1.1) put(g.id, lerp(p.x, q.x, e) + p.dy * f, lerp(p.y, q.y, e) - p.dx * f, z, 4.5 + f, p.dx, p.dy); }      // 요금소가 넓힌 쪽
       if (G.nat) line('n' + G.key, G.nat.path.pts, 8);
@@ -148,16 +161,16 @@ const HwyFx = {
     rd.noStreet = (x, y, z) => {
       if (rd.icZone(x, y)) return true;
       for (const p of rd.pads) { const dx = x - p.x, dy = y - p.y; if (Math.abs(dx * p.fx + dy * p.fy) - p.ha < 10 && Math.abs(-dx * p.fy + dy * p.fx) - p.hc < 10) return true; }
-      for (const [q, lat] of aux(x, y)) if ((q.id[0] === 'x' || q.id[0] === 'n') && !q.cut && Math.abs(q.z - z) < 1.6 ? false : lat < q.h + 14) return true;
+      for (const [q, lat] of aux(x, y)) if ((q.id[0] === 'x' || q.id[0] === 'n') && !q.cut && Math.abs(q.z - z) < 1.6 ? false : lat < q.h + 14 + (q.m || 0)) return true;
       return false;
     };
-    rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && !q.cut && q.z - q.T < 7) return true; return false; };
+    rd.onAux = (x, y) => { for (const [q, lat] of aux(x, y)) if (lat < q.h && !(q.r > 0.5)) return true; return false; };
     rd.auxAt = aux;
     /** 시설 · 덧길이 앉은 자리인가 (나무 · 숲을 두지 않는다) */
     rd.occupied = (x, y, m) => HwyCity.w(rd, x, y) > 0.3 || rd.occupied0(x, y, m);
     rd.occupied0 = (x, y, m) => {
       for (const p of rd.pads) { const dx = x - p.x, dy = y - p.y; if (Math.abs(dx * p.fx + dy * p.fy) - p.ha < (m || 0) && Math.abs(-dx * p.fy + dy * p.fx) - p.hc < (m || 0)) return true; }
-      for (const [q, lat] of aux(x, y)) if (lat < q.h + 5 + (m || 0)) return true;
+      for (const [q, lat] of aux(x, y)) if (lat < q.h + 5 + (m || 0) + (q.m || 0)) return true;
       return false;
     };
     /** 연결로에 둘러싸인 터 — 건물을 두지 않는다 (고리 안에 아파트가 섰다) */
@@ -172,12 +185,12 @@ const HwyFx = {
         const d = Math.hypot(Math.max(0, a), Math.max(0, b)), w = 1 - smoothstep(d / 35);
         z = z + (p.z - z) * w;
       }
-      // 분기점의 건너는 길 · 연결로 — 땅깎기(1 : 1.3) · 낮은 흙쌓기(1 : 1.6). 7 m 넘게 뜨는 곳은 교량이라 땅을 두고 간다
+      // 분기점의 건너는 길 · 연결로 — 땅깎기(1 : 1.3) · 흙쌓기(1 : 1.6). 다리로 정한 자리(fill)는 땅을 두고 간다
       // ★ 길마다 차례로 덮지 말 것 — 나중 길의 흙쌓기가 앞 길을 묻는다. 쌓기는 가장 높은 것, 깎기는 가장 낮은 것 하나로 모으고 깎기가 이긴다
       let hi = 1e9, lo = -1e9;
       for (const [q, lat] of aux(x, y)) {
         const w = Math.max(0, lat - q.h - Math.max(2, (berm || 0) - 1)), zb = q.z - 0.5;
-        hi = Math.min(hi, zb + w / 1.3); if (!q.cut) lo = Math.max(lo, zb - w / 1.6 - 60 * smoothstep((q.z - q.T - 6) / 2));
+        hi = Math.min(hi, zb + w / 1.3); lo = Math.max(lo, zb - w / 1.6 - Math.max(0, w - 34) ** 2 * 0.05 - (q.r || 0));      // 높은 둑의 발치는 표본을 찾는 거리 안에서 끝낸다
       }
       z = Math.min(Math.max(z, lo), hi); rd.auxHi = hi;
       return z;
@@ -225,7 +238,7 @@ const HwyFx = {
       this.signs(site, t);
       if (d0 < 2200) {
         if (t === 'rest' || site.toll) this.yardLights(site, t);
-        if (t === 'rest') this.restArea(site);
+        if (t === 'rest') { this.restArea(site); if (site.sky && corr.dir > 0) this.restSky(site, Math.max(1, d0)); }
         else { this.jct(site); if (site.toll) this.tollPlaza(site); }
       }
     }
@@ -249,7 +262,8 @@ const HwyFx = {
       out.push({ key: 'br' + Math.round(st.s0), c: [g.x, g.y, g.z + 10], r: L / 2 + (st.side || 0) + 60, lod: [[140, 60], [480, 300], [1e9, 1000]], build: (D) => HwyBridge.build(this.road, st, D) });
     }
     for (const G of this.jx || []) this.icItems(G, out);
-    HwyIts.road = this.road; HwyIts.items(out);
+    for (const site of this.sites) if (site.sky && site.corr.dir > 0) { const S = this.skyGeom(site); out.push({ key: 'sky' + Math.round(site.s), c: S.B(0, 0, 3), r: 90, lod: [[560, 200], [1e9, 1000]], build: (D) => this.restSky(site, D) }); }
+    HwyIts.road = this.road; HwyIts.items(out); HwyCam.items(out);
     return out;
   },
   /** 그 자리가 지금 그릴 만큼 가깝고 앞에 있나 */
@@ -428,16 +442,19 @@ const HwyFx = {
     const n = h.length - 1, br = new Uint8Array(n), gap = Math.round(28 / step), run = (v, f) => { for (let i = 0, j; i < n; i = j) { for (j = i + 1; j < n && br[j] === br[i];) j++; if (br[i] === v) f(i, j); } };
     for (let i = 0; i < n; i++) br[i] = (force && force(i)) || Math.max(h[i], h[i + 1]) > 1.6 ? 1 : 0;
     run(0, (i, j) => { if (i > 0 && j < n && j - i <= gap) br.fill(1, i, j); });      // 짧은 틈은 잇는다
+    run(1, (i, j) => { let m = 0; for (let k = i; k <= j; k++) { if (k < j && force && force(k)) return; m = Math.max(m, h[k]); } if (m < 3) br.fill(0, i, j); });      // 건널 것 없이 조금 뜬 데는 옹벽으로
     const e = br.slice(); for (let i = 0; i < n; i++) if (!e[i] && (e[i - 1] || e[i + 1])) br[i] = 1;      // 양 끝은 한 칸 더 — 흙 속으로 들어간 뒤에 끝난다
     return br;
   },
+  /** 왼쪽 · 가운데 · 오른쪽이 뜬 높이에서 다리로 볼 높이 — 가운뎃값. 한쪽만 뜬 데(아래 길 곁)는 다리가 아니라 옹벽이다 */
+  lift(g) { return g.sort((a, b) => a - b)[1]; },
   /** 다리 끝의 받침벽 — 흙과 거더 사이를 막는다. p: 끝의 한가운데 [x, y, z], g: 바닥 */
   abutment(x, y, z, g, hdg, wid, d) { if (z - g > 0.9) Scene.box(this.ctx || Render.ctx, x, y, g - 1, hdg, 1.4, wid, z - 0.06 - g + 1, 0, '#a9a69d', 1, d, false); },
   /** 길 하나의 다리 계획 — 도막 · 받침벽 · 교각 자리. 땅이 바뀌지 않는 한 한 번만 */
   deckPlan(pts, o) {
     const rd = this.road, key = rd.hg || rd; if (pts._dk && pts._dk.key === key) return pts._dk;
     const n = pts.length, h = new Float32Array(n), lo = new Float32Array(n), len = [0];
-    for (let i = 0; i < n; i++) { const p = pts[i]; h[i] = -1e9; lo[i] = 1e9; for (const w of [-this.wL(p), 0, this.wR(p)]) { const q = this.side(p, w), g = this.ground(q[0], q[1]); h[i] = Math.max(h[i], p.z - g); lo[i] = Math.min(lo[i], g); } if (i) len.push(len[i - 1] + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)); }
+    for (let i = 0; i < n; i++) { const p = pts[i]; lo[i] = 1e9; const g = [-this.wL(p), 0, this.wR(p)].map((w) => { const q = this.side(p, w), g = this.ground(q[0], q[1]); lo[i] = Math.min(lo[i], g); return p.z - g; }); h[i] = this.lift(g); if (i) len.push(len[i - 1] + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)); }
     const br = this.decks(h, o.bridge, len[n - 1] / Math.max(1, n - 1)), ends = [], piers = [];
     let last = null; const gap = o.pierGap || 32;
     for (let i = 0; i < n; i++) {
@@ -542,7 +559,7 @@ const HwyFx = {
     return { cv, g };
   },
   text(g, s, x, y, px, weight, align) { g.font = `${weight || 800} ${px}px ${SIGN.font}`; g.textAlign = align || 'left'; g.fillText(s, x, y); return g.measureText(s).width; },
-  roman(base) { return ROMAN[base] || ''; },
+  roman(base) { const s = /하늘$/.test(base); return (ROMAN[s ? base.slice(0, -2) : base] || '') + (s ? ' Haneul' : ''); },
   /** 화살표 — 굵은 막대 + 머리, ang 은 화면 기준(0 = 위, 시계방향 +) */
   arrow(g, x, y, L, ang, w) {
     g.save(); g.translate(x, y); g.rotate(ang); g.fillStyle = SIGN.white;
@@ -690,14 +707,6 @@ const HwyFx = {
     const g = cv.getContext('2d'); g.fillStyle = SIGN.blue; g.fillRect(0, 0, 1024, 156);
     g.strokeStyle = SIGN.white; g.lineWidth = 8; g.strokeRect(10, 10, 1004, 136);
     g.fillStyle = SIGN.white; this.text(g, '다음 휴게소', 50, 104, 70); this.text(g, km + 'km', 974, 108, 80, 900, 'right');
-    return cv;
-  },
-  texRestPylon(site) {
-    const { cv, g } = this.canvas(512, 512, SIGN.blue);
-    this.text(g, site.inf.base, 256, 150, 110, 900, 'center');
-    this.text(g, '휴게소', 256, 260, 96, 900, 'center');
-    const k = 0.62, wP = (3 * 1.18 + 1) * 150 * k;
-    g.save(); g.translate((512 - wP) / 2, 318); g.scale(k, k); this.pictos(g, 0, 0, 150); g.restore();
     return cv;
   },
 };

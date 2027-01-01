@@ -161,5 +161,6 @@ const HwyIts = {
   draw(sc) {
     if (!sc.road.ics) return; this.road = sc.road; const px = Render.H / 720; if (!sc.inTunnel) this.drawGates(px);
     for (const corr of [sc.corrA, sc.corrB]) if (corr) { this.drawSignals(corr, px); if (!sc.inTunnel) { if (!Render.gpuFog) for (const b of this.boards(corr)) { const d = HwyFx.near(corr, b.s, 900); if (d > 0) this.frame(corr, b, d); } this.drawBoards(corr); } }
+    if (!sc.inTunnel) HwyCam.draw(sc);
   },
 };

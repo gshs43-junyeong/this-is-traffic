@@ -16,7 +16,7 @@ const UI = {
   el: {},
   init(app) {
     this.app = app;
-    const ids = ['hud', 'spd', 'speedo', 'gaugeArc', 'ticks', 'spdUnit', 'limitSign', 'lanes', 'stn', 'stnL', 'nextIC', 'nextKm', 'nextCap', 'nextSign', 'losW', 'gradeV', 'curveV',
+    const ids = ['hud', 'spd', 'speedo', 'gaugeArc', 'ticks', 'spdUnit', 'limitSign', 'lanes', 'stn', 'stnL', 'nextIC', 'nextKm', 'nextCap', 'nextSign', 'camBox', 'camLim', 'camBar', 'camD', 'losW', 'gradeV', 'curveV',
       'structV', 'laneV', 'losV', 'kV', 'qV', 'vV', 'delayV', 'ttiV', 'nvehV', 'clockV',
       'panel', 'stats', 'fdCv', 'stCv', 'stLane', 'mapCv', 'btnMenu', 'btnClose', 'toast', 'incList', 'mapTip', 'incbox', 'trafTitle'];
     for (const id of ids) this.el[id] = document.getElementById(id);
@@ -153,6 +153,13 @@ const UI = {
       this.el.nextSign.classList.toggle('blue', !!(ic && ic.rest));
     }
     this.el.nextKm.textContent = distStr((ic ? ic.s : c.L) - fs);
+    // 과속 단속 — 1 km 앞부터. 본선을 벗어나면 끈다
+    const cam = typeof HwyCam === 'undefined' || (!sp && (p.offRamp || p.onRamp || app.stop)) ? -1 : HwyCam.next(c, fs), fast = !sp && v > app.cfg.limit + 2;
+    if (this._cam !== cam >= 0) { this._cam = cam >= 0; this.el.camBox.hidden = cam < 0; document.body.classList.toggle('spcam-on', cam >= 0); }
+    if (cam >= 0) {
+      this.el.camD.textContent = cam > 995 ? '1km' : Math.round(cam / 10) * 10 + 'm'; this.el.camLim.textContent = app.cfg.limit; this.el.camBar.style.transform = `scaleX(${clamp(1 - cam / HwyCam.AHEAD, 0, 1)})`;
+      if (this._camF !== fast) this.el.camBox.classList.toggle('fast', this._camF = fast);
+    }
     this.el.laneV.textContent = sp ? '내 차는 ' + fmt1(p.s / 1000) + ' km' :
       p.offRamp || app.stop ? '나가는 길' : p.onRamp ? '들어오는 길' : p.offRoad ? '갓길' : p.lane === c.nLane ? '부가차로' : (p.lane + 1) + '차로';
     this.el.laneV.style.color = !sp && p.offRoad ? 'var(--stop)' : '';
