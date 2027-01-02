@@ -299,7 +299,6 @@ Object.assign(HwyFx, {
       ['#d9543f', '#3f7fb8', '#e0a63a', '#3f9a6a'].forEach((c, k) => { this.parasol(F, c0 - 1 + k * 4.6, 46.6, c, d, 0.18); this.parasol(F, 38 + k * 4.6, 46.6, c, d, 0.18); });
     }
     this.drawTrees(F, d);
-    this.restPylon(site, d);
   },
   /** 걷는 마당 — 밝은 판석, 연석 높이 */
   bedWalk(F, a0, a1, v0, v1, col, d) {

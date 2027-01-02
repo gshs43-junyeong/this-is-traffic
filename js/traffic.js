@@ -88,6 +88,8 @@ const MEM = { vRef: 70 * KMH, gain: 0.1, tauUp: 8, tauDown: 80 };   // 용량 �
 const FRICTION = { dvFree: 40 * KMH, dvJam: 8 * KMH, v0: 40 * KMH, v1: 85 * KMH, far: 0.1, look: 70, block: 30 * KMH, head: 25 * KMH };
 /** 속도 m 으로 가는 흐름에서 d 차로 떨어진 차의 속도 상한 */
 const frictionCap = (m, d) => m + lerp(FRICTION.dvJam, FRICTION.dvFree, clamp((m - FRICTION.v0) / (FRICTION.v1 - FRICTION.v0), 0, 1)) * (1 + FRICTION.far * (d - 1));
+/* 과속단속카메라 — 이만큼 앞에서부터 마음을 쓰고(far), 이 앞에서 맞춰(near) 지나고 나서 푼다(past). m. 줄이는 세기는 차마다 다르다 */
+const CAM = { far: 480, near: 25, past: 14, brake: (v) => 0.8 + 1.1 * (v.id * 0.377 % 1) };
 /* 합류 뒤 완화 — 끼어든 차와 그 뒤차는 좁은 간격을 받아들였다가 천천히 벌린다 (Laval & Leclercq 2008). 초 */
 const RELAX = { lane: 4, merge: 16 };
 const MERGE = { force: 0.3 };
@@ -396,7 +398,20 @@ class Corridor {
     let lim = veh.v0own < veh.v0lim ? veh.v0own : veh.v0lim;
     if (this.capA[j] < lim) lim = this.capA[j];
     lim *= this.multA[j];
+    if (this.camA) { const c = this.camCap(s, veh, j); if (c < lim) lim = c; }
     return this.incidents.length ? lim * this.incidentMult(s) : lim;
+  }
+  /* ---------- 과속단속카메라 앞에서만 줄이는 운전 ----------
+     제한속도를 넘겨 달리던 차가 카메라 앞에서 제한속도 안으로 줄였다가 지나면 도로 밟는다.
+     ★ 희망속도만 낮추지 말 것 — IDM 은 희망속도를 조금 넘은 차를 거의 줄이지 않아 카메라를 108 km/h 로 지났다. accelFor 가 이 선을 따라 제동까지 건다 */
+  setCams(L) {
+    const n = this.road.n, A = this.camA = new Float32Array(n).fill(1e9), ds = this.road.ds;
+    for (const c of L) for (let j = Math.max(0, Math.ceil((c - CAM.far) / ds)), e = Math.min(n - 1, Math.floor((c + CAM.past) / ds)); j <= e; j++) A[j] = c;
+  }
+  /** 카메라를 보고 지킬 속도 (m/s) — 차마다 줄이기 시작하는 자리와 맞추는 속도가 다르다 */
+  camCap(s, v, j) {
+    const c = this.camA[j === undefined ? this.jOf(s) : j]; if (c > 1e8) return 1e9; const d = c - s - CAM.near, t = this.cfg.limit * KMH * (0.99 - 0.07 * (v.id * 0.618 % 1));
+    return d <= 0 ? t : Math.sqrt(t * t + 2 * CAM.brake(v) * d);
   }
   /** 차두시간 보정 (터널·강우 시 커진다) */
   headwayFactor(s) { return this.hfA[this.jOf(s)]; }
@@ -551,6 +566,7 @@ class Corridor {
     const p = v.p;
     const s = v.s;
     let v0 = this.limitAt(s, v);
+    const cap = this.camA ? this.camCap(s, v) : 1e9;
     const hf = this.headwayFactor(s);
     /* 끼어든 직후의 차두 완화. 너무 너그러우면 밀집한 우측 차로로 복귀하는 차가
        뒤차를 전혀 흔들지 않아, 실측 정체의 가장 흔한 시작점이 사라진다. */
@@ -669,6 +685,7 @@ class Corridor {
     v.eta = clamp(v.eta, -0.8, 0.8);
     // 바짝 붙은 상태에서는 잡음이 가속 쪽으로 밀지 못하게 한다 (추종 중 추돌 방지)
     acc += (v.eta > 0 && gapNow < 2 * s0) ? 0 : v.eta;
+    if (v.v > cap - 0.3) { const a = Math.max(-3.5, (this.camA[this.jOf(s)] - s > CAM.near ? -CAM.brake(v) : 0) - 1.2 * (v.v - cap)); if (a < acc) acc = a; }
     return clamp(acc, -9.5, 4.0);
   }
 

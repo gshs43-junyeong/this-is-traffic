@@ -10,8 +10,9 @@
 Object.assign(HwyFx, {
   /* ---------- 기둥 간판 ---------- */
   PYLON: { w: 2.7, h: 14.6, t: 0.75 },
-  restPylon(site, d) {
-    const F = site.fr, corr = site.corr, X = this.PYLON, s = F.o.s - 262, u = F.o.u - 5, z = corr.rampDz(188), H = F.H(-262), n = this.tone(0.62, 1), P = (a, b, k) => this.P(corr, s + a, u + b, z + k);
+  /** (s, u) 갈림 코에 선다 */
+  restPylon(site, s, u, d) {
+    const corr = site.corr, X = this.PYLON, z = corr.rampDz(s - site.s) / 2, H = this.road.at(corr.roadS(s)).hdg, n = this.tone(0.62, 1), P = (a, b, k) => this.P(corr, s + a, u + b, z + k);
     const box = (lx, ly, k, h, c) => { const p = P(0, 0, k); Scene.box(this.ctx, p[0], p[1], p[2], H, lx, ly, h, 0, shade(c, n), 1, d, false); };
     box(1.5, X.w + 0.7, -0.9, 1.5, '#c9c7bf'); box(X.t, X.w, 0.6, X.h, '#f4f5f3');
     for (const e of [-1, 1]) { const a = e * (X.t / 2 + 0.02), m = e * X.w / 2, t = 0.6 + X.h; Render.texQuad('restpylon:' + site.name, () => this.texRestPylon(site), [P(a, m, 0.6), P(a, -m, 0.6), P(a, -m, t), P(a, m, t)], this.bright); }

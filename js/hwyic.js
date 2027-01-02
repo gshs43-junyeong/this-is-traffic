@@ -78,12 +78,12 @@ Object.assign(HwyFx, {
     return G;
   },
   ROUGH: 14,
-  /** 형식 고르기 — 대부분 트럼펫형. 나들목은 다섯에 하나, 분기점은 넷에 하나꼴로 다른 형식이고, 광장 터가 험한 자리가 그 몫을 먼저 가져간다. 노선(씨앗)이 같으면 늘 같다 */
+  /** 형식 고르기 — 나들목은 다섯에 넷이 트럼펫형, 분기점은 절반쯤이 클로버형이고 나머지가 트럼펫형(드물게 직결형)이다. 광장 터가 험한 자리가 그 몫을 먼저 가져간다. 노선(씨앗)이 같으면 늘 같다 */
   pickForms(list) {
     const rng = new RNG(this.road.seed * 6151 + 29), out = new Map();
-    for (const [kind, n, all] of [['ic', 5, ['diamond', 'clover', 'parclo']], ['jct', 4, ['clover', 'direct']]]) {
+    for (const [kind, n, all] of [['ic', 0.2, ['diamond', 'clover', 'parclo']], ['jct', 0.7, ['clover', 'clover', 'clover', 'clover', 'direct']]]) {
       const L = list.filter((q) => q[1][0].inf.type === kind).map(([key, sites]) => ({ key, r: kind === 'ic' ? this.icGroup(key, kind, 'trumpet', sites, true) : 0, u: rng.next() })), bad = (q) => (q.r > this.ROUGH ? 1 : 0);
-      const m = Math.max(L.filter(bad).length, Math.floor(L.length / n + rng.next())); let K = [];
+      const m = Math.max(L.filter(bad).length, Math.floor(L.length * n + rng.next())); let K = [];
       L.sort((a, b) => bad(b) - bad(a) || a.u - b.u).forEach((q, i) => {
         // ★ 두 번째로 놓을 때는 처음 정한 형식 그대로 — 그 사이 도시가 땅을 골라, 다시 재면 답이 달라진다
         const was = this.sdOf && this.sdOf.get(q.key); if (!K.length) K = all.slice();

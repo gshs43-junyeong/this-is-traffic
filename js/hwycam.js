@@ -15,7 +15,7 @@ const HwyCam = {
     for (const site of X.sites) if (site.corr === corr) for (const [s] of X.signList(site, site.inf.type)) busy.push(s);
     const ok = (s) => { if (s < 600 || s > corr.L - 300 || busy.some((b) => Math.abs(b - s) < 170) || corr.icLocal.some((c) => s > c.s - 380 && s < c.s + ON_GORE + 480)) return false; for (let d = -200; d <= 20; d += 20) if (rd.structAt(corr.roadS(clamp(s + d, 0, corr.L))) === 2) return false; return !rd.structAt(corr.roadS(s)); };
     for (let i = 0; i < n; i++) for (let k = 0; k < 60; k++) { const s = Math.round((i + rng.next()) * corr.L / n), last = L[L.length - 1]; if (!ok(s) || (last && s - last.s < 2500)) continue; L.push({ s, arm: corr.nLane < 4 && rng.next() < 0.45 }); break; }
-    return L;
+    corr.setCams(L.map((c) => c.s)); return L;
   },
   /** 앞 1 km 안의 카메라까지 남은 거리. 없으면 −1 */
   next(corr, s) { for (const c of this.spots(corr)) if (c.s >= s) return c.s - s <= this.AHEAD ? c.s - s : -1; return -1; },

@@ -4,7 +4,7 @@
    · 전광판: 방향마다 10 km 간격. 문형 지주에 검은 판, 주황 글씨에 정체만 빨강, 할 일은 노랑.
      앞쪽 정체 · 돌발상황은 모의 교통에서 바로 읽고, 앞이 트여 있으면 교통안전 문구를 띄운다.
    · 차로제어신호: 터널 천장 아래, 차로마다 500 m 간격. 초록 내림 화살표, 앞이 막히면 모든 차로가 함께 깜빡이는 노란 화살표.
-     요금소 차로에도 같은 신호를 단다.
+     요금소 차로에도 같은 신호를 단다 — ★ 요금소의 것은 열린 차로라는 뜻이라 차가 늘어서도 늘 초록이다.
    ★ 틀(지주 · 신호함)은 구워 두고(hwstatic.js) 켜진 글씨와 화살만 프레임마다 얹는다 — 구운 조각에 넣으면 바뀔 때마다 다시 구워야 한다.
    ========================================================================== */
 'use strict';
@@ -68,21 +68,15 @@ const HwyIts = {
   /** 신호 묶음 — 연결로 요금소마다 하나, 광장은 나가는 쪽과 들어오는 쪽. L: [x, y] · e: 1 이면 −y 쪽을 본다 */
   gateGroups(G) {
     if (G.lcs) return G.lcs; const X = HwyFx, L = G.lcs = [], dy = X.LAMP.dy, Z = X.BEAM, bm = G.tstyle === 'beam';
-    for (const g of G.gates || []) if (g.fr) L.push({ K: X.rigid(g.fr, 0, 0), e: 1, on: g.on, corrs: [g.D.corr], L: [[0, -(bm ? Z.arch[0] : 6.6) - dy, X.LAMP.z1], bm ? [-g.T.off, X.beamY(Z.dep[0]), Z.zn] : [-g.T.off, X.gateY(G.tstyle)]] });
-    if (G.toll && G.tsite && G.tsite.fr) { const T = X.TOLL, N = X.tollGeom().L, K = X.rigid(G.tsite.fr, 0, T.v0), [a, b] = X.TOLLY; for (const [cs, hp, e] of [[N.out, T.hp[0], 1], [N.inn, T.hp[1], -1]]) L.push({ K, e, on: e < 0, corrs: G.dirs.map((D) => D.corr), L: cs.map((c, i) => bm && i >= hp ? [c, e * X.beamY(Z.dep[1]), Z.zn] : [c, -e * (i < hp ? (bm ? Z.arch[1] : a) + dy : b)]) }); }
+    for (const g of G.gates || []) if (g.fr) L.push({ K: X.rigid(g.fr, 0, 0), e: 1, L: [[0, -(bm ? Z.arch[0] : 6.6) - dy, X.LAMP.z1], bm ? [-g.T.off, X.beamY(Z.dep[0]), Z.zn] : [-g.T.off, X.gateY(G.tstyle)]] });
+    if (G.toll && G.tsite && G.tsite.fr) { const T = X.TOLL, N = X.tollGeom().L, K = X.rigid(G.tsite.fr, 0, T.v0), [a, b] = X.TOLLY; for (const [cs, hp, e] of [[N.out, T.hp[0], 1], [N.inn, T.hp[1], -1]]) L.push({ K, e, L: cs.map((c, i) => bm && i >= hp ? [c, e * X.beamY(Z.dep[1]), Z.zn] : [c, -e * (i < hp ? (bm ? Z.arch[1] : a) + dy : b)]) }); }
     return L;
-  },
-  /** 요금소 앞 60 m 에 차가 늘어섰나 */
-  gateJam(q) {
-    const t = this.clock(); if (q.t && t - q.t < 0.6) return q.slow; q.t = t; const o = q.K.B(0, 0, 0), a = q.K.B(0, 1, 0), ux = (a[0] - o[0]) * q.e, uy = (a[1] - o[1]) * q.e; let n = 0, v = 0;
-    for (const c of new Set(q.corrs)) if (c) for (const r of q.on ? c.onRamps : c.offRamps) for (const w of q.on ? r.queue : r.out) { const p = HwyFx.rampPose(w, c); if (!p || p.hide) continue; const x = p.x - o[0], y = p.y - o[1], s = x * ux + y * uy; if (s > 5 || s < -60 || Math.abs(x * uy - y * ux) > 26) continue; n++; v += w.v; }
-    return (q.slow = n >= 4 && v / n < (q.slow ? 5 : 3.5));
   },
   drawGates(px) {
     const R = Render;
     for (const G of HwyFx.jx || []) if (G.kind === 'ic') for (const q of this.gateGroups(G)) {
       const B = q.K.B, o = B(0, 0, 0), a = B(0, 1, 0), x = o[0] - R.cx, y = o[1] - R.cy; if (Math.abs(x) + Math.abs(y) > 900 || (x * (a[0] - o[0]) + y * (a[1] - o[1])) * q.e < -4) continue;
-      const slow = this.gateJam(q); for (const [c, f, z] of q.L) this.lamp((r, u) => B(c - r * q.e, f - q.e * 0.04, (z || HwyFx.LAMP.z) + this.B / 2 + u), slow, px);
+      for (const [c, f, z] of q.L) this.lamp((r, u) => B(c - r * q.e, f - q.e * 0.04, (z || HwyFx.LAMP.z) + this.B / 2 + u), false, px);
     }
   },
   /** 엘이디 화살 — 점을 찍어 만든다 */

@@ -1479,19 +1479,11 @@ const Scene = {
 
   /* ---------- 방호벽·가드레일 ---------- */
   barriers(ctx, a, b, dist, lod, brg, tun, sc) {
-    const h = RoadStd.barrierH, pal = this.pal;
-    const top = this.haze('#c9c6bd', dist), side = this.haze('#a9a69e', dist), dark = this.haze('#8b8880', dist);
-    // 중앙분리대 콘크리트 방호벽 (양면 + 윗면)
-    const w = 0.28;
-    // 차도가 벌어지면 방호벽도 둘로 갈라져 각 차도 안쪽 끝을 따라간다
+    const pal = this.pal;
+    const top = this.haze('#c9c6bd', dist), dark = this.haze('#8b8880', dist);
+    // 중앙분리대 — 차도가 벌어지면 방호벽도 둘로 갈라져 각 차도 안쪽 끝을 따라간다
     const offM = (m) => this.G ? Math.max(0, Math.min((m - RoadStd.medHalf) * 2.1, m - 0.5)) : 0, oa = offM(a.med), ob = offM(b.med);
-    for (const sg of oa > 0.1 || ob > 0.1 ? [-1, 1] : [0]) {
-      if (this.G && tun) break;                  // 굴 안은 굴 벽이 있다
-      const A = oa * sg, B = ob * sg;
-      this.quad(this.pt(a, A - w, 0), this.pt(b, B - w, 0), this.pt(b, B - w, h), this.pt(a, A - w, h), side);
-      this.quad(this.pt(a, A + w, 0), this.pt(b, B + w, 0), this.pt(b, B + w, h), this.pt(a, A + w, h), dark);
-      this.quad(this.pt(a, A - w, h), this.pt(b, B - w, h), this.pt(b, B + w, h), this.pt(a, A + w, h), top);
-    }
+    if (!(this.G && tun)) for (const sg of oa > 0.1 || ob > 0.1 ? [-1, 1] : [0]) this.medWall(a, b, oa * sg, ob * sg, sg, dist);      // 굴 안은 굴 벽이 있다
 
     // 바깥쪽 가드레일 — 성토가 높거나 구조물일 때
     const inside = this.G && tun;                // 굴 안 — 땅이 낮은 얕은 굴에서 공동구 위에 가드레일이 섰다
@@ -1531,6 +1523,47 @@ const Scene = {
       if (!nearR && Render.depth(q1[0], q1[1], q1[2]) < 300) Render.mark(q1[0], q1[1], q1[2], 2.1 * sz, 3.8 * sz, col);
       if (!nearL && Render.depth(q2[0], q2[1], q2[2]) < 300) Render.mark(q2[0], q2[1], q2[2], 2.1 * sz, 3.8 * sz, col);
     }
+  },
+
+  /* ---------- 중앙분리대 ----------
+     콘크리트 방호벽(밑동이 벌어진 꼴)과 그 도색. 도색은 한국도로공사 표준을 따른다 —
+       곧은 길(R 1,000 m 이상)  남북 노선은 녹색, 동서 노선은 청색 한 줄(폭 20 cm)을 200 m 마다 6 m 빗살로 끊는다
+       굽은 길(R 1,000 m 미만)  노랑 바탕 검정 갈매기(높이 60 cm) 6 m 를 6 m 걸러 하나. 갈매기는 그쪽 차가 가는 방향을 가리킨다
+     본선에만 칠한다 — 연결로 · 요금소의 분리대(hwyic.js)는 민 콘크리트다 */
+  MED: { h: 1.05, near: [[0.34, 0], [0.34, 0.09], [0.24, 0.3], [0.17, 1.05]], mid: [[0.34, 0.02], [0.24, 0.3], [0.17, 1.05]], far: [[0.27, 0], [0.17, 1.05]], line: [0.69, 0.89], chev: [0.35, 0.95] },
+  medWall(a, b, A, B, sg, dist) {
+    const M = this.MED, F = dist < 100 ? M.near : dist < 300 ? M.mid : M.far, w = M.near[3][0], tod = this.sc.timeOfDay, nt = tod === 'night' ? 0.46 : tod === 'dusk' ? 0.8 : 1;      // 밤 — 흰 콘크리트가 혼자 빛나 보이지 않게
+    for (const e of [-1, 1]) {      // e: 1 은 상행 차도 쪽 면, −1 은 하행 쪽
+      const P = sg && e !== sg ? M.far : F, n = P.length - 1;
+      for (let i = 0; i < n; i++) { const [u, z] = P[i], [v, y] = P[i + 1], k = i === n - 1 ? 1 : i ? 1.08 : 0.9; this.quad(this.pt(a, A + e * u, z), this.pt(b, B + e * u, z), this.pt(b, B + e * v, y), this.pt(a, A + e * v, y), this.haze(shade(e < 0 ? '#bbb8b0' : '#aeaba3', k * nt), dist)); }
+      if (dist < 700 && this.G && !(sg && e !== sg)) this.medPaint(a, b, A, B, e, dist);
+    }
+    this.quad(this.pt(a, A - w, M.h), this.pt(b, B - w, M.h), this.pt(b, B + w, M.h), this.pt(a, A + w, M.h), this.haze(shade('#d2cfc7', nt), dist));
+  },
+  /** 굽은 길 구간 [s0, s1] — 60 m 안쪽의 틈은 잇고, 40 m 가 안 되는 토막은 버린다 */
+  medBends(rd) {
+    if (rd.bends) return rd.bends; const L = []; for (let i = 0; i < rd.n; i++) if (Math.abs(rd.K[i]) > 1e-3) { const s = i * rd.ds, q = L[L.length - 1]; if (q && s - q[1] < 60) q[1] = s; else L.push([s, s]); }
+    return (rd.bends = L.filter((q) => q[1] - q[0] > 40));
+  },
+  medPaint(a, b, A, B, e, dist) {
+    const M = this.MED, tod = this.sc.timeOfDay, s0 = a.sRoad, s1 = b.sRoad, ds = s1 - s0; if (ds < 0.01) return; const near = dist < 300, [[w0, h0], [w1, h1]] = near ? [M.near[2], M.near[3]] : M.far;
+    const V = (s, z) => { const f = (s - s0) / ds, u = e * (w0 + (w1 - w0) * (z - h0) / (h1 - h0) + 0.008), p = this.pt(a, A + u, z), q = this.pt(b, B + u, z); return [lerp(p[0], q[0], f), lerp(p[1], q[1], f), lerp(p[2], q[2], f)]; };
+    /** [s, z] 다각형을 이 도막 안에서만 그린다 — 넘치는 쪽은 옆 도막이 잇는다 */
+    const fill = (P, col) => {
+      for (const [lim, k] of [[s0, 1], [s1, -1]]) { const o = []; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], dp = (p[0] - lim) * k, dq = (q[0] - lim) * k; if (dp >= 0) o.push(p); if (dp * dq < 0) { const f = dp / (dp - dq); o.push([lim, lerp(p[1], q[1], f)]); } } P = o; if (P.length < 3) return; }
+      const Q = P.map((p) => V(p[0], p[1])), c = this.haze(shade(col, tod === 'night' ? 0.62 : tod === 'dusk' ? 0.85 : 1), dist); for (let i = 1; i + 1 < Q.length; i += 2) this.quad(Q[0], Q[i], Q[i + 1], Q[Math.min(i + 2, Q.length - 1)], c);
+    };
+    const bend = (s) => this.medBends(this.road).find((q) => s >= q[0] && s <= q[1]), C = bend((s0 + s1) / 2), lay = Render.layer; Render.layer = 1;
+    if (C) {
+      const [z0, z1] = M.chev, zm = (z0 + z1) / 2, t = 0.34 * e;      // t: 갈매기 촉이 앞서는 길이 — 그쪽 차의 앞으로
+      const arrow = (x, l, col) => { fill([[x, z0], [x + l, z0], [x + l + t, zm], [x + t, zm]], col); fill([[x + t, zm], [x + l + t, zm], [x + l, z1], [x, z1]], col); };
+      for (let k = Math.floor((s0 - C[0] - 7) / 12); k * 12 + C[0] < s1 + 1; k++) { const x = C[0] + k * 12; if (k < 0 || x + 6 > C[1]) continue; if (!near) { fill([[x, z0], [x + 6, z0], [x + 6, z1], [x, z1]], '#8f7414'); continue; } arrow(x, 6, '#f0b40c'); Render.layer = 2; for (let i = 0; i < 5; i++) arrow(x + i * 1.2 + (e > 0 ? 0 : 0.6), 0.6, '#1d1e1f'); Render.layer = 1; }
+    } else {
+      const [z0, z1] = M.line, P = 206, t = 0.3 * e, col = (typeof HwyFx === 'undefined' ? 0 : HwyFx.mainRoute) % 2 ? '#2f8a55' : '#3f8fd0', bar = (x, l, c) => fill([[x, z0], [x + l, z0], [x + l + t, z1], [x + t, z1]], c);
+      if (!near) fill([[s0, z0], [s1, z0], [s1, z1], [s0, z1]], col);
+      else for (let k = Math.floor((s0 - 7) / P); k * P < s1 + 1; k++) { const x = k * P; bar(x + 6, P - 6, col); if (x + 7 < s0 || x - 1 > s1) continue; bar(x, 6, '#34383a'); Render.layer = 2; for (let i = 0; i < 6; i++) bar(x + i + 0.25, 0.5, '#f1f1ec'); Render.layer = 1; }
+    }
+    Render.layer = lay;
   },
 
   /* ---------- 교량 ---------- */
@@ -2003,7 +2036,7 @@ const Scene = {
       const c = first ? { x: e.bx, y: e.by } : K.pin, l = first ? m : m - K.pd;
       return { x: c.x - Math.cos(h) * l, y: c.y - Math.sin(h) * l, z: t.z, hdg: h, pitch: t.pitch, roll: t.roll };
     };
-    const put = (type, q, col, st) => { q.type = type; CarGL.add(type, q.x, q.y, q.z, q.hdg, q.pitch, q.roll, col, lamp, st, e.dim, 0, e.dist, 1, e.al); return q; };
+    const put = (type, q, col, st) => { const S = type === K.tr ? K.w2 || (K.w2 = {}) : K; q.type = type; CarGL.add(type, q.x, q.y, q.z, q.hdg, q.pitch, q.roll, col, lamp, st, e.dim, 0, e.dist, 1, e.al, e.dist < 140 ? CarGL.spin(S, type, q.x, q.y, q.hdg, v.v || 0) : 0); return q; };
     let F, R;
     if (v.cls === 'truck') {
       F = put('tractor', place(0, 6, true), K.col, steer); const ch = Math.cos(F.hdg), sh = Math.sin(F.hdg); K.pd = 4.7; K.pin = { x: F.x - ch * 1.7, y: F.y - sh * 1.7 };

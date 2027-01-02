@@ -25,7 +25,7 @@ class CarMB {
     let d; if (dir) d = nx * dir[0] + ny * dir[1] + nz * dir[2]; else { const c = [0, 0, 0]; for (const p of q) for (let k = 0; k < 3; k++) c[k] += p[k] / q.length; d = nx * (c[0] - ref[0]) + ny * (c[1] - ref[1]) + nz * (c[2] - ref[2]); }
     if (d < 0) { q.reverse(); nx = -nx; ny = -ny; nz = -nz; }
     const c = typeof col === 'number' ? [col * 255, col * 255, col * 255] : hexRgb(col);
-    this.f.push({ q, n: [nx / l, ny / l, nz / l], A: l, c, m: mat, d: dec ? (dec === true ? 1 : dec) : 0, st: this.st || 0 });
+    this.f.push({ q, n: [nx / l, ny / l, nz / l], A: l, c, m: mat, d: dec ? (dec === true ? 1 : dec) : 0, st: this.st || 0, wh: this.wh || 0 });
   }
   /** 좌우 대칭으로 하나씩 */
   both(pts, col, mat, ref, dir, dec) { this.face(pts, col, mat, ref, dir, dec); this.face(pts.map((p) => [p[0], -p[1], p[2]]), col, mat, ref && [ref[0], -ref[1], ref[2]], dir && [dir[0], -dir[1], dir[2]], dec); }
@@ -65,6 +65,7 @@ class CarMB {
       ★ 안쪽 면을 빼지 말 것 — 뒷면은 그리지 않으므로 차 밑으로 보이는 건너편 바퀴가 테두리만 남고 비쳐 보였다 */
   wheel(x, y, r, w, sd, q, st, dual) {
     const n = q > 1 ? 18 : q > 0 ? 12 : q ? 6 : 10, P = (a, k, yy) => [x + Math.cos(a) * r * k, yy, r + Math.sin(a) * r * k], T = '#1b1c1f', o = [0, sd, 0], yi = y - sd * w; this.st = st && q > 0 ? 1 : 0;
+    this.wh = q > 0 ? Math.round((x + 10) * 500) * 1000 + Math.round(r * 1000) : 0;      // 굴러가는 면 — 셰이더가 이 축(앞뒤 자리 · 반지름)을 중심으로 돌린다. 한 실수에 담아도 2 mm 까지 맞는다
     const disc = (m, k, yy, c, d, dec, e = 0) => this.face(Array.from({ length: m }, (_, i) => P((i + e) / m * TAU, k, yy)), c, CM.fix, null, d, dec);
     if (q < 1) {      // 멀리 — 둥근 옆면 · 휠과 차 밑으로 나온 아래 반쪽만
       disc(n, 1, y, T, o, 1); if (q < 0) return;
@@ -78,12 +79,12 @@ class CarMB {
       this.face([P(a, 1, y), P(b, 1, y), P(b, 1, yi), P(a, 1, yi)], '#141517', CM.fix, [x, y, r]);
       if (q > 1) this.face([P(a, 1, y), P(b, 1, y), P(b, 0.68, yr), P(a, 0.68, yr)], T, CM.fix, null, o);
     }
-    disc(n, 1, yi, '#101113', [0, -sd, 0]); disc(8, 0.6, yi - sd * 0.006, '#2b2d30', [0, -sd, 0], 1);      // 안쪽 — 옆벽과 휠 안통
+    disc(n, 1, yi, '#101113', [0, -sd, 0]); disc(8, 0.6, yi - sd * 0.006, '#202225', [0, -sd, 0], 1);      // 안쪽 — 옆벽과 휠 안통
     if (q < 2) disc(n, 1, y, T, o);
     disc(q > 1 ? n : m, 0.68, q > 1 ? yr : yr + u * 0.5, '#26282b', o, q > 1 ? 0 : 1);
     for (let i = 0; i < sp; i++) { const a = i / sp * TAU + 0.3, h = dual ? 0.2 : 0.17; this.face([P(a - 0.42, 0.15, yr + u), P(a + 0.42, 0.15, yr + u), P(a + h, 0.66, yr + u), P(a - h, 0.66, yr + u)], dual ? '#8d9196' : '#a9adb2', CM.fix, null, o, q > 1 ? 0 : 2); }
     disc(6, 0.2, yr + u * 1.5, '#6d7176', o, q > 1 ? 0 : 3);
-    this.st = 0;
+    this.st = this.wh = 0;
   }
   /** 매끈한 법선(접히는 각 crease 안에서 이웃 면과 섞는다)을 구하고 정점 · 색인을 만든다 */
   done(crease = 0.80) {
@@ -93,13 +94,13 @@ class CarMB {
     for (const f of this.f) {
       const id = f.q.map((p) => {
         let n = f.n; if (!f.d) { const s = [0, 0, 0]; for (const g of at.get(K(p))) if (g.st === f.st && f.n[0] * g.n[0] + f.n[1] * g.n[1] + f.n[2] * g.n[2] > crease) for (let i = 0; i < 3; i++) s[i] += g.n[i] * g.A; const l = Math.hypot(...s) || 1; n = s.map((v) => v / l); }
-        const b = n.map((v) => Math.round(clamp(v, -1, 1) * 127)), m = f.m + (f.st ? CM.steer : 0), key = K(p) + '|' + b + '|' + f.c + '|' + m + '|' + f.d;
-        let i = ids.get(key); if (i === undefined) { i = V.length; ids.set(key, i); V.push([p, b, f.c, m, f.d]); } return i;
+        const b = n.map((v) => Math.round(clamp(v, -1, 1) * 127)), m = f.m + (f.st ? CM.steer : 0), key = K(p) + '|' + b + '|' + f.c + '|' + m + '|' + f.d + '|' + f.wh;
+        let i = ids.get(key); if (i === undefined) { i = V.length; ids.set(key, i); V.push([p, b, f.c, m, f.d, f.wh]); } return i;
       });
       for (let i = 1; i + 1 < id.length; i++) I.push(id[0], id[i], id[i + 1]);
     }
-    const B = new ArrayBuffer(V.length * 20), F = new Float32Array(B), S = new Int8Array(B), U = new Uint8Array(B);
-    V.forEach(([p, b, c, m, d], i) => { F[i * 5] = p[0]; F[i * 5 + 1] = p[1]; F[i * 5 + 2] = p[2]; S[i * 20 + 12] = b[0]; S[i * 20 + 13] = b[1]; S[i * 20 + 14] = b[2]; S[i * 20 + 15] = d * 31; for (let k = 0; k < 3; k++) U[i * 20 + 16 + k] = clamp(Math.round(c[k]), 0, 255); U[i * 20 + 19] = m; });
+    const B = new ArrayBuffer(V.length * 24), F = new Float32Array(B), S = new Int8Array(B), U = new Uint8Array(B);
+    V.forEach(([p, b, c, m, d, w], i) => { const o = i * 24; F[i * 6] = p[0]; F[i * 6 + 1] = p[1]; F[i * 6 + 2] = p[2]; F[i * 6 + 3] = w; S[o + 16] = b[0]; S[o + 17] = b[1]; S[o + 18] = b[2]; S[o + 19] = d * 31; for (let k = 0; k < 3; k++) U[o + 20 + k] = clamp(Math.round(c[k]), 0, 255); U[o + 23] = m; });
     return { v: B, nv: V.length, i: new Uint16Array(I), n: I.length };
   }
 }
@@ -394,13 +395,14 @@ const CAR_TYPES = {
   porter: { build: (q) => (q < -1 ? farBig('porter', q) : porterMesh(Math.max(0, q))), ax: [1.78, 0.78], sh: [2.55, 0.85] }, porterV: { build: (q) => (q < -1 ? farBig('porterV', q) : porterMesh(Math.max(0, q), 1)), ax: [1.78, 0.78], sh: [2.55, 0.85] }, bus: { build: (q) => (q < -1 ? farBig('bus', q) : busMesh(Math.max(0, q))), ax: [3.35, 1.1], sh: [6, 1.22] }, tractor: { build: (q) => (q < -1 ? farBig('tractor', q) : tractorMesh(Math.max(0, q))), ax: [1.58, 1.1], sh: [3, 1.2] },
   wing: { build: (q) => (q < -1 ? farBig('wing', q) : trailerMesh('wing', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, cont: { build: (q) => (q < -1 ? farBig('cont', q) : trailerMesh('cont', Math.max(0, q))), ax: [0, 0], sh: [6.85, 1.22] }, tank: { build: (q) => (q < -1 ? farBig('tank', q) : trailerMesh('tank', Math.max(0, q))), ax: [0, 0], sh: [6.7, 1.1] },
 };
+for (const k in CAR_TYPES) CAR_TYPES[k].wr = CAR_SPEC[k] ? CAR_SPEC[k].r : k.startsWith('porter') ? 0.31 : 0.5;      // 바퀴 반지름
 /* 등 자리 — 번짐(glow)을 얹을 곳. [앞 x, 앞 y, 앞 z, 뒤 x, 뒤 y, 뒤 z] */
 const CAR_LAMPS = { sedan: [2.30, 0.60, 0.665, -2.34, 0.62, 0.86], suv: [2.30, 0.64, 0.81, -2.33, 0.67, 0.98], mini: [1.72, 0.56, 0.70, -1.79, 0.64, 0.89], van: [2.52, 0.67, 0.78, -2.56, 0.75, 0.98], porter: [2.5, 0.64, 0.70, -2.56, 0.70, 0.62], porterV: [2.5, 0.64, 0.70, -2.56, 0.70, 0.62], bus: [5.95, 0.85, 0.82, -5.98, 1.03, 1.34], tractor: [2.95, 0.90, 0.72, -3, 0, 0], wing: [0, 0, 0, -6.87, 0.97, 0.99], cont: [0, 0, 0, -6.87, 0.97, 0.99], tank: [0, 0, 0, -6.87, 0.97, 0.99] };
 
 /* ---------- 그리기 ---------- */
 const CarGL = {
   LAMP: { tail: 1, brake: 2, bl: 4, br: 8, head: 16, rev: 32 },
-  N: 14, q: new Map(), rgb: new Map(),
+  N: 15, q: new Map(), rgb: new Map(),
   near: 50, mid: 135, far: 420, k: 1,        // 거리 단계 (m) — 셈이 적은 등급은 당긴다
   begin() {
     // ★ 삼각형 예산 — 막힌 길 · 만차 주차장처럼 차가 몰리면 단계를 당겨 셈을 묶는다. 그래서 차가 몇 대든 프레임이 떨어지지 않는다
@@ -414,8 +416,8 @@ const CarGL = {
     this.tx = R.W / 2 / R.focal; this.ty = R.H / 2 / R.focal; this.rx = 9 * Math.hypot(1, this.tx); this.ry = 9 * Math.hypot(1, this.ty);
   },
   col(c) { let v = this.rgb.get(c); if (v === undefined) { const [r, g, b] = c[0] === '#' ? hexRgb(c) : c.match(/\d+/g).slice(0, 3).map(Number); this.rgb.set(c, v = (r | g << 8 | b << 16 | 255 << 24) >>> 0); } return v; },
-  /** 차 한 대. al: 짙기(1 온전 — 길 끝에서 옅어지며 드나든다). pitch: 앞이 들리면 +, roll: 왼쪽이 들리면 +. lamp: LAMP 비트. dim: 굴 조도(0 이면 바깥), cover: 0 열림 · 1 지붕 아래 · 2 지하 */
-  add(type, x, y, z, hdg, pitch, roll, color, lamp, steer, dim, cover, dist, kk = 1, al = 1) {
+  /** 차 한 대. al: 짙기(1 온전 — 길 끝에서 옅어지며 드나든다). pitch: 앞이 들리면 +, roll: 왼쪽이 들리면 +. lamp: LAMP 비트. dim: 굴 조도(0 이면 바깥), cover: 0 열림 · 1 지붕 아래 · 2 지하. roll1: 바퀴가 구른 각 — spin() 이 만든 값 */
+  add(type, x, y, z, hdg, pitch, roll, color, lamp, steer, dim, cover, dist, kk = 1, al = 1, roll1 = 0) {
     if (al < 0.02) return;
     if (!CAR_TYPES[type] || !color) return oops('차', new Error('모르는 차 ' + type + ' ' + color));      // 줄에 섞이면 그 장의 차가 모두 안 그려진다
     const R = Render, X = x - R.cx, Y = y - R.cy, Z = z - R.cz, w = X * R.fx + Y * R.fy + Z * R.fz; if (w < -9) return;
@@ -426,8 +428,14 @@ const CarGL = {
     if ((b.n + 1) * this.N > b.f.length) { const f = new Float32Array(b.f.length * 2); f.set(b.f); b.f = f; b.u = new Uint32Array(f.buffer); }
     const ch = Math.cos(hdg), sh = Math.sin(hdg), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll), f = b.f; let o = b.n++ * this.N;
     const ux = -ch * sp, uy = -sh * sp;
-    f[o++] = x - R.cx; f[o++] = y - R.cy; f[o++] = z - R.cz; f[o++] = ch * cp; f[o++] = sh * cp; f[o++] = sp; f[o++] = -sh * cr + ux * sr; f[o++] = ch * cr + uy * sr; f[o++] = cp * sr;
+    f[o++] = x - R.cx; f[o++] = y - R.cy; f[o++] = z - R.cz; f[o++] = roll1; f[o++] = ch * cp; f[o++] = sh * cp; f[o++] = sp; f[o++] = -sh * cr + ux * sr; f[o++] = ch * cr + uy * sr; f[o++] = cp * sr;
     f[o++] = dim; f[o++] = lamp; f[o++] = steer; f[o++] = cover; b.u[o] = al < 1 ? (this.col(color) & 0xffffff | Math.round(al * 255) << 24) >>> 0 : this.col(color);
+  },
+  /** 바퀴가 구른 각 — 차가 실제로 옮겨 간 거리에서 잰다(뒤로 가면 거꾸로 돈다). S: 차마다 하나씩 지니는 기억 { od, wx, wy }.
+      ★ 한 장에 0.14 m 어치까지만 돌린다 — 그대로 돌리면 살 다섯 개짜리 휠이 30 km/h 위에서 거꾸로 돌거나 멈춰 보인다. 빠를수록 살을 흐려(8 단위 자리) 도는 느낌을 남긴다 */
+  spin(S, type, x, y, hdg, v) {
+    const d = S.wx === undefined ? 0 : (x - S.wx) * Math.cos(hdg) + (y - S.wy) * Math.sin(hdg); S.wx = x; S.wy = y; if (Math.abs(d) < 8) S.od = (S.od || 0) + clamp(d, -0.14, 0.14);
+    const a = (S.od || 0) / CAR_TYPES[type].wr % TAU; return (a < 0 ? a + TAU : a) + 8 * Math.round(smoothstep((Math.abs(v) - 3) / 13) * 15);
   },
   /** 문맥을 잃었다 — GPU 에 둔 것을 잊고 다음 장에 다시 올린다 */
   forget() { this.P = {}; this.M = {}; this.X = undefined; this.sb = null; this.q.clear(); },
@@ -443,13 +451,13 @@ const CarGL = {
       'float a=g>1.5?0.24+0.60*f:g>0.5?0.07+0.38*f:0.0;vec3 q=mix(c*l,e,a);if(g>0.5&&o>0.9)q+=vec3(1.0,0.95,0.86)*kL.w*pow(max(dot(r,S),0.0),g>1.5?90.0:36.0);return q;}';
     const fog = H ? HW_GLSL.sky : 'uniform vec4 fog;';
     const fogOut = H ? 'fogged(lit2(col,c0),c0)' : 'mix(col,fog.rgb,clamp((c0.z-120.0)/fog.w,0.0,0.88))';
-    let VS = 'attribute vec3 p;attribute vec4 n;attribute vec4 c;attribute vec3 iO;attribute vec3 iF;attribute vec3 iL;attribute vec4 iC;attribute vec4 iS;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec2 ax;' +
+    let VS = 'attribute vec4 p;attribute vec4 n;attribute vec4 c;attribute vec4 iO;attribute vec3 iF;attribute vec3 iL;attribute vec4 iC;attribute vec4 iS;uniform vec3 cR;uniform vec3 cU;uniform vec3 cF;uniform vec2 f;uniform vec2 d;uniform vec2 ax;' +
       'varying vec3 nw;varying vec3 vw;varying vec4 kc;varying vec3 c0;varying vec4 em;varying float gl;varying float fa;\n#ifdef ECO\n' + (E ? shade : '') + '\n#endif\n' +
       'float bit(float s,float b){return mod(floor(s/b+0.001),2.0);}' +
-      'void main(){float m=floor(c.a*255.0+0.5);vec3 q=p,nn=n.xyz;if(m>15.5){m-=16.0;vec2 o=vec2(ax.x,p.y>0.0?ax.y:-ax.y),e=q.xy-o;float a=cos(iS.z),b=sin(iS.z);q.xy=o+vec2(a*e.x-b*e.y,b*e.x+a*e.y);nn.xy=vec2(a*nn.x-b*nn.y,b*nn.x+a*nn.y);}' +
-      'vec3 iU=cross(iF,iL),r=iO+iF*q.x+iL*q.y+iU*q.z;nw=normalize(iF*nn.x+iL*nn.y+iU*nn.z);vw=r;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF));' +
+      'void main(){float m=floor(c.a*255.0+0.5);vec3 q=p.xyz,nn=n.xyz;if(p.w>0.5){float X=floor(p.w/1000.0+0.0005);vec2 o=vec2(X/500.0-10.0,(p.w-X*1000.0)/1000.0),e=q.xz-o;float t=mod(iO.w,8.0),a=cos(t),b=sin(t);q.xz=o+vec2(a*e.x+b*e.y,a*e.y-b*e.x);nn.xz=vec2(a*nn.x+b*nn.z,a*nn.z-b*nn.x);}if(m>15.5){m-=16.0;vec2 o=vec2(ax.x,p.y>0.0?ax.y:-ax.y),e=q.xy-o;float a=cos(iS.z),b=sin(iS.z);q.xy=o+vec2(a*e.x-b*e.y,b*e.x+a*e.y);nn.xy=vec2(a*nn.x-b*nn.y,b*nn.x+a*nn.y);}' +
+      'vec3 iU=cross(iF,iL),r=iO.xyz+iF*q.x+iL*q.y+iU*q.z;nw=normalize(iF*nn.x+iL*nn.y+iU*nn.z);vw=r;c0=vec3(dot(r,cR),dot(r,cU),dot(r,cF));' +
       // 차체 아래쪽은 하늘이 덜 보여 어둡다. 등은 켜지면 스스로 빛난다(em.a 1)
-      'float ao=mix(0.55,1.0,smoothstep(0.05,0.62,p.z));vec3 b=m<0.5?iC.rgb*c.rgb:c.rgb;gl=m<0.5?1.0:m<1.5?0.0:m<3.5?2.0:1.0;em=vec4(0.0);float s=iS.y;' +
+      'float ao=mix(0.55,1.0,smoothstep(0.05,0.62,q.z));vec3 b=m<0.5?iC.rgb*c.rgb:c.rgb;if(p.w>0.5&&c.r>0.14)b=mix(b,vec3(0.34,0.345,0.355),floor(iO.w/8.0)*0.058);gl=m<0.5?1.0:m<1.5?0.0:m<3.5?2.0:1.0;em=vec4(0.0);float s=iS.y;' +
       'if(m>2.5){if(m<3.5){b=vec3(0.80,0.84,0.88);if(bit(s,16.0)>0.5)em=vec4(1.0,0.97,0.88,1.0);}else if(m<4.5){b=vec3(0.50,0.05,0.045);if(bit(s,2.0)>0.5)em=vec4(1.0,0.17,0.10,1.0);else if(bit(s,1.0)>0.5)em=vec4(0.95,0.13,0.09,1.0);}' +
       'else if(m<5.5){b=vec3(0.22,0.03,0.03);if(bit(s,2.0)>0.5)em=vec4(1.0,0.20,0.12,1.0);}else if(m<7.5){b=q.x>0.0?vec3(0.60,0.57,0.52):vec3(0.46,0.16,0.05);if(bit(s,m<6.5?4.0:8.0)>0.5)em=vec4(1.0,0.66,0.12,1.0);}' +
       'else if(m<8.5){b=vec3(0.66,0.64,0.64);if(bit(s,32.0)>0.5)em=vec4(1.0);}else em=vec4(c.rgb,1.0);}' +
@@ -479,7 +487,7 @@ const CarGL = {
   },
   /** 차마다 다른 값 — 버퍼 하나에 섞어 담았다. 인스턴싱이 없으면 한 대씩 상수로 넘긴다 */
   inst(gl, P, b, draw) {
-    const A = P.A, X = this.X, D = [['iO', 3, 0], ['iF', 3, 3], ['iL', 3, 6], ['iS', 4, 9], ['iC', 4, 13]].filter((e) => A[e[0]] >= 0), N = this.N;
+    const A = P.A, X = this.X, D = [['iO', 4, 0], ['iF', 3, 4], ['iL', 3, 7], ['iS', 4, 10], ['iC', 4, 14]].filter((e) => A[e[0]] >= 0), N = this.N;
     if (X) {
       gl.bindBuffer(gl.ARRAY_BUFFER, b.b || (b.b = gl.createBuffer())); if (b.up !== this.fr) { gl.bufferData(gl.ARRAY_BUFFER, b.f.subarray(0, b.n * N), gl.STREAM_DRAW); b.up = this.fr; }
       for (const [k, s, o] of D) { gl.enableVertexAttribArray(A[k]); gl.vertexAttribPointer(A[k], s, k === 'iC' ? gl.UNSIGNED_BYTE : gl.FLOAT, k === 'iC', N * 4, o * 4); X.vertexAttribDivisorANGLE(A[k], 1); }
@@ -503,7 +511,7 @@ const CarGL = {
     gl.uniform3f(U('S'), ...env.S); gl.uniform3f(U('eT'), ...env.top); gl.uniform3f(U('eB'), ...env.bot); gl.uniform3f(U('eG'), ...env.gnd); gl.uniform4f(U('kL'), ...env.k);
     for (const b of this.q.values()) {
       if (!b.n || b.al !== al || (b.lod === 2) !== near) continue; const m = this.mesh(gl, b); tri += m.n / 3 * b.n; const T = CAR_TYPES[b.type], A = P.A; gl.uniform2f(U('ax'), T.ax[0], T.ax[1]);
-      gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.enableVertexAttribArray(A.p); gl.vertexAttribPointer(A.p, 3, gl.FLOAT, false, 20, 0); gl.enableVertexAttribArray(A.n); gl.vertexAttribPointer(A.n, 4, gl.BYTE, true, 20, 12); gl.enableVertexAttribArray(A.c); gl.vertexAttribPointer(A.c, 4, gl.UNSIGNED_BYTE, true, 20, 16);
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.v); gl.enableVertexAttribArray(A.p); gl.vertexAttribPointer(A.p, 4, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(A.n); gl.vertexAttribPointer(A.n, 4, gl.BYTE, true, 24, 16); gl.enableVertexAttribArray(A.c); gl.vertexAttribPointer(A.c, 4, gl.UNSIGNED_BYTE, true, 24, 20);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.i);
       this.inst(gl, P, b, (k) => { if (k) this.X.drawElementsInstancedANGLE(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0, k); else gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0); });
     }
